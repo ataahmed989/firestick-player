@@ -101,6 +101,7 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
     private val captionsValue: TextView = findViewById(R.id.live_cc_value)
     private val btnFavorite: ImageButton = findViewById(R.id.live_btn_favorite)
     private val favoriteLabel: TextView = findViewById(R.id.live_favorite_label)
+    private val mainButtons by lazy { listOf(btnPlay, btnGoLive, guideButton, btnHistory, btnCaptions, btnFavorite) }
     private val mainRow: View = findViewById(R.id.live_main_row)
     private val moreRow: LinearLayout = findViewById(R.id.live_more_row)
     private val arrowDown: View = findViewById(R.id.live_arrow_down)
@@ -145,7 +146,7 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
         btnHistory.setOnClickListener { actions?.onHistory() }
         btnCaptions.setOnClickListener { actions?.onCaptions(it) }
         btnFavorite.setOnClickListener { actions?.onFavorite() }
-        // Left stops at the first button rather than wandering off the controls; right at the last.
+        // Stable IDs for Android focus navigation inside each row.
         listOf(btnPlay, btnGoLive, guideButton, btnHistory, btnCaptions, btnFavorite).forEach { if (it.id == View.NO_ID) it.id = generateViewId() }
         buildMoreRow()
         // Each of the two rows that swap holds all its selected button draws (glow, shadow, growth): fading as a whole,
@@ -542,18 +543,14 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
         if (animate && changed && first.isFocused) Tokens.settleFocus(first, Tokens.GROW_CIRCLE, if (first === guideButton) guideLabel else null)
     }
 
-    /**
-     * Left from the extra row's first usable button goes to its last, right from the last to the first (the VOD
-     * player's icon row). Only on a [fresh] press, so holding the D-pad stops at the end instead of spinning round.
-     * True when the key was used here.
-     */
-    fun wrapMore(left: Boolean, fresh: Boolean): Boolean {
-        if (!moreShown) return false
-        val items = moreItems.values.map { it.view }.filter { it.visibility == VISIBLE && it.isFocusable }
+    /** Both rows wrap at their ends on a fresh press; a held direction stops at the edge. */
+    fun wrapButtons(left: Boolean, fresh: Boolean): Boolean {
+        val buttons = if (moreShown) moreItems.values.map { it.view } else mainButtons
+        // isShown excludes Go live when its parent group is hidden.
+        val items = buttons.filter { it.isShown && it.isFocusable && it.isEnabled }
         val at = items.indexOfFirst { it.isFocused }
-        if (at < 0 || items.size < 2) return false
-        if (!(left && at == 0 || !left && at == items.size - 1)) return false
-        if (fresh) (if (left) items.last() else items.first()).requestFocus()
+        val target = LiveControlWrap.target(items.size, at, left, fresh) ?: return false
+        if (target != at) items[target].requestFocus()
         return true
     }
 
