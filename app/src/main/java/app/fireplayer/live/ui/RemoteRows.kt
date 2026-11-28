@@ -23,3 +23,14 @@ fun channelButtonsRow(panel: SidePanel, context: Context): Unit = with(panel) {
 
 /** The row's label: the channel buttons' ▲ and ▼, as on the remote. */
 const val CHANNEL_ROW = "Channel ▲▼"
+
+/** The same single-line On/Off row used throughout settings; no explanatory subtitle. */
+fun previousChannelRow(panel: SidePanel, context: Context): Unit = with(panel) {
+    val prefs = LivePrefs(context)
+    row(PREVIOUS_CHANNEL_ROW, app.fireplayer.ui.SettingsPanels.onOff(prefs.rightPreviousChannel), twoLines = false) {
+        prefs.rightPreviousChannel = !prefs.rightPreviousChannel
+        refresh()
+    }
+}
+
+const val PREVIOUS_CHANNEL_ROW = "Right: previous channel"

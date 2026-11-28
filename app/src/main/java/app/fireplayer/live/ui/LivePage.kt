@@ -1487,6 +1487,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /** Right on the plain live picture: look up fresh channel data, then use the ordinary tune path. */
     private fun recallChannel() {
+        if (!prefs.rightPreviousChannel) return
         val current = ChannelKey.parse(player.currentKey) ?: return
         val previous = channelRecall.target(current)
         if (previous == null) {
@@ -1502,7 +1503,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val playlist = channel?.let { db.playlist(it.playlistId) }
             main.post {
                 // Never let a delayed read change channels after navigation, another tune, or multiview.
-                if (serial != recallSerial || released || !started || !fullScreen || multiview.active ||
+                if (serial != recallSerial || !prefs.rightPreviousChannel || released || !started || !fullScreen || multiview.active ||
                     controls.controlsShown || controls.historyShown || overlay?.isOpen == true ||
                     popup.isOpen || host.overlayOpen() || FireDialog.isShowing(activity) ||
                     player.currentKey != current.toString()) return@post
@@ -2687,6 +2688,11 @@ class LivePrefs(context: Context) {
         val v = scope.encode()
         if (sp.getString("zap_group:$key", null) != v) sp.edit().putString("zap_group:$key", v).apply()
     }
+
+    /** Right on the single-view fullscreen picture recalls the previous channel. */
+    var rightPreviousChannel: Boolean
+        get() = sp.getBoolean("right_previous_channel", true)
+        set(v) = sp.edit().putBoolean("right_previous_channel", v).apply()
 
     /** Remote › "Channel ▲▼": false = D-pad + channel buttons (default), true = Channel buttons only. */
     var channelButtonsOnly: Boolean

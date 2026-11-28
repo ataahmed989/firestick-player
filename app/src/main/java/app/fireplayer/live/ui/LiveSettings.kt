@@ -146,7 +146,10 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             // Named as its category in App settings and the Settings tab.
             header(SettingsCategory.PLAYLISTS_EPG.title)
             playlistsAndEpg(this, headings = false)
-            shared.renderPlayerLive(this) { channelButtonsRow(this, activity) }
+            shared.renderPlayerLive(this) {
+                channelButtonsRow(this, activity)
+                previousChannelRow(this, activity)
+            }
         }
     }
 
@@ -879,6 +882,7 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             header("Remote")
             app.fireplayer.ui.menuButtonRow(this, activity)
             channelButtonsRow(this, activity)
+            previousChannelRow(this, activity)
             header("Full screen")
             // Never first, as in every list of choices.
             val hide = listOf(0, 4, 6, 10)
