@@ -1452,15 +1452,18 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null): Boolean {
         // Multiview's pictures have the connections while it shows: the one live player waits for it to close.
         if (multiview.isOpen) return false
+        ++recallSerial // Any newer tune supersedes a pending previous-channel lookup.
         // Whatever a held key was heading for is overtaken.
         main.removeCallbacks(tunePending)
         zapPending = null
         val playlist = known ?: playlists.firstOrNull { it.id == channel.playlistId } ?: return false
+        val previousKey = ChannelKey.parse(player.currentKey)
         val result = player.tune(LiveSession.Source(channel.key.toString(), channel.url, playlist.id, playlist.maxConnections), pressedAt)
         if (result == LiveSession.Tune.NoConnection) {
             showNotice("This playlist's connection limit is reached")
             return false
         }
+        channelRecall.tuned(previousKey, channel.key)
         prefs.lastChannel = channel.key
         playingChannel = channel
         overlay?.takeIf { it.isOpen && !it.picking }?.playingKey = channel.key
@@ -1479,6 +1482,38 @@ class LivePage(private val activity: Activity, private val host: Host) {
      */
     /** The channel playing, kept here: it may not be in the scope the guide shows. */
     private var playingChannel: Channel? = null
+    private val channelRecall = PreviousChannel<ChannelKey>()
+    private var recallSerial = 0
+
+    /** Right on the plain live picture: look up fresh channel data, then use the ordinary tune path. */
+    private fun recallChannel() {
+        val current = ChannelKey.parse(player.currentKey) ?: return
+        val previous = channelRecall.target(current)
+        if (previous == null) {
+            showNotice("No previous channel yet")
+            return
+        }
+        dropZap()
+        zapQueued = 0
+        val serial = ++recallSerial
+        val pressedAt = recentKey()
+        bg {
+            val channel = db.channel(previous)
+            val playlist = channel?.let { db.playlist(it.playlistId) }
+            main.post {
+                // Never let a delayed read change channels after navigation, another tune, or multiview.
+                if (serial != recallSerial || released || !started || !fullScreen || multiview.active ||
+                    controls.controlsShown || controls.historyShown || overlay?.isOpen == true ||
+                    popup.isOpen || host.overlayOpen() || FireDialog.isShowing(activity) ||
+                    player.currentKey != current.toString()) return@post
+                if (channel == null || playlist == null) {
+                    showNotice("Previous channel is no longer available")
+                } else if (tune(channel, playlist, pressedAt)) {
+                    zapped(channel)
+                }
+            }
+        }
+    }
 
     /** The last key's time when it went down within the last couple of seconds, else 0 (nothing was pressed for this). */
     private fun recentKey(): Long = keyAt.takeIf { it > 0 && android.os.SystemClock.uptimeMillis() - it < 2_000 } ?: 0L
@@ -1839,6 +1874,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * and providers count connections). Nothing playing: the guide's list, as before.
      */
     private fun zap(delta: Int, held: Boolean = false) {
+        ++recallSerial
         val playing = player.currentKey != null
         // Nothing playing: the guide's list, once it's whole (a long list's first screenful isn't the list).
         val list = if (playing) zapList else guide.channelList().takeIf { firstScreenOf == null }
@@ -1906,6 +1942,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /** A held key's channel that wasn't opened yet is forgotten (full screen is left, or the tab). */
     private fun dropZap() {
+        ++recallSerial
         main.removeCallbacks(tunePending)
         zapPending = null
     }
@@ -1953,6 +1990,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private var revealKey = 0
 
     private fun showControls(focus: View? = null) {
+        ++recallSerial
         overlay?.takeIf { !it.picking }?.close(animate = false)
         refreshControls()
         more.refreshValues()
@@ -2396,10 +2434,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
                     if (down && event.repeatCount == 0) controls.showMainRow()
                     return true
                 }
-                // Along the extra row, left from its first button goes round to the last and right from the last to
-                // the first.
+                // Both button rows wrap at their ends on a fresh press.
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT ->
-                    if (down && controls.wrapMore(code == KeyEvent.KEYCODE_DPAD_LEFT, event.repeatCount == 0)) return true
+                    if (down && controls.wrapButtons(code == KeyEvent.KEYCODE_DPAD_LEFT, event.repeatCount == 0)) return true
             }
             return false
         }
@@ -2415,10 +2452,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
             KeyEvent.KEYCODE_DPAD_UP -> if (channelButtonsOnly) reveal(code, event) else zap(+1, event.repeatCount > 0)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (channelButtonsOnly) reveal(code, event) else zap(-1, event.repeatCount > 0)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> reveal(code, event)
-            // Left: the channel list over the picture (the playing channel's group). Right: the channel's name and
-            // programme a moment, as before.
+            // Left opens the channel list. Right swaps the current and previous single-view channels.
             KeyEvent.KEYCODE_DPAD_LEFT -> if (event.repeatCount == 0) openList()
-            KeyEvent.KEYCODE_DPAD_RIGHT -> controls.showInfo().also { main.removeCallbacks(hideControls); main.postDelayed(hideControls, INFO_MS) }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0 && !popup.isOpen && !host.overlayOpen()) recallChannel()
             else -> return false
         }
         return true
