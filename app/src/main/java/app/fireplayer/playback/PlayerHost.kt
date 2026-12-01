@@ -114,6 +114,13 @@ class PlayerHost private constructor(context: Context) {
     private var pictureNote: String? = null
     /** The thread-silence line was logged for this open. */
     private var blockedSaid = false
+    /** The picture out of sight a minute lets go of its video decoder, the sound playing on ([dropPicture]). */
+    private val offScreen = LiveOffScreen()
+    /** Whether the screen shows the picture ([setPictureSeen]); kept across streams. */
+    private var pictureSeen = true
+    /** The picture's shape and format when its video was let go of, still told to the screen until it's back. */
+    private var heldSize: VideoSize? = null
+    private var heldVideo: Format? = null
     /** The Live TV buffer [player] was built with. */
     private var builtBuffer: LiveBuffer? = null
     /** [player]'s buffer rules, for the stall wait, the memory ceiling and the log. */
@@ -533,6 +540,74 @@ class PlayerHost private constructor(context: Context) {
             .build()
     }
 
+    // ---- The picture out of sight ---------------------------------------------------------------------------------
+
+    /**
+     * Whether the screen shows the live picture now (false: covered on Home or Search, or hidden). Out of sight
+     * [LiveOffScreen.AFTER_MS], a healthy channel lets go of its video decoder while its sound plays on; seen again,
+     * the video comes back at once.
+     */
+    fun setPictureSeen(seen: Boolean) {
+        if (pictureSeen == seen) return
+        pictureSeen = seen
+        val action = offScreen.seen(seen, SystemClock.elapsedRealtime())
+        if (seen) {
+            jobs.cancel(dropPicture)
+            if (action == LiveOffScreen.Action.BACK) pictureBack()
+        } else if (action == LiveOffScreen.Action.ARM) {
+            jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+        }
+    }
+
+    /** The picture is about to be seen again (the earliest sign of it): its video comes back now if it was let go of. */
+    fun pictureComing() {
+        if (!offScreen.coming()) return
+        pictureBack()
+        // Only passing by: still out of sight, so the wait starts again.
+        if (!pictureSeen) jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+    }
+
+    /** A new stream while the picture is out of sight: its wait starts (dropped with the player, as all its work). */
+    private fun armOffScreen() {
+        if (pictureSeen) return
+        offScreen.seen(false, SystemClock.elapsedRealtime())
+        jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+    }
+
+    /** Out of sight a minute: the video decoder goes if the player is healthy, else it's looked at again a minute on. */
+    private val dropPicture = object : Runnable {
+        override fun run() {
+            val p = jobs.owner ?: return
+            val now = SystemClock.elapsedRealtime()
+            val due = offScreen.due(now, open = session.playingKey != null, paused = paused, parked = parked,
+                decoderOk = !health.suspect(now), outputMovedAt = watch.lastProgressAt)
+            if (!due) {
+                if (offScreen.unseen && !offScreen.off) jobs.post(this, LiveOffScreen.AFTER_MS)
+                return
+            }
+            heldSize = p.videoSize.takeIf { it != VideoSize.UNKNOWN }
+            heldVideo = p.videoFormat
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            Log.i(TAG, "Live: picture out of sight ${LiveOffScreen.AFTER_MS / 1000} s, its video decoder let go (sound plays on)")
+        }
+    }
+
+    /**
+     * The video comes back. A plain stream (TS) reconnects for it and makes a new video decoder, so it asks [health]
+     * first like every open: not now, and the channel opens again through the gate (with its video).
+     */
+    private fun pictureBack() {
+        val p = jobs.owner ?: return
+        val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return
+        }
+        startJump()
+        timing.back(SystemClock.uptimeMillis())
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+    }
+
     // ---- The stream ----------------------------------------------------------------------------------------------
 
     /**
@@ -595,7 +670,13 @@ class PlayerHost private constructor(context: Context) {
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(prefs.audioLanguage.ifEmpty { null })
             .setPreferredTextLanguage(prefs.subtitleLanguage.ifEmpty { null })
+            // A video let go of out of sight comes with every new stream.
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
             .build()
+        offScreen.reset()
+        heldSize = null
+        heldVideo = null
+        armOffScreen()
         setCues(emptyList())
         p.setMediaItem(mediaItem(source))
         p.prepare()
@@ -679,6 +760,9 @@ class PlayerHost private constructor(context: Context) {
         loadErrorAt = 0L
         // The track lists were made from this player's Tracks: none kept past it.
         trackLists.clear()
+        offScreen.reset()
+        heldSize = null
+        heldVideo = null
     }
 
     /**
@@ -994,8 +1078,7 @@ class PlayerHost private constructor(context: Context) {
                 queued = c?.queuedInputBufferCount ?: 0,
                 inits = c?.decoderInitCount ?: 0,
                 format = p.videoFormat,
-                // Video is never turned off yet (the hidden-picture release comes later).
-                mode = LivePictureWatch.modeOf(p.playWhenReady, p.playbackSuppressionReason, false, p.surfaceSize.width),
+                mode = LivePictureWatch.modeOf(p.playWhenReady, p.playbackSuppressionReason, offScreen.off, p.surfaceSize.width),
                 playing = p.isPlaying,
                 tracksKnown = !tracks.isEmpty,
                 hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
@@ -1118,9 +1201,10 @@ class PlayerHost private constructor(context: Context) {
             // After the watch's reopen, playing counts once the picture moves.
             playing = p?.isPlaying == true && !watch.owed,
             error = error,
-            video = p?.videoFormat,
+            // The video let go of out of sight: the picture's shape as it was, until the returned one's is known.
+            video = p?.videoFormat ?: heldVideo,
             audio = p?.audioFormat,
-            videoSize = p?.videoSize ?: VideoSize.UNKNOWN,
+            videoSize = p?.videoSize?.takeIf { it != VideoSize.UNKNOWN } ?: heldSize ?: VideoSize.UNKNOWN,
             captions = lists.first,
             audioTracks = lists.second,
             paused = paused && session.playingKey != null,

@@ -315,6 +315,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     }
 
     /** The selected tab's row; Home's for a service page with no shortcut on the rail (opened from its card on Home). */
+    /** The tab whose row [v] is (null: none). */
+    fun tabOf(v: View): Tab? = items.entries.firstOrNull { it.value === v }?.key
+
     private fun selectedRow(): TabRow? = items[selected]?.takeIf { it.visibility == VISIBLE } ?: items[Tab.HOME]
 
     /** A touch right of where the rail is drawn just now is the page's (the view is always the widened rail's width). */

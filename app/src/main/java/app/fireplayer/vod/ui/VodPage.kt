@@ -2355,6 +2355,9 @@ class VodPage(
     /** How far the page has moved the picture's box from its place now (px, 0 at rest, less while the rows are up). */
     fun pipShift(): Float = if (pipOn) -pageSpring.value else 0f
 
+    /** Where the page is taking the picture's box to (px, as [pipShift]): it may show again before it gets there. */
+    fun pipShiftTarget(): Float = if (pipOn) -pageSpring.target else 0f
+
     /**
      * The line the picture is cut at as the page takes it up (px in this page; 0: none): the top of the rows' viewport,
      * where the banner beside it is cut too. Search's picture sits beside the page's name, above that line, and isn't cut.
