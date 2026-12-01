@@ -922,9 +922,10 @@ class PlayerHost private constructor(context: Context) {
             // A refusal (404, 403...) is said in plain words and tried again slowly; a server or network error is
             // "Reconnecting..." as before. The status number only: an error's own text can hold the stream's address.
             val code = PlayerFactory.httpCodeOf(e)
-            refusal.failed(code)
+            val notAStream = e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            refusal.failed(code, notAStream)
             // The code's name only: an error's own text can hold the stream's address.
-            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
+            reconnectAfter(if (notAStream) "not a video stream" else if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
                 decoder = e.errorCode in DECODER_ERRORS)
         }
 

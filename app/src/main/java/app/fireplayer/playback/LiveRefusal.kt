@@ -37,8 +37,15 @@ class LiveRefusal {
 
     /**
      * The channel failed with HTTP [httpCode] (0: not an HTTP answer). True when it is now shown as not available.
+     * [notAStream]: the server answered, but with something that isn't a video stream (a web page, an error text);
+     * counted as a refusal only for a channel that hasn't played since it was opened.
      */
-    fun failed(httpCode: Int): Boolean {
+    fun failed(httpCode: Int, notAStream: Boolean = false): Boolean {
+        if (notAStream && !played) {
+            streak++
+            if (streak >= REFUSALS_TO_SAY) code = NOT_A_STREAM
+            return shown
+        }
         if (!refuses(httpCode)) {
             streak = 0
             code = 0
@@ -54,10 +61,17 @@ class LiveRefusal {
     fun waitMs(): Long = REFUSED_WAITS_MS[(streak - 1).coerceIn(0, REFUSED_WAITS_MS.size - 1)]
 
     /** What the overlay says, on two lines (null while nothing is refused). */
-    fun message(): String? = if (shown) "$NOT_AVAILABLE\nThe provider answered $code" else null
+    fun message(): String? = when {
+        !shown -> null
+        code == NOT_A_STREAM -> "$NO_STREAM\nTrying again in a moment"
+        else -> "$NOT_AVAILABLE\nThe provider answered $code"
+    }
 
     companion object {
         const val NOT_AVAILABLE = "This channel isn't available right now"
+        const val NO_STREAM = "This channel isn't sending a video stream right now"
+        /** [code] for an answer that wasn't a video stream (no HTTP code to show). */
+        const val NOT_A_STREAM = -1
         /** A channel is only called refused after this many refusals in a row. */
         const val REFUSALS_TO_SAY = 2
         val REFUSED_WAITS_MS = longArrayOf(1_000, 5_000, 15_000, 30_000)

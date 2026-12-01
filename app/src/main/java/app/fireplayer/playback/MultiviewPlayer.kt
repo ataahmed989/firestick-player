@@ -380,8 +380,9 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             }
             // The status number and the code's name only: an error's own text can hold the stream's address.
             val code = PlayerFactory.httpCodeOf(e)
-            refusal.failed(code)
-            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
+            val notAStream = e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            refusal.failed(code, notAStream)
+            reconnectAfter(if (notAStream) "not a video stream" else if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
                 decoder = e.errorCode in PlayerHost.DECODER_ERRORS)
         }
 
