@@ -245,6 +245,16 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         }
     }
 
+    /**
+     * The screen is about to go (onPause, before the pictures' surfaces do): a picture whose thread may be blocked is
+     * let go of first ([MultiviewPlayer.screenGoing]); the healthy ones are left for [suspend] as before.
+     */
+    fun screenGoing() {
+        if (!isOpen || !running) return
+        val now = SystemClock.elapsedRealtime()
+        for (tile in model.tiles) if (!tile.gone) tile.player.screenGoing(now)
+    }
+
     /** The screen started: the pictures play again, each asking for its connection again. */
     fun resume() {
         running = true

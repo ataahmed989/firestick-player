@@ -291,6 +291,13 @@ class LivePictureWatch {
         fun triesAgain(v: Verdict, slow: Boolean): Boolean =
             slow && (v == Verdict.WAITING_SERVER || v == Verdict.WAITING_PICTURE)
 
+        /**
+         * A try on the same player (the slow lane's, a reconnect, another stream) would go to a thread silent
+         * [silentMs]: true when that thread counts as blocked, so the player is let go of instead (timed, through the
+         * decoder gate) and never prepared again. A thread that answers keeps the channel's slow lane on its player.
+         */
+        fun threadBlocked(silentMs: Long): Boolean = silentMs >= SILENT_MS
+
         /** The mode a player is in: meant to play, not held back, video on, on a surface with a size. */
         fun modeOf(playWhenReady: Boolean, suppression: Int, videoOff: Boolean, surfaceWidth: Int): Mode = when {
             !playWhenReady -> Mode.OFF

@@ -299,6 +299,21 @@ class PlayerHost private constructor(context: Context) {
     }
 
     /**
+     * The screen is about to go (onPause: Android takes its surface away right after, before onStop). A player whose
+     * thread may be blocked ([suspectNow]) is let go of now, through the timed [letGo] and leaving its surface alone:
+     * else Media3 takes that surface from it as it goes and waits up to 2 s on the main thread for the blocked thread.
+     * It's tried again through the decoder gate as after a timeout, unless the screen stops first (which drops that).
+     * A healthy player is left exactly as it is.
+     */
+    fun screenGoing() {
+        if (jobs.owner == null || !suspectNow(SystemClock.elapsedRealtime())) return
+        Log.i(TAG, "Live: the screen is going while the player's thread may be blocked; letting go of it first")
+        jobs.close { retireAs(it, suspect = true) }
+        reconnectAfter("screen going", "The channel stopped", ended = false)
+        publish()
+    }
+
+    /**
      * A channel's player was let go of for good (stopped, not changed for another): its buffer is back with the TV
      * now, not whenever Android next collects. Not from [closeStream] itself, or every channel change would collect.
      */
@@ -677,7 +692,9 @@ class PlayerHost private constructor(context: Context) {
         val key = source.headers to LivePrefs(app).liveBuffer
         val now = SystemClock.elapsedRealtime()
         // The viewer's one try while the decoder is stuck goes to a new player: only one built since can end it.
-        if (fresh || !jobs.holds(key) || health.viewerTryDue(now, byViewer)) jobs.close(::retire)
+        // Nor does a player whose thread is blocked: a new stream on it would wait with it for good.
+        if (fresh || !jobs.holds(key) || health.viewerTryDue(now, byViewer) ||
+            LivePictureWatch.threadBlocked(beat?.silentMs(now) ?: 0L)) jobs.close(::retire)
         watch.channel(source.key)
         val g = health.mayOpen(now, byViewer)
         if (g != DecoderHealth.Gate.Open) {
@@ -783,11 +800,12 @@ class PlayerHost private constructor(context: Context) {
      * asked once more right now, as it may have blocked since it last answered. A let-go player whose thread stays
      * blocked may still hold the surface: it's made anew for the next player.
      */
-    private fun retire(old: ExoPlayer) {
+    private fun retire(old: ExoPlayer) = retireAs(old, suspectNow(SystemClock.elapsedRealtime()))
+
+    /** As [retire], [suspect] already known (the player's thread was just asked). */
+    private fun retireAs(old: ExoPlayer, suspect: Boolean) {
         hook?.let { old.removeListener(it); old.removeAnalyticsListener(it) }
         hook = null
-        val now = SystemClock.elapsedRealtime()
-        val suspect = health.suspect(now) || beat?.let { it.silentMs(now) >= SUSPECT_SILENT_MS || !it.answers(PROBE_MS) } == true
         beat = null
         if (!suspect) surface?.let { old.clearVideoSurfaceView(it) }
         if (letGo(old, serial, "Live: a")) surface?.let(::freshSurface)
@@ -806,6 +824,10 @@ class PlayerHost private constructor(context: Context) {
         heldSize = null
         heldVideo = null
     }
+
+    /** [player]'s thread may be blocked: a let-go one still is, it has been silent 1 s, or it doesn't answer now. */
+    private fun suspectNow(now: Long): Boolean =
+        health.suspect(now) || beat?.let { it.silentMs(now) >= SUSPECT_SILENT_MS || !it.answers(PROBE_MS) } == true
 
     /**
      * No player may be built now ([DecoderHealth]): the channel stays the one playing, with no player. Waiting for a
@@ -856,6 +878,7 @@ class PlayerHost private constructor(context: Context) {
     private val retry = Runnable {
         retryPosted = false
         val p = jobs.owner ?: return@Runnable
+        if (letGoBlocked(p, "reconnect due")) return@Runnable
         // Reconnecting acts on the item playing alone.
         dropQueued(p)
         val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
@@ -1362,10 +1385,26 @@ class PlayerHost private constructor(context: Context) {
      * why. Stopped first: its isPlaying news settles the tries, which would otherwise undo [LiveReconnect.toSlow].
      */
     private fun slowLane(p: ExoPlayer, what: String, reason: String = LivePictureWatch.NO_PICTURE_LINE) {
+        if (letGoBlocked(p, what)) return
         p.stop()
         reconnect.toSlow()
         reconnectAfter(what, reason, ended = false)
         publish()
+    }
+
+    /**
+     * A try on [p] itself (the slow lane's, or a reconnect) would go to a thread that hasn't answered for
+     * [LivePictureWatch.threadBlocked]: it would wait with that thread for good. [p] is let go of instead, through the
+     * timed [letGo] (so [health] hears how that went), and the channel opened again through the decoder gate: that
+     * waits while the thread stays blocked, then says the decoder isn't responding ([Status.error]). True when it was.
+     */
+    private fun letGoBlocked(p: ExoPlayer, what: String): Boolean {
+        val silent = beat?.silentMs(SystemClock.elapsedRealtime()) ?: return false
+        val s = session.source
+        if (!LivePictureWatch.threadBlocked(silent) || s == null || session.playingKey == null) return false
+        Log.i(TAG, "Live recovery: $what, but the player's thread hasn't answered for ${silent / 1000} s; letting go of it")
+        reopenFresh(p, s)
+        return true
     }
 
     /** The picture moved enough to call it recovered: the decoder answers, and the reconnect is over. */

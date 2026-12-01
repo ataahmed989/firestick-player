@@ -324,6 +324,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         Settings.flush(this)
         // The rail's motion ends where it was heading: nothing is left half-way or moving unseen.
         if (::rail.isInitialized) rail.finishMotion()
+        // A live picture whose player's thread may be blocked is let go of before Android takes its surface (a 2 s
+        // wait on this thread otherwise); healthy ones go with onStop as before.
+        if (::live.isInitialized) live.screenGoing()
         filmMode.onPause()
     }
 

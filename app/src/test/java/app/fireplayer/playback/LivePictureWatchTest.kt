@@ -332,6 +332,48 @@ class LivePictureWatchTest {
         assertEquals(listOf(40_000L), v.at(Verdict.FROZEN))
     }
 
+    @Test fun onlyAThreadSilentForTheWindowsThresholdCountsAsBlocked() {
+        assertFalse(LivePictureWatch.threadBlocked(0L))
+        assertFalse(LivePictureWatch.threadBlocked(LivePictureWatch.SILENT_MS - 1))
+        assertTrue(LivePictureWatch.threadBlocked(LivePictureWatch.SILENT_MS))
+        assertTrue(LivePictureWatch.threadBlocked(167_000L))
+    }
+
+    @Test fun aSecondFreezeOnABlockedThreadLetsGoInsteadOfTheSlowLane() {
+        // The quick reopen already used, then the thread blocks for good at 20 s (the bench's "block"): the freeze
+        // can't go to the slow lane on that player, every try there would wait with its thread.
+        val w = movingUntil(20_000)
+        assertTrue(w.takeQuick())
+        val v = run(w, 24_000, 40_000) { t -> look(rendered = frames(20_000), silentMs = t - 20_000) }
+        assertEquals(listOf(40_000L), v.at(Verdict.FROZEN))
+        assertFalse(w.takeQuick())
+        assertTrue(LivePictureWatch.threadBlocked(40_000L - 20_000L))
+        // Each later try sees the thread still silent: let go of, never prepared again.
+        assertTrue(LivePictureWatch.threadBlocked(70_000L - 20_000L))
+
+        // The same second freeze with a thread that answers (a channel sending nothing): its slow lane, same player.
+        val h = movingUntil(20_000)
+        assertTrue(h.takeQuick())
+        val vh = run(h, 24_000, 40_000) { look(rendered = frames(20_000), silentMs = 0L) }
+        assertEquals(listOf(40_000L), vh.at(Verdict.FROZEN))
+        assertFalse(h.takeQuick())
+        assertFalse(LivePictureWatch.threadBlocked(0L))
+    }
+
+    @Test fun noPictureAfterTheQuickReopenWithABlockedThreadLetsGo() {
+        // Nothing out after the reopen, the thread silent from 4 s: NO_PICTURE at the window's end (D13), and the
+        // slow lane is not taken on that player.
+        val w = LivePictureWatch()
+        w.channel("a")
+        assertTrue(w.takeQuick())
+        w.opened(0, null, 0)
+        var silentAtVerdict = 0L
+        val v = run(w, 4_000, 16_000) { t -> look(queued = 20, silentMs = t - 4_000).also { if (t == 16_000L) silentAtVerdict = it.silentMs } }
+        assertEquals(listOf(16_000L), v.at(Verdict.NO_PICTURE))
+        assertFalse(w.takeQuick())
+        assertTrue(LivePictureWatch.threadBlocked(silentAtVerdict))
+    }
+
     // ---- Recovery: never alongside another, one quick reopen per channel -----------------------------------------
 
     @Test fun noVerdictWhileARetryIsPendingOrRefused() {

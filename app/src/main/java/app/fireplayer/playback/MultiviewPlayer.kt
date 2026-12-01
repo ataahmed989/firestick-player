@@ -140,7 +140,9 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         note = null
         val now = SystemClock.elapsedRealtime()
         // The viewer's one try while the decoder is stuck goes to a new player: only one built since can end it.
-        if (!jobs.holds(source.headers) || PlayerHost.health.viewerTryDue(now, byViewer)) jobs.close(::retireNow)
+        // Nor a player whose thread is blocked: a new stream on it would wait with it for good.
+        if (!jobs.holds(source.headers) || PlayerHost.health.viewerTryDue(now, byViewer) ||
+            LivePictureWatch.threadBlocked(beat?.silentMs(now) ?: 0L)) jobs.close(::retireNow)
         val g = PlayerHost.health.mayOpen(now, byViewer)
         if (g != DecoderHealth.Gate.Open) {
             hold(g)
@@ -229,6 +231,21 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     fun suspect(now: Long): Boolean = PlayerHost.health.suspect(now) ||
         beat?.let { it.silentMs(now) >= SUSPECT_SILENT_MS || !it.answers(PlayerHost.PROBE_MS) } == true
 
+    /**
+     * The screen is about to go (onPause: Android takes the pictures' surfaces away right after, before onStop). A
+     * player whose thread may be blocked ([suspect]) is let go of now, through the timed [letGo] and leaving its
+     * surface alone: else Media3 takes that surface from it as it goes and waits up to 2 s on the main thread. It's
+     * tried again through the decoder gate as after a timeout, unless the screen stops first ([retire] drops that).
+     * A healthy player is left exactly as it is. True when it was let go of.
+     */
+    fun screenGoing(now: Long): Boolean {
+        if (jobs.owner == null || !suspect(now)) return false
+        Log.i(TAG, "Multiview: the screen is going while a picture's thread may be blocked; letting go of it first")
+        jobs.close { retireNow(it, suspect = true) }
+        reconnectAfter("screen going", "The channel stopped", ended = false)
+        return true
+    }
+
     /** Heard (1) or silent (0): only the selected picture is heard. */
     fun setVolume(v: Float) {
         if (volume == v) return
@@ -286,8 +303,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
      * [old] is let go of here and now. Released, not just stopped: a stopped player still holds its decoders. Its
      * thread still blocked after, it may hold the surface: that's made anew for the next player.
      */
-    private fun retireNow(old: ExoPlayer) {
-        detach(old, !suspect(SystemClock.elapsedRealtime()))
+    private fun retireNow(old: ExoPlayer, suspect: Boolean = suspect(SystemClock.elapsedRealtime())) {
+        detach(old, !suspect)
         if (letGo(old, serial, WHO)) surface?.let(::freshSurface)
         dropped()
     }
@@ -365,6 +382,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     private val retry = Runnable {
         retryPosted = false
         val p = jobs.owner ?: return@Runnable
+        if (letGoBlocked("reconnect due")) return@Runnable
         val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), false)
         if (g != DecoderHealth.Gate.Open) {
             hold(g)
@@ -609,10 +627,26 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
 
     /** The quick reopen was used: stopped (never left frozen) and tried every 30 s on the same player. */
     private fun slowLane(p: ExoPlayer, what: String, reason: String = LivePictureWatch.NO_PICTURE_LINE) {
+        if (letGoBlocked(what)) return
         p.stop()
         reconnect.toSlow()
         slowNoPicture = true
         reconnectAfter(what, reason, ended = false)
+    }
+
+    /**
+     * A try on the player itself (the slow lane's, or a reconnect) would go to a thread that hasn't answered for
+     * [LivePictureWatch.threadBlocked]: it would wait with that thread for good. The player is let go of instead (in a
+     * message of its own, timed: [PlayerHost.health] hears how that went) and the channel opened again through the
+     * decoder gate, which waits while the thread stays blocked, then says the decoder isn't responding. True when it was.
+     */
+    private fun letGoBlocked(what: String): Boolean {
+        val silent = beat?.silentMs(SystemClock.elapsedRealtime()) ?: return false
+        val s = source
+        if (!LivePictureWatch.threadBlocked(silent) || s == null || surface == null) return false
+        Log.i(TAG, "Multiview recovery: a picture's $what, but its thread hasn't answered for ${silent / 1000} s; letting go of it")
+        reopenFresh(s)
+        return true
     }
 
     /** The picture moved enough to call it recovered: the decoder answers, and the reconnect is over. */

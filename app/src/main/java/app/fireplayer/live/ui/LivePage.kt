@@ -927,6 +927,15 @@ class LivePage(private val activity: Activity, private val host: Host) {
         guideLayer.visibility = View.VISIBLE
     }
 
+    /**
+     * The activity is pausing (Android takes the pictures' surfaces right after, before [stop]): a live player or
+     * Multiview picture whose thread may be blocked is let go of first, so its surface isn't taken from a blocked thread.
+     */
+    fun screenGoing() {
+        player.screenGoing()
+        multiview.screenGoing()
+    }
+
     /** The tab is hidden or the activity stopped: the stream is released, the channel remembered. */
     fun stop(keepPlaying: Boolean = false) {
         if (!started) return
