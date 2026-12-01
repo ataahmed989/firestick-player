@@ -26,15 +26,9 @@ import app.fireplayer.player.LiveBuffer
  * playing on (the Live TV buffer's after-stall time, then twice, then three times, never more than its minimum
  * buffer), so a shaky stream ends up with a cushion that rides out its hiccups. A new channel starts afresh.
  */
-class LiveCushion(private val afterStallUs: Long, private val minBufferUs: Long, private val startUs: Long = 0L) {
+class LiveCushion(private val afterStallUs: Long, private val minBufferUs: Long) {
     /** Stalls on the stream playing now (set by the player's owner, read on the playback thread). */
     @Volatile var stalls = 0
-
-    /**
-     * The next connection is taking over from one the provider closed ([LiveChain]): a wait for it isn't a stall, so
-     * it plays once the start amount is loaded rather than the after-stall one (set on the main thread).
-     */
-    @Volatile var takeOver = false
 
     /** Memory step: 0 no limit, 1 or 2 while the TV is short of memory ([capBytes]). */
     @Volatile var memoryStep = 0
@@ -46,16 +40,6 @@ class LiveCushion(private val afterStallUs: Long, private val minBufferUs: Long,
         // As Media3's own rule: a live window can't hold more than its offset, so never wait for more than half of it.
         if (targetLiveOffsetUs > 0) need = minOf(need, targetLiveOffsetUs / 2)
         return need
-    }
-
-    /**
-     * How much must be loaded to play on: [startUs] while the next connection takes over ([takeOver]), else the
-     * after-stall wait; 0 when not [rebuffering] (Media3's own start rule alone decides then).
-     */
-    fun startNeedUs(rebuffering: Boolean, takeOver: Boolean, targetLiveOffsetUs: Long): Long = when {
-        !rebuffering -> 0L
-        takeOver -> startUs
-        else -> afterStallNeedUs(targetLiveOffsetUs)
     }
 
     /**
@@ -153,7 +137,7 @@ class LiveLoadControl(buffer: LiveBuffer) : LoadControl {
         .setBufferDurationsMs(buffer.minMs, buffer.maxMs, buffer.startMs, buffer.afterStallMs)
         .setPrioritizeTimeOverSizeThresholds(true)
         .build()
-    val cushion = LiveCushion(buffer.afterStallMs * 1_000L, buffer.minMs * 1_000L, buffer.startMs * 1_000L)
+    val cushion = LiveCushion(buffer.afterStallMs * 1_000L, buffer.minMs * 1_000L)
 
     /** The most loaded ahead since [takePeakMs] was last read (ms; written on the playback thread). */
     @Volatile private var peakUs = 0L
@@ -166,7 +150,6 @@ class LiveLoadControl(buffer: LiveBuffer) : LoadControl {
     /** A new stream: no stalls yet, and no memory limit until the TV asks again. */
     fun newStream() {
         cushion.stalls = 0
-        cushion.takeOver = false
         peakUs = 0L
     }
 
@@ -188,15 +171,11 @@ class LiveLoadControl(buffer: LiveBuffer) : LoadControl {
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
-        val target = if (parameters.targetLiveOffsetUs == C.TIME_UNSET) 0L else parameters.targetLiveOffsetUs
-        val takeOver = cushion.takeOver
-        val need = cushion.startNeedUs(parameters.rebuffering, takeOver, target)
-        val buffered = Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed)
-        // Before the inner rule, which itself asks for the after-stall amount while rebuffering.
-        if (takeOver && parameters.rebuffering) return buffered >= need
         if (!inner.shouldStartPlayback(parameters)) return false
         if (!parameters.rebuffering) return true
-        return buffered >= need
+        val buffered = Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed)
+        val target = if (parameters.targetLiveOffsetUs == C.TIME_UNSET) 0L else parameters.targetLiveOffsetUs
+        return buffered >= cushion.afterStallNeedUs(target)
     }
 
     override fun shouldContinuePreloading(timeline: Timeline, mediaPeriodId: MediaSource.MediaPeriodId, bufferedDurationUs: Long) =
