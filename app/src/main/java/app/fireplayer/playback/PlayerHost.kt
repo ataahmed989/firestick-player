@@ -876,6 +876,12 @@ class PlayerHost private constructor(context: Context) {
         /** Every stream the app opens counts here, per provider account. */
         val budget = ConnectionBudget()
 
+        /** Multiview's pictures being let go of, one per message; new streams wait for them ([Retiring]). */
+        val retiring by lazy { val h = Handler(Looper.getMainLooper()); Retiring { h.post(it) } }
+
+        /** Whether the TV's video decoder still answers, from the players let go of ([DecoderHealth]). */
+        val health = DecoderHealth { Log.i(TAG, it) }
+
         /**
          * A channel's stream as Media3 opens it (the live player and Multiview's pictures alike). A live window (HLS/DASH)
          * is never played faster than it arrives to close in on the live edge: Media3's default speeds up to 1.03x until
