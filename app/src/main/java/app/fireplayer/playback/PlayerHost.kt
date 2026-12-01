@@ -1062,7 +1062,12 @@ class PlayerHost private constructor(context: Context) {
         override fun run() {
             val p = jobs.owner ?: return
             if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady || session.playingKey == null) return
-            if (!stallWatch.stuck(SystemClock.elapsedRealtime(), p.totalBufferedDuration)) {
+            val now = SystemClock.elapsedRealtime()
+            // How fast the stall refills, once (the log only; nothing acts on it).
+            stallWatch.refillPerS(now, p.totalBufferedDuration)?.let {
+                Log.i(TAG, "Live rebuffer: refill ${String.format(java.util.Locale.US, "%.2f", it)} s per s over the first ${LiveStallWatch.REFILL_AFTER_MS / 1000}+ s")
+            }
+            if (!stallWatch.stuck(now, p.totalBufferedDuration)) {
                 jobs.post(this, LiveStallWatch.CHECK_MS)
                 return
             }
