@@ -208,6 +208,8 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         main.removeCallbacks(pictureCheck)
         board?.let { b ->
             b.finishMotion()
+            // The pictures' graphics memory goes back to the TV (where it's short of memory), as after a layout change.
+            b.trimSoon()
             b.keepScreenOn = false
             // A picture still shown until its player is let go of keeps the board up until then (unless it opens again).
             if (!b.holdsVisible || !PlayerHost.retiring.deferred(b, { !isOpen }) { b.visibility = View.GONE }) b.visibility = View.GONE
