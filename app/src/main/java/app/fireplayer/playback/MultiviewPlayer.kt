@@ -330,7 +330,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     private inner class Watch(private val p: ExoPlayer) : Player.Listener, AnalyticsListener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (!jobs.owns(p)) return
-            onChange()
+            for (i in 0 until events.size()) if (LiveEvents.publishes(events.get(i))) { onChange(); return }
         }
 
         override fun onPlayerError(e: PlaybackException) {

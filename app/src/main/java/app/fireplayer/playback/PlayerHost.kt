@@ -22,6 +22,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.LoadEventInfo
@@ -676,6 +677,8 @@ class PlayerHost private constructor(context: Context) {
         stalledAt = 0L
         retryPosted = false
         loadErrorAt = 0L
+        // The track lists were made from this player's Tracks: none kept past it.
+        trackLists.clear()
     }
 
     /**
@@ -750,7 +753,17 @@ class PlayerHost private constructor(context: Context) {
     private inner class Watch(private val p: ExoPlayer) : Player.Listener, AnalyticsListener {
         override fun onEvents(player: Player, events: Player.Events) {
             if (!jobs.owns(p)) return
-            publish()
+            // Captions and timed metadata alone change nothing the screen is told (captions have their own path).
+            for (i in 0 until events.size()) if (LiveEvents.publishes(events.get(i))) { publish(); return }
+        }
+
+        /** A new picture or sound format (no player event says so): the details shown follow it, once. */
+        override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+            if (jobs.owns(p)) publish()
+        }
+
+        override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+            if (jobs.owns(p)) publish()
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -1098,7 +1111,7 @@ class PlayerHost private constructor(context: Context) {
 
     fun status(): Status {
         val p = player
-        val tracks = p?.currentTracks ?: Tracks.EMPTY
+        val lists = trackLists.of(p?.currentTracks ?: Tracks.EMPTY)
         return Status(
             key = session.playingKey,
             buffering = p?.playbackState == Player.STATE_BUFFERING,
@@ -1108,8 +1121,8 @@ class PlayerHost private constructor(context: Context) {
             video = p?.videoFormat,
             audio = p?.audioFormat,
             videoSize = p?.videoSize ?: VideoSize.UNKNOWN,
-            captions = tracksOf(tracks, C.TRACK_TYPE_TEXT),
-            audioTracks = tracksOf(tracks, C.TRACK_TYPE_AUDIO),
+            captions = lists.first,
+            audioTracks = lists.second,
             paused = paused && session.playingKey != null,
             behindLive = p != null && session.playingKey != null && stillBehind(p),
             reconnecting = reconnecting && session.playingKey != null,
@@ -1117,6 +1130,9 @@ class PlayerHost private constructor(context: Context) {
             refused = if (session.playingKey != null && error == null) refusal.message() else null,
         )
     }
+
+    /** The caption and sound lists, made once per Tracks (a status is made on every publish). */
+    private val trackLists = SameInstance<Tracks, Pair<List<Track>, List<Track>>> { tracksOf(it, C.TRACK_TYPE_TEXT) to tracksOf(it, C.TRACK_TYPE_AUDIO) }
 
     private fun tracksOf(tracks: Tracks, type: Int): List<Track> = buildList {
         tracks.groups.forEachIndexed { gi, g ->
