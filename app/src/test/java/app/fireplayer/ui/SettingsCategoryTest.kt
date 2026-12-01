@@ -53,6 +53,8 @@ class SettingsCategoryTest {
             "Manage playlists", "Manage EPG sources", "Live TV buffer",
             // Live TV: whether opening it starts the channel watched last (on, as it always did).
             "Play the last channel on opening",
+            // Live TV Remote: the optional Right-to-previous-channel shortcut.
+            "Right: previous channel",
             // Manage playlists and Update playlists sit under it, as Manage EPG sources does under EPG sources.
             "Playlists",
             // Films & Shows step 3: the add-ons and This TV.

@@ -23,7 +23,7 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
         "Live TV",
         R.drawable.ic_live,
         listOf(
-            "Channel ▲▼", "Hide controls after", "Full screen after no key presses", "Play the last channel on opening", "Live TV buffer",
+            "Channel ▲▼", app.fireplayer.live.ui.PREVIOUS_CHANNEL_ROW, "Hide controls after", "Full screen after no key presses", "Play the last channel on opening", "Live TV buffer",
             "Multiview pictures", "Multiview with 3 or 4",
         ),
     ),
