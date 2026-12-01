@@ -87,13 +87,13 @@ internal object LiveWidths {
     /** Screen height, for Multiview's layout on the 960 x 540 dp screen. */
     const val SCREEN_H = 540
     /** Between the pictures and round the screen's edge: room for the selected picture's white ring (VodSizes.RING). */
-    const val MV_GAP = 8f
+    const val MV_GAP = 6f
     /** A picture that can't play: its plain message, in its middle, shadowed as the buffering symbol's words are. */
     const val MV_MESSAGE_SP = 14f
     const val MV_MESSAGE_PAD_X = 16
     const val MV_MESSAGE_SHADOW = 4f
     const val MV_MESSAGE_SHADOW_COLOR = 0xCC000000.toInt()
-    /** "Add a channel" in the grid's free cell, under its + (the guide's empty miniature panel). */
+    /** The half-size Add button beside the bottom picture: "Add a channel" under its +. */
     const val MV_ADD_SP = 15f
     const val MV_ADD_ICON = 30
     const val MV_ADD_GAP = 10
@@ -106,8 +106,8 @@ internal object LiveWidths {
     const val MV_PICKER_SCRIM = 0xB806080B.toInt()
     const val MV_PICKER_SCRIM_CLASSIC = 0xEB06080B.toInt()
     const val MV_PICKER_TITLE_SP = 18f
-    /** Every Multiview picture's corners (and its ring's inside edge): the miniature's. */
-    const val MV_RADIUS = 12f
+    /** Every Multiview picture's corners (and its ring's inside edge), and the Add button's. */
+    const val MV_RADIUS = 8f
 
     // ---- The miniature, and Multiview's ready picture -----------------------------------------------------------------
 

@@ -8,8 +8,9 @@ const val MULTIVIEW_LAYOUT = "Multiview with 3 or 4"
 
 /**
  * Where Multiview's pictures go (dp on the 960 x 540 dp screen), and where the D-pad moves between them. Pure, so the
- * maths is unit-tested. The user's design: 2 side by side; 3 and 4 in a 2 x 2 grid (with 3, the fourth cell is "Add");
- * OK on a picture makes it the large one on top with the others small in a row underneath.
+ * maths is unit-tested. The user's design: 2 side by side; 3 with two on top and the third centred under them, a
+ * half-size "Add" button beside it; 4 in a 2 x 2 grid; OK on a picture makes it the large one on top with the others
+ * small in a row underneath.
  */
 object MultiviewLayout {
 
@@ -21,7 +22,7 @@ object MultiviewLayout {
         val centerY: Float get() = top + height / 2f
     }
 
-    /** Where each picture goes ([tiles], in the pictures' order) and the free cell for "Add", when there's one. */
+    /** Where each picture goes ([tiles], in the pictures' order) and the "Add" button, when there's one. */
     data class Layout(val tiles: List<Box>, val add: Box?) {
         /** Every place the D-pad can stop: the pictures, then "Add". */
         val stops: List<Box> get() = if (add == null) tiles else tiles + add
@@ -33,8 +34,10 @@ object MultiviewLayout {
     const val ASPECT = 16f / 9f
     /** The large picture's row of small ones holds this many across (the most there can be under it). */
     private const val SMALL_ACROSS = 3
+    /** The "Add" button beside the bottom picture of 3 is half that picture's size. */
+    private const val ADD_SCALE = 0.5f
 
-    /** Whether [count] pictures laid out as [featured] leave the grid's fourth cell for "Add" ([most] allowed). */
+    /** Whether [count] pictures laid out as [featured] have the "Add" button beside the bottom one ([most] allowed). */
     fun hasAdd(count: Int, featured: Int?, most: Int): Boolean = count == 3 && featured == null && count < most
 
     /**
@@ -47,7 +50,18 @@ object MultiviewLayout {
         if (featured != null && featured in 0 until count) return withLarge(count, featured, w, h, gap)
         if (count == 2) return sideBySide(w, h, gap)
         val cells = grid(w, h, gap)
-        return Layout(cells.take(count), if (hasAdd(count, null, most)) cells[3] else null)
+        if (count != 3) return Layout(cells.take(count), null)
+        // Three: the bottom one centred under the two on top, the "Add" button beside it.
+        val low = cells[2]
+        val tiles = listOf(cells[0], cells[1], Box((w - low.width) / 2f, low.top, low.width, low.height))
+        return Layout(tiles, if (hasAdd(3, null, most)) addBeside(tiles[2], w, gap) else null)
+    }
+
+    /** The half-size "Add" button right of [b], [gap] from it, centred on it, inside the screen's edge ([w] wide). */
+    private fun addBeside(b: Box, w: Float, gap: Float): Box {
+        val aw = minOf(ADD_SCALE * b.width, w - gap - (b.right + gap))
+        val ah = aw / ASPECT
+        return Box(b.right + gap, b.top + (b.height - ah) / 2f, aw, ah)
     }
 
     /** Two pictures side by side, as wide as the screen allows, in the middle of it. */
@@ -60,7 +74,7 @@ object MultiviewLayout {
         return Layout(listOf(Box(left, top, cw, ch), Box(left + cw + gap, top, cw, ch)), null)
     }
 
-    /** The 2 x 2 grid's four cells, in reading order, as tall as the screen allows, in the middle of it. */
+    /** The 2 x 2 grid's four cells, in reading order, as tall as the screen allows, in the middle of it (4 fill it). */
     private fun grid(w: Float, h: Float, gap: Float): List<Box> {
         var ch = (h - 3 * gap) / 2f
         var cw = ch * ASPECT
@@ -97,29 +111,43 @@ object MultiviewLayout {
 
     /**
      * Where the D-pad goes from stop [from] towards [dir]: the nearest stop whose middle lies that way, sideways
-     * distance counting double (so Down from the large picture lands on the small one under it). [from] when there's
-     * none that way.
+     * distance counting double (so Down from the large picture lands on the small one under it); on a tie, the
+     * earlier stop. Up and Down go to a picture above or below [from] (the first [pictures] stops; the rest is "Add")
+     * when there's one, and Up to [prefer] when it's one of those (the picture the viewer came down from). [from]
+     * when there's none that way.
      */
-    fun move(stops: List<Box>, from: Int, dir: Dir): Int {
+    fun move(stops: List<Box>, from: Int, dir: Dir, pictures: Int = stops.size, prefer: Int? = null): Int {
         val o = stops.getOrNull(from) ?: return from
+        val upDown = dir == Dir.UP || dir == Dir.DOWN
+        val n = minOf(pictures, stops.size)
+        // Up or Down: only the pictures above or below, when there are any.
+        val overlapOnly = upDown && (0 until n).any { ahead(o, stops[it], dir) > 1f && overlaps(o, stops[it]) }
+        if (dir == Dir.UP && prefer != null && prefer in 0 until n && ahead(o, stops[prefer], dir) > 1f &&
+            overlaps(o, stops[prefer])) return prefer
         var best = from
         var bestScore = Float.MAX_VALUE
         for ((i, b) in stops.withIndex()) {
             if (i == from) continue
-            val dx = b.centerX - o.centerX
-            val dy = b.centerY - o.centerY
-            val (ahead, aside) = when (dir) {
-                Dir.LEFT -> -dx to abs(dy)
-                Dir.RIGHT -> dx to abs(dy)
-                Dir.UP -> -dy to abs(dx)
-                Dir.DOWN -> dy to abs(dx)
-            }
+            val ahead = ahead(o, b, dir)
             if (ahead <= 1f) continue
+            if (overlapOnly && (i >= n || !overlaps(o, b))) continue
+            val aside = if (upDown) abs(b.centerX - o.centerX) else abs(b.centerY - o.centerY)
             val score = ahead + 2f * aside
             if (score < bestScore) { bestScore = score; best = i }
         }
         return best
     }
+
+    /** How far [b]'s middle lies from [o]'s towards [dir] (dp; negative: the other way). */
+    private fun ahead(o: Box, b: Box, dir: Dir): Float = when (dir) {
+        Dir.LEFT -> o.centerX - b.centerX
+        Dir.RIGHT -> b.centerX - o.centerX
+        Dir.UP -> o.centerY - b.centerY
+        Dir.DOWN -> b.centerY - o.centerY
+    }
+
+    /** Whether [a] and [b] share more than 1 dp across (one above the other). */
+    private fun overlaps(a: Box, b: Box): Boolean = minOf(a.right, b.right) - maxOf(a.left, b.left) > 1f
 }
 
 /**
@@ -244,6 +272,8 @@ class MultiviewModel<T>(most: Int) {
         private set
     val count: Int get() = tiles.size
     val onAdd: Boolean get() = selected == count && hasAdd()
+    /** The picture the selection last came Down from onto another picture: Up goes back to it. Null after anything else. */
+    private var cameDownFrom: Int? = null
 
     fun hasAdd(): Boolean = MultiviewLayout.hasAdd(count, featured, most)
 
@@ -252,6 +282,7 @@ class MultiviewModel<T>(most: Int) {
     /** [t] joins as the last picture, selected and heard. Its index. */
     fun add(t: T, largeFor3Plus: Boolean): Int {
         tiles += t
+        cameDownFrom = null
         val i = count - 1
         featured = MultiviewRules.featuredAfterAdd(featured, count, i, largeFor3Plus)
         selected = i
@@ -263,6 +294,7 @@ class MultiviewModel<T>(most: Int) {
     fun remove(i: Int): T? {
         if (i !in 0 until count) return null
         tiles.removeAt(i)
+        cameDownFrom = null
         featured = MultiviewRules.featuredAfterRemove(featured, i, count)
         audible = MultiviewRules.indexAfterRemove(audible, i, count)
         selected = MultiviewRules.indexAfterRemove(selected, i, count)
@@ -275,10 +307,16 @@ class MultiviewModel<T>(most: Int) {
         if (i in 0 until count) tiles[i] = t
     }
 
-    /** The D-pad towards [dir] in [layout]: true when the selection moved (the sound follows it to a picture). */
+    /**
+     * The D-pad towards [dir] in [layout]: true when the selection moved (the sound follows it to a picture). Up from a
+     * picture reached by Down goes back where it came from.
+     */
     fun move(dir: MultiviewLayout.Dir, layout: MultiviewLayout.Layout): Boolean {
-        val next = MultiviewLayout.move(layout.stops, selected, dir)
+        val came = cameDownFrom.takeIf { dir == MultiviewLayout.Dir.UP }
+        cameDownFrom = null
+        val next = MultiviewLayout.move(layout.stops, selected, dir, pictures = count, prefer = came)
         if (next == selected) return false
+        if (dir == MultiviewLayout.Dir.DOWN && selected < count && next < count) cameDownFrom = selected
         selected = next
         if (next < count) audible = next
         return true
@@ -287,6 +325,7 @@ class MultiviewModel<T>(most: Int) {
     /** OK on the selected picture: it becomes the large one, or back to equal. False on "Add" (that opens the picker). */
     fun ok(): Boolean {
         if (selected !in 0 until count) return false
+        cameDownFrom = null
         featured = MultiviewRules.select(featured, selected)
         return true
     }
@@ -297,11 +336,13 @@ class MultiviewModel<T>(most: Int) {
     /** Settings › Live TV lowered the most: the layout follows (never fewer than are showing). */
     fun limitTo(m: Int) {
         most = m
+        cameDownFrom = null
         if (selected == count && !hasAdd()) selected = (count - 1).coerceAtLeast(0)
     }
 
     fun clear() {
         tiles.clear()
+        cameDownFrom = null
         featured = null
         selected = 0
         audible = 0
