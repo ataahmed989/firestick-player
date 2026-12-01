@@ -111,11 +111,6 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     /** The pictures' views in the pictures' order, for the board. */
     private val order = ArrayList<MultiviewBoard.Picture>()
     private val rect = RectF()
-    /**
-     * Pictures whose players are still being let go of and that stay shown meanwhile (their player's thread may be
-     * blocked, so their surface isn't touched): the board stays up until they're given back.
-     */
-    private val heldShown = HashSet<MultiviewBoard.Picture>()
 
     /** Multiview shows (from the second channel picked until it's left), whether or not the screen is started. */
     var isOpen = false
@@ -212,7 +207,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
             b.finishMotion()
             b.keepScreenOn = false
             // A picture still shown until its player is let go of keeps the board up until then (unless it opens again).
-            if (heldShown.isEmpty() || !PlayerHost.retiring.deferred(b, { !isOpen }) { b.visibility = View.GONE }) b.visibility = View.GONE
+            if (!b.holdsVisible || !PlayerHost.retiring.deferred(b, { !isOpen }) { b.visibility = View.GONE }) b.visibility = View.GONE
         }
         if (isOpen) Log.i(TAG, "Multiview: closed")
         isOpen = false
@@ -310,34 +305,18 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         val suspect = tile.player.suspect(SystemClock.elapsedRealtime())
         val r = tile.player.retire(clearSurface = !suspect)
         val pic = tile.picture
-        if (give) hold(pic, hide = !suspect)
+        if (give) board?.hold(pic, hide = !suspect)
         if (r != null && suspect && !running) {
             letGo(r.p, r.serial, "Multiview: a picture's")
-            if (give) giveBack(pic)
+            if (give) board?.give(pic)
             return
         }
         if (r == null && !give) return
         // Added even with no player when the view goes back: it then waits for any earlier release that holds it.
         PlayerHost.retiring.add {
             r?.let { letGo(it.p, it.serial, "Multiview: a picture's") }
-            if (give) giveBack(pic)
+            if (give) board?.give(pic)
         }
-    }
-
-    /**
-     * [pic]'s picture is removed but its player not yet let go of: it stays taken (never handed to a new picture),
-     * out of any move, and hidden unless its surface must stay ([hide] false). Until the board does this itself.
-     */
-    private fun hold(pic: MultiviewBoard.Picture, hide: Boolean) {
-        pic.moving = false
-        pic.clear()
-        if (hide) pic.visibility = View.GONE else heldShown += pic
-    }
-
-    /** [pic]'s player has been let go of: the view is free again. */
-    private fun giveBack(pic: MultiviewBoard.Picture) {
-        heldShown -= pic
-        board?.give(pic)
     }
 
     private fun remove(tile: Tile) {

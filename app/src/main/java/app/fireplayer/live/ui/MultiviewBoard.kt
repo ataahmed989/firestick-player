@@ -46,7 +46,10 @@ import app.fireplayer.vod.ui.VodSizes
 @SuppressLint("ViewConstructor")
 class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(context) {
 
-    /** One picture. Made the first time it's needed and reused (at most four ever made). */
+    /**
+     * One picture. Made the first time it's needed and reused: at most four in use, plus any released ones still held
+     * until their players have been let go of ([hold], usually a message later).
+     */
     inner class Picture : FrameLayout(context) {
         /** The picture's own area: everything in it is cut at its edges (the ring is drawn outside, by [Picture]). */
         private val content = FrameLayout(context)
@@ -72,6 +75,8 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         internal var moving = false
         /** Showing a channel (else free for the next picture added). */
         internal var inUse = false
+        /** Removed, but kept from the next picture added until its player has been let go of ([hold], [give]). */
+        internal var held = false
         /** The video's shape (0: not known yet): the surface fits it inside the picture, black bars round it. */
         private var aspect = 0f
         /**
@@ -257,7 +262,7 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         canvas.drawRoundRect(ringRect, radius + half, radius + half, ringPaint)
     }
 
-    /** A picture to show a channel on: one made before and free, or a new one (never more than four are made). */
+    /** A picture to show a channel on: one made before and free (never a held one), or a new one. */
     fun take(): Picture {
         val free = pictures.firstOrNull { it.visibility == GONE && !it.inUse }
         val p = free ?: Picture().also {
@@ -271,9 +276,28 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         return p
     }
 
-    /** [p] is free again (its picture removed): hidden, its surface let go of by Android. */
+    /**
+     * [p]'s picture is removed but its player not yet let go of: it stays taken (never handed to a new picture), out of
+     * any move or appearance, and hidden, unless its surface must stay until then ([hide] false: the player's thread
+     * may be blocked, so the surface isn't touched). [give] frees it.
+     */
+    fun hold(p: Picture, hide: Boolean) {
+        p.held = true
+        p.moving = false
+        p.clear()
+        resetTransform(p)
+        if (hide) p.visibility = GONE
+        movingNow.remove(p)
+        appearing.remove(p)
+    }
+
+    /** A held picture still shows: the board stays up until it's given back. */
+    val holdsVisible: Boolean get() = pictures.any { it.held && it.visibility == VISIBLE }
+
+    /** [p] is free again (its picture removed, its player let go of): hidden, its surface let go of by Android. */
     fun give(p: Picture) {
         appearing.remove(p)
+        p.held = false
         p.inUse = false
         p.moving = false
         p.clear()
