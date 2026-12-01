@@ -26,6 +26,7 @@ import app.fireplayer.live.ui.MultiviewLayout.Dir
 import app.fireplayer.live.ui.MultiviewRules.Choice
 import app.fireplayer.playback.DecoderHealth
 import app.fireplayer.playback.LiveCushion
+import app.fireplayer.playback.LivePictureWatch
 import app.fireplayer.playback.LiveSession
 import app.fireplayer.playback.MultiviewLeases
 import app.fireplayer.playback.MultiviewPlayer
@@ -174,6 +175,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         Log.i(TAG, "Multiview: opened with 2 pictures")
         addTile(first.channel, first.playlist)
         addTile(ch, pl)
+        if (running) watchPictures()
         relayout(animate = false)
     }
 
@@ -203,6 +205,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         order.clear()
         abandonSound()
         watchMemory(false)
+        main.removeCallbacks(pictureCheck)
         board?.let { b ->
             b.finishMotion()
             b.keepScreenOn = false
@@ -224,6 +227,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         if (pick is Pick.Enter) callbacks.readyPicture(false, animate = false)
         backDown = false
         press.cancel()
+        main.removeCallbacks(pictureCheck)
         if (!isOpen) return
         for (tile in model.tiles) {
             retire(tile, give = false)
@@ -244,8 +248,27 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         if (!isOpen) return
         requestSound()
         for (tile in model.tiles) startTile(tile)
+        watchPictures()
         board?.keepScreenOn = screenOnNow()
         applyPlayers()
+    }
+
+    /**
+     * Whether each picture really moves, every [LivePictureWatch.CHECK_MS] while Multiview shows and the screen is
+     * started: one check for all of them, at one time.
+     */
+    private val pictureCheck = object : Runnable {
+        override fun run() {
+            if (!isOpen || !running) return
+            val now = SystemClock.elapsedRealtime()
+            for (t in model.tiles) if (!t.gone && !t.limited) t.player.check(now)
+            main.postDelayed(this, LivePictureWatch.CHECK_MS)
+        }
+    }
+
+    private fun watchPictures() {
+        main.removeCallbacks(pictureCheck)
+        main.postDelayed(pictureCheck, LivePictureWatch.CHECK_MS)
     }
 
     fun release() {
@@ -394,11 +417,15 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         pic.setMessage(p.error)
         val size = p.videoSize
         pic.setVideoShape(size.width, size.height, size.pixelWidthHeightRatio)
-        pic.showWaiting(p.waiting, p.reconnecting, p.refused, p.waitText, tile.again)
+        pic.showWaiting(p.waiting, p.reconnecting, p.textNow, p.waitText, tile.again)
     }
 
-    /** The screen stays on while a picture plays or is meant to (not when every one has a message instead). */
-    private fun screenOnNow(): Boolean = running && model.tiles.any { !it.limited && it.player.error == null }
+    /**
+     * The screen stays on while a picture plays or is meant to (not when every one has a message instead, or is down
+     * to a try every 30 s for want of a picture).
+     */
+    private fun screenOnNow(): Boolean =
+        running && model.tiles.any { !it.limited && it.player.error == null && !it.player.slowNoPicture }
 
     /** The pictures to the model's layout ([animate]: those on screen move there), the ring on the selected one. */
     private fun relayout(animate: Boolean) {

@@ -1455,7 +1455,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // may sleep, as a paused film's does.
             // A channel that's down to a try every half minute lets the screen sleep too (it would otherwise hold a
             // still picture on the TV for good).
-            root.keepScreenOn = status.key != null && status.error == null && !status.paused && status.waiting == null &&
+            root.keepScreenOn = status.key != null && status.error == null && !status.paused && (status.waiting == null || !status.reconnecting) &&
                 status.refused == null
             film?.playing = status.playing
             showBusy(status)
@@ -1481,7 +1481,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         val refused = status.refused
         val waiting = status.key != null && status.error == null && !status.paused && !status.playing &&
             (status.buffering || status.reconnecting || refused != null)
-        val next = busySigns.update(waiting, status.reconnecting, android.os.SystemClock.uptimeMillis(), refused = refused != null)
+        val next = busySigns.update(waiting, status.reconnecting, android.os.SystemClock.uptimeMillis(), refused = refused != null || (status.waiting != null && !status.reconnecting))
         root.removeCallbacks(busyCheck)
         if (next != app.fireplayer.ui.BusySigns.NONE) root.postDelayed(busyCheck, next)
         // A channel the provider refused says so in place of "Reconnecting…" (PlayerHost.Status.refused).

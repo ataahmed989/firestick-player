@@ -14,11 +14,14 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.ui.MultiviewRules
 import app.fireplayer.player.LiveBuffer
 import app.fireplayer.player.PlayerFactory
 import app.fireplayer.player.ThreadBeat
+import java.io.IOException
 
 /**
  * One Multiview picture's player: its own [ExoPlayer] on its own [SurfaceView], built for a small picture. The Small
@@ -48,6 +51,20 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     private var beat: ThreadBeat? = null
     private var control: LiveLoadControl? = null
     private var surface: SurfaceView? = null
+    /** Whether the picture really moves ([check]); kept across rebuilds, so a new player keeps the channel's tries. */
+    private val watch = LivePictureWatch()
+    /** [retry] or [reopen] is posted: a recovery is under way, which the watch waits for. */
+    private var retryPosted = false
+    private var reopenPosted = false
+    /** Media3 reported a failed load (elapsedRealtime) and is retrying it by itself. */
+    private var loadErrorAt = 0L
+    /** What the picture says while its channel shows no picture yet (no tracks, or no picture data); null otherwise. */
+    private var note: String? = null
+    private var blockedSaid = false
+
+    /** Down to a try every 30 s for want of a picture: the screen needn't stay on for it. */
+    var slowNoPicture = false
+        private set
 
     /** The channel this picture plays (null: none, or closed). */
     var source: LiveSession.Source? = null
@@ -80,13 +97,14 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     val waiting: Boolean
         get() {
             val p = player ?: return source != null && error == null && reconnecting
-            return source != null && error == null && !p.isPlaying &&
+            return source != null && error == null && (!p.isPlaying || (reconnecting && watch.owed)) &&
                 (p.playbackState == Player.STATE_BUFFERING || reconnecting || refusal.shown)
         }
 
-    /** Under the buffering symbol once due: the provider's refusal, the slow tries' reason, or reconnecting. */
-    val waitText: String get() = refusal.message() ?: waitReason ?: "Reconnecting…"
-    val refused: Boolean get() = refusal.shown
+    /** Under the buffering symbol once due: the provider's refusal, the slow tries' reason, a wait, or reconnecting. */
+    val waitText: String get() = refusal.message() ?: waitReason ?: note ?: "Reconnecting…"
+    /** The text is said at once: the provider's refusal, or a wait for the channel's server or picture. */
+    val textNow: Boolean get() = refusal.shown || (note != null && !reconnecting)
 
     /**
      * Plays [source] on [view], in place of whatever this picture played. Waits while pictures are still being let go
@@ -94,7 +112,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
      * the channel (their one try while the decoder is stuck). [keepTries]: a reconnect, which keeps counting its tries.
      */
     fun open(source: LiveSession.Source, view: SurfaceView, byViewer: Boolean = false, keepTries: Boolean = false) {
-        main.removeCallbacks(reopen)
+        dropReopen()
         if (PlayerHost.retiring.deferred(this, { true }) { open(source, view, byViewer, keepTries) }) return
         this.source = source
         attach(view)
@@ -103,8 +121,10 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             refusal.opened()
             reconnecting = false
             waitReason = null
+            slowNoPicture = false
         }
         error = null
+        note = null
         if (!jobs.holds(source.headers)) jobs.close(::retireNow)
         val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), byViewer)
         if (g != DecoderHealth.Gate.Open) {
@@ -120,6 +140,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             onChange()
             return
         }
+        retryPosted = false
+        watch.channel(source.key)
         jumping = true
         lastState = Player.STATE_IDLE
         control?.let { it.newStream(); it.squeeze(memoryStep) }
@@ -132,7 +154,16 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         p.setMediaItem(PlayerHost.liveMediaItem(source))
         p.prepare()
         p.playWhenReady = true
+        startJump()
         onChange()
+    }
+
+    /** A jump the picture asked for (a new stream, a reconnect): not a stall, and the watch's first-picture window again. */
+    private fun startJump() {
+        jumping = true
+        blockedSaid = false
+        val c = jobs.owner?.videoDecoderCounters?.also { it.ensureUpdated() }
+        watch.opened(SystemClock.elapsedRealtime(), c, c?.queuedInputBufferCount ?: 0)
     }
 
     /** Shows the picture on [view] (a picture keeps its view; set again after the view was made anew). */
@@ -153,7 +184,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
      */
     fun retire(clearSurface: Boolean): Retired? {
         PlayerHost.retiring.cancel(this)
-        main.removeCallbacks(reopen)
+        dropReopen()
         var out: Retired? = null
         jobs.close { old ->
             detach(old, clearSurface)
@@ -167,6 +198,10 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         error = null
         reconnecting = false
         waitReason = null
+        note = null
+        retryPosted = false
+        loadErrorAt = 0L
+        slowNoPicture = false
         reconnect.reset()
         refusal.opened()
         return out
@@ -231,6 +266,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         control = null
         lastState = Player.STATE_IDLE
         jumping = false
+        retryPosted = false
+        loadErrorAt = 0L
     }
 
     /**
@@ -248,13 +285,24 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             error = DecoderHealth.TEXT
             LiveReconnect.SLOW_MS
         }
+        postReopen(wait)
+        onChange()
+    }
+
+    private fun postReopen(wait: Long) {
         main.removeCallbacks(reopen)
         main.postDelayed(reopen, wait)
-        onChange()
+        reopenPosted = true
+    }
+
+    private fun dropReopen() {
+        main.removeCallbacks(reopen)
+        reopenPosted = false
     }
 
     /** The picture's channel opened again on a new player, when there's none to try again on (it was let go of). */
     private val reopen = Runnable {
+        reopenPosted = false
         val s = source
         val v = surface
         if (s != null && v != null) open(s, v, keepTries = true)
@@ -262,6 +310,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
 
     /** Tries again after a failure or a dropped stream: back to the live edge, prepared again. */
     private val retry = Runnable {
+        retryPosted = false
         val p = jobs.owner ?: return@Runnable
         val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), false)
         if (g != DecoderHealth.Gate.Open) {
@@ -270,7 +319,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         }
         Log.i(TAG, "Multiview recovery: a picture reconnects (try ${reconnect.attempt})")
         if (p.playbackState == Player.STATE_READY && p.playWhenReady) return@Runnable
-        jumping = true
+        startJump()
         if (p.playbackState == Player.STATE_BUFFERING) p.stop()
         p.seekToDefaultPosition()
         if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) p.prepare()
@@ -299,7 +348,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
                     hold(g)
                     return
                 }
-                jumping = true
+                startJump()
                 p.seekToDefaultPosition()
                 p.prepare()
                 return
@@ -309,6 +358,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             if (e.errorCode in PlayerHost.CANT_DECODE && reconnect.attempt >= PlayerHost.CANT_DECODE_TRIES) {
                 Log.i(TAG, "Multiview: a picture gave up, no decoder for it (${e.errorCodeName})")
                 jobs.cancel(retry)
+                retryPosted = false
                 reconnecting = false
                 waitReason = null
                 jobs.close(::retireNow)
@@ -336,8 +386,26 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             }
             reconnect.playing(now)
             refusal.playing()
+            // After the watch's reopen, playing isn't enough: the picture must move ([pictureMoved]).
+            if (watch.owed) return
             reconnecting = false
             waitReason = null
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            if (!jobs.owns(p)) return
+            if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) watch.rebase()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (!jobs.owns(p)) return
+            watch.discontinuity(SystemClock.elapsedRealtime())
+        }
+
+        /** Media3 retries a failed load by itself: the watch leaves the picture alone meanwhile. */
+        override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
+            if (!jobs.owns(p) || wasCanceled) return
+            loadErrorAt = SystemClock.elapsedRealtime()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -385,11 +453,111 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         // A refused channel: one quick try, then slowly; its message stands in for the reason.
         val wait = if (refusal.shown) refusal.waitMs() else quick
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
+        note = null
         Log.i(TAG, "Multiview recovery: a picture's $what; try ${reconnect.attempt} in $wait ms")
         // No player to try again on (it was let go of): the channel is opened again on a new one.
-        if (!jobs.post(retry, wait)) {
-            main.removeCallbacks(reopen)
-            main.postDelayed(reopen, wait)
+        if (jobs.post(retry, wait)) retryPosted = true else postReopen(wait)
+        onChange()
+    }
+
+    /**
+     * Whether this picture really moves, at [now] (Multiview's one shared check, every [LivePictureWatch.CHECK_MS]).
+     * As the one live player's: a wait is said, a picture that never comes or stops is opened again once on a new
+     * player, then tried every 30 s.
+     */
+    fun check(now: Long) {
+        val p = jobs.owner ?: return
+        val s = source ?: return
+        if (error != null) return
+        val c = p.videoDecoderCounters?.also { it.ensureUpdated() }
+        val tracks = p.currentTracks
+        val look = LivePictureWatch.Look(
+            counters = c,
+            rendered = c?.renderedOutputBufferCount ?: 0,
+            skipped = c?.skippedOutputBufferCount ?: 0,
+            queued = c?.queuedInputBufferCount ?: 0,
+            inits = c?.decoderInitCount ?: 0,
+            format = p.videoFormat,
+            mode = LivePictureWatch.modeOf(p.playWhenReady, p.playbackSuppressionReason, false, p.surfaceSize.width),
+            playing = p.isPlaying,
+            tracksKnown = !tracks.isEmpty,
+            hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
+            recovering = retryPosted || reopenPosted || refusal.shown || now - loadErrorAt < LivePictureWatch.LOAD_RETRY_MS,
+            silentMs = beat?.silentMs(now) ?: 0L,
+        )
+        val v = watch.check(now, look)
+        judged(p, s, look, v)
+        if (jobs.owns(p) && watch.takeMoved()) pictureMoved()
+    }
+
+    private fun judged(p: ExoPlayer, s: LiveSession.Source, look: LivePictureWatch.Look, v: LivePictureWatch.Verdict) {
+        when (v) {
+            LivePictureWatch.Verdict.WAITING_SERVER, LivePictureWatch.Verdict.WAITING_PICTURE -> {
+                val server = v == LivePictureWatch.Verdict.WAITING_SERVER
+                val text = if (server) LivePictureWatch.WAITING_SERVER else LivePictureWatch.WAITING_PICTURE
+                if (text != note) {
+                    Log.i(TAG, "Multiview: a picture waits for its channel (${if (server) "no tracks" else "no picture data"}) 15 s after opening")
+                    note = text
+                    onChange()
+                }
+                return
+            }
+            LivePictureWatch.Verdict.NO_PICTURE -> {
+                val counts = "input queued ${look.queued}, decoder starts ${look.inits}"
+                if (watch.takeQuick()) {
+                    Log.i(TAG, "Multiview: no picture 15 s after a picture opened ($counts); opening it again on a new player")
+                    reopenFresh(s)
+                } else {
+                    Log.i(TAG, "Multiview: no picture 15 s after a picture opened ($counts); trying again every 30 s")
+                    slowLane(p, "no picture")
+                }
+            }
+            LivePictureWatch.Verdict.FROZEN -> {
+                if (watch.takeQuick()) {
+                    Log.i(TAG, "Multiview recovery: a picture stopped (no new frames for 20 s); opening it again on a new player")
+                    reopenFresh(s)
+                } else {
+                    Log.i(TAG, "Multiview recovery: a picture stopped again; trying again every 30 s")
+                    slowLane(p, "picture stopped")
+                }
+            }
+            LivePictureWatch.Verdict.BLOCKED -> if (!blockedSaid) {
+                blockedSaid = true
+                Log.i(TAG, "Multiview: a picture's thread hasn't answered for ${look.silentMs / 1000} s")
+            }
+            LivePictureWatch.Verdict.SHOWN -> Log.i(TAG, "Multiview: a picture shown in ${watch.shownAfterMs} ms")
+            // A wait for Media3's own retry keeps what the picture says.
+            LivePictureWatch.Verdict.NONE -> if (look.recovering) return
+        }
+        if (note != null) {
+            note = null
+            onChange()
+        }
+    }
+
+    /** The channel's one quick reopen, on a new player (through [open]'s waits and the decoder gate). */
+    private fun reopenFresh(s: LiveSession.Source) {
+        val v = surface ?: return
+        jobs.close(::retireNow)
+        open(s, v, keepTries = true)
+    }
+
+    /** The quick reopen was used: stopped (never left frozen) and tried every 30 s on the same player. */
+    private fun slowLane(p: ExoPlayer, what: String) {
+        p.stop()
+        reconnect.toSlow()
+        slowNoPicture = true
+        reconnectAfter(what, LivePictureWatch.NO_PICTURE_LINE, ended = false)
+    }
+
+    /** The picture moved enough to call it recovered: the decoder answers, and the reconnect is over. */
+    private fun pictureMoved() {
+        PlayerHost.health.progressed(serial)
+        slowNoPicture = false
+        if (reconnecting) {
+            Log.i(TAG, "Multiview recovery: a picture moves again")
+            reconnecting = false
+            waitReason = null
         }
         onChange()
     }

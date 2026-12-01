@@ -5,7 +5,7 @@ package app.fireplayer.playback
  * from the key press to the stream being asked for, to the player having enough to start, and to the first frame.
  * Where the time between went shows too, when it's known: when the stream's tracks were known (its server had
  * answered and the first of it was read) and how long the picture's decoder took to start.
- * Pure: times are passed in (uptime ms).
+ * Pure: times are passed in (uptime ms), never compared with the picture watch's times (elapsedRealtime).
  */
 class LiveTiming {
     private var pressedAt = NONE

@@ -33,6 +33,11 @@ class LiveReconnect(
         return wait
     }
 
+    /** The quick tries are skipped: the next wait is [slowMs] (a channel already found sending no picture). */
+    fun toSlow() {
+        if (attempt < quickMs.size) attempt = quickMs.size
+    }
+
     /** Frames are playing. */
     fun playing(now: Long) {
         if (playingSince == NONE) playingSince = now

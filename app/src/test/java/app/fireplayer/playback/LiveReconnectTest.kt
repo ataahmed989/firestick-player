@@ -56,6 +56,24 @@ class LiveReconnectTest {
         assertEquals(1_000L, r.failed(11_000))
     }
 
+    @Test fun toSlowSkipsTheQuickTries() {
+        val r = LiveReconnect()
+        r.toSlow()
+        assertEquals(LiveReconnect.SLOW_MS, r.failed(0))
+        assertTrue(r.slow)
+        r.reset()
+        assertEquals(1_000L, r.failed(0))
+    }
+
+    @Test fun toSlowDoesNotShortenAnAlreadySlowRun() {
+        val r = LiveReconnect()
+        repeat(6) { r.failed(0) }
+        val before = r.attempt
+        r.toSlow()
+        assertEquals(before, r.attempt)
+        assertEquals(LiveReconnect.SLOW_MS, r.failed(0))
+    }
+
     @Test fun anotherChannelStartsAfresh() {
         val r = LiveReconnect()
         repeat(6) { r.failed(0) }
