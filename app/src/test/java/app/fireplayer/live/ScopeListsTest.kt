@@ -98,6 +98,71 @@ class ScopeListsTest {
         assertEquals(1, lists.size)
     }
 
+    /** Two playlists' lists one after another, kept with where each lies. */
+    private class Row(val n: Int)
+
+    private fun union(lists: ScopeLists<String, Row>, version: Int = 1): List<Row> {
+        val all = ArrayList<Row>()
+        repeat(30_000) { all.add(Row(it)) }
+        lists.putWithParts("all", version, all, mapOf("one" to (0 until 10_000), "two" to (10_000 until 30_000)))
+        return all
+    }
+
+    @Test fun aPlaylistIsServedFromTheHeldUnionAsAView() {
+        val lists = ScopeLists<String, Row>()
+        val all = union(lists)
+        val two = lists.get("two", 1)!!
+        assertEquals(20_000, two.size)
+        // The same rows, not copies: the part is the union seen through a window.
+        assertSame(all[10_000], two[0])
+        assertSame(all[29_999], two[19_999])
+        assertEquals(10_000, lists.get("one", 1)!!.size)
+        // The same view each time (the guide can tell its list is unchanged).
+        assertSame(two, lists.get("two", 1))
+        assertEquals(1, lists.size)
+    }
+
+    @Test fun withoutTheUnionAPlaylistIsReadAlone() {
+        val lists = ScopeLists<String, Row>()
+        assertNull(lists.get("one", 1))
+        union(lists)
+        // Another long list takes the union's place: its parts go with it.
+        lists.put("other", 1, List(5_000) { Row(it) })
+        assertNull(lists.get("one", 1))
+        assertNull(lists.get("all", 1))
+    }
+
+    @Test fun partsGoWithTheUnionOnChange() {
+        val lists = ScopeLists<String, Row>()
+        union(lists)
+        assertNull(lists.get("one", 2))
+        lists.put("group", 2, listOf(Row(1)))
+        assertNull(lists.get("one", 2))
+        assertNull(lists.get("one", 1))
+    }
+
+    @Test fun rowIndexOnlyForLongLists() {
+        assertNull(ScopeLists.rowIndex(List(5_000) { "k$it" }))
+        val keys = List(20_000) { "k${(it * 7919) % 20_000}" }
+        val index = ScopeLists.rowIndex(keys)!!
+        for (k in listOf("k0", "k1", "k7919", "k19999", keys[12_345])) assertEquals(keys.indexOf(k), index[k])
+        // A key there twice: its first row, as a walk down the list finds it.
+        val twice = List(6_000) { "k${it % 5_500}" }
+        assertEquals(10, ScopeLists.rowIndex(twice)!!["k10"])
+    }
+
+    @Test fun aLongListKeptCarriesItsRowIndexUntilItGoes() {
+        val lists = ScopeLists<String, Row>(keyOf = { it.n })
+        val all = union(lists)
+        val index = lists.rowIndexOf(all)!!
+        assertEquals(12_345, index[12_345])
+        // Not for a list that isn't the one kept (a part, an equal copy).
+        assertNull(lists.rowIndexOf(lists.get("one", 1)!!))
+        assertNull(lists.rowIndexOf(ArrayList(all)))
+        lists.clear()
+        assertNull(lists.rowIndexOf(all))
+    }
+
     @Test fun clearLetsGoOfEverything() {
         val lists = ScopeLists<String, Int>()
         lists.put("a", 3, list(10))
