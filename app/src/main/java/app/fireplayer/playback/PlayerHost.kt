@@ -22,9 +22,12 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import app.fireplayer.data.Prefs
@@ -138,6 +141,17 @@ class PlayerHost private constructor(context: Context) {
     /** When the stall under way began (elapsedRealtime; 0: none). */
     private var stalledAt = 0L
     private val stallWatch = LiveStallWatch()
+    /** The next connection queued behind a plain stream the provider closed ([LiveChain]); single view only. */
+    private val chain = LiveChain()
+    /** The channel [chain]'s minute count is for. */
+    private var chainKey: String? = null
+    /** The sound and captions playing when the next connection was queued, picked again once it takes over. */
+    private var chainAudio: Format? = null
+    private var chainCaption: Format? = null
+    /** When the item playing first reached READY since its open, jump or take-over (elapsedRealtime; 0: not yet). */
+    private var itemReadyAt = 0L
+    /** What Media3 does with the decoders at a take-over, for one log line; null when not watching for it. */
+    private var takeOverSeen: TakeOverSeen? = null
     private var surface: SurfaceView? = null
     private val reconnect = LiveReconnect()
     private val refusal = LiveRefusal()
@@ -496,12 +510,15 @@ class PlayerHost private constructor(context: Context) {
         val b = p.trackSelectionParameters.buildUpon()
         if (track == null) {
             captionsOn = false
+            chainCaption = null
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             setCues(emptyList())
         } else {
             val group = p.currentTracks.groups.getOrNull(track.groupIndex) ?: return
             captionsOn = true
             captionsMime = group.getTrackFormat(track.trackIndex).sampleMimeType
+            // Picked while the next connection is queued: that's what it picks again.
+            chainCaption = group.getTrackFormat(track.trackIndex)
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track.trackIndex))
         }
@@ -535,6 +552,7 @@ class PlayerHost private constructor(context: Context) {
     fun selectAudio(track: Track) {
         val p = player ?: return
         val group = p.currentTracks.groups.getOrNull(track.groupIndex) ?: return
+        chainAudio = group.getTrackFormat(track.trackIndex)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, track.trackIndex))
             .build()
@@ -578,6 +596,11 @@ class PlayerHost private constructor(context: Context) {
     private val dropPicture = object : Runnable {
         override fun run() {
             val p = jobs.owner ?: return
+            // Turning the video off would reopen the queued connection: looked at again once it has taken over.
+            if (chain.isQueued) {
+                jobs.post(this, LivePictureWatch.CHECK_MS)
+                return
+            }
             val now = SystemClock.elapsedRealtime()
             val due = offScreen.due(now, open = session.playingKey != null, paused = paused, parked = parked,
                 decoderOk = !health.suspect(now), outputMovedAt = watch.lastProgressAt)
@@ -603,6 +626,8 @@ class PlayerHost private constructor(context: Context) {
             hold(g)
             return
         }
+        // The video comes back by reloading the item playing; a connection queued behind it goes (it would be a second one).
+        if (chain.isQueued) dropQueued(p)
         startJump()
         timing.back(SystemClock.uptimeMillis())
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
@@ -636,6 +661,10 @@ class PlayerHost private constructor(context: Context) {
         }
         error = null
         pictureNote = null
+        // A new stream replaces any queued one; another channel starts its minute's count afresh.
+        chain.reset(sameChannel = source.key == chainKey)
+        chainKey = source.key
+        takeOverSeen = null
         // A fresh stream starts at live.
         paused = false
         behind = false
@@ -691,6 +720,12 @@ class PlayerHost private constructor(context: Context) {
      */
     private fun startJump() {
         jumping = true
+        itemReadyAt = 0L
+        rewatch()
+    }
+
+    /** The picture watch starts its first-picture window again (a jump, or the next connection taking over). */
+    private fun rewatch() {
         blockedSaid = false
         val c = jobs.owner?.videoDecoderCounters?.also { it.ensureUpdated() }
         watch.opened(SystemClock.elapsedRealtime(), c, c?.queuedInputBufferCount ?: 0)
@@ -760,6 +795,9 @@ class PlayerHost private constructor(context: Context) {
         loadErrorAt = 0L
         // The track lists were made from this player's Tracks: none kept past it.
         trackLists.clear()
+        chain.reset(sameChannel = true)
+        takeOverSeen = null
+        itemReadyAt = 0L
         offScreen.reset()
         heldSize = null
         heldVideo = null
@@ -814,6 +852,8 @@ class PlayerHost private constructor(context: Context) {
     private val retry = Runnable {
         retryPosted = false
         val p = jobs.owner ?: return@Runnable
+        // Reconnecting acts on the item playing alone.
+        dropQueued(p)
         val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
         if (g != DecoderHealth.Gate.Open) {
             hold(g)
@@ -843,11 +883,40 @@ class PlayerHost private constructor(context: Context) {
 
         /** A new picture or sound format (no player event says so): the details shown follow it, once. */
         override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
-            if (jobs.owns(p)) publish()
+            if (!jobs.owns(p)) return
+            takeOverSeen?.input(eventTime, video = true, decoderReuseEvaluation)
+            publish()
         }
 
         override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
-            if (jobs.owns(p)) publish()
+            if (!jobs.owns(p)) return
+            takeOverSeen?.input(eventTime, video = false, decoderReuseEvaluation)
+            publish()
+        }
+
+        override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+            if (jobs.owns(p)) takeOverSeen?.audioTrack(eventTime)
+        }
+
+        /**
+         * The queued connection is the one playing now ([LiveChain]): the one that ended leaves the list, the sound
+         * and captions picked are found again in its tracks, and its picture is watched as a new stream's.
+         */
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (!jobs.owns(p) || reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val now = SystemClock.elapsedRealtime()
+            if (p.currentMediaItemIndex > 0) p.removeMediaItems(0, p.currentMediaItemIndex)
+            if (!chain.isQueued) return
+            chain.transitioned(now)
+            // The new connection starts where the provider is now: live again.
+            if (!paused) behind = false
+            pickAgainKey = session.source?.key
+            pickAgainAudio = chainAudio
+            pickAgainCaption = chainCaption
+            // Not a position jump to wait out: a new stream, whose first picture is watched for (a frozen one isn't hidden).
+            rewatch()
+            itemReadyAt = 0L
+            if (p.playbackState == Player.STATE_READY) tookOver(p, now)
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -885,6 +954,15 @@ class PlayerHost private constructor(context: Context) {
                 Log.i(TAG, "Live recovery: the player's thread didn't answer (op ${DecoderHealth.timeoutOperation(e.cause)}); a new player")
                 jobs.close(::retire)
                 reconnectAfter("timeout", "The channel stopped", ended = false)
+                return
+            }
+            // The queued next connection failed (refused, or no stream): as if the stream had ended, never a refusal.
+            val sourceError = (e as? ExoPlaybackException)?.type == ExoPlaybackException.TYPE_SOURCE
+            if (chain.afterError(chain.isQueued, sourceError) == LiveChain.After.ENDED_PATH) {
+                dropQueued(p)
+                val http = PlayerFactory.httpCodeOf(e)
+                Log.i(TAG, "Live: the next connection failed (${e.errorCodeName}${if (http != 0) " $http" else ""})")
+                reconnectAfter("stream ended", "The channel stopped", ended = true)
                 return
             }
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -982,9 +1060,23 @@ class PlayerHost private constructor(context: Context) {
          */
         override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
             if (!jobs.owns(p)) return
-            if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackFormat != null) return
-            if (eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
-            Log.i(TAG, "Live: the provider ended the stream with ${p.totalBufferedDuration} ms loaded ahead")
+            val mediaLoad = mediaLoadData.dataType == C.DATA_TYPE_MEDIA && mediaLoadData.trackFormat == null
+            val currentPeriod = eventTime.mediaPeriodId != null && eventTime.mediaPeriodId == eventTime.currentMediaPeriodId
+            if (!mediaLoad || !currentPeriod) return
+            val ahead = p.totalBufferedDuration
+            val now = SystemClock.elapsedRealtime()
+            val source = session.source
+            // Only a plain stream's own load: one connection that the provider closed, everything it sent now loaded.
+            val progressive = mediaLoadData.trackType == C.TRACK_TYPE_UNKNOWN && !p.isCurrentMediaItemDynamic &&
+                kind != "HLS" && kind != "DASH"
+            if (source != null && session.playingKey != null && chain.shouldChain(progressive, mediaLoad, currentPeriod,
+                    p.mediaItemCount, if (itemReadyAt == 0L) 0L else now - itemReadyAt, paused || !p.playWhenReady,
+                    !health.suspect(now), now)) {
+                queueNext(p, source, eventTime, now)
+                Log.i(TAG, "Live: the provider ended the stream ($ahead ms loaded ahead); the next connection is queued")
+                return
+            }
+            Log.i(TAG, "Live: the provider ended the stream with $ahead ms loaded ahead")
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -1022,17 +1114,24 @@ class PlayerHost private constructor(context: Context) {
         val now = SystemClock.elapsedRealtime()
         when (state) {
             Player.STATE_BUFFERING -> if (was == Player.STATE_READY && !jumping && p.playWhenReady && session.playingKey != null && c != null) {
-                c.cushion.stalls++
-                stalledAt = now
-                Log.i(TAG, "Live rebuffer ${c.cushion.stalls}: up to ${c.takePeakMs()} ms was loaded ahead before it; " +
-                    "${diagnosis(p)}; ${if (p.isLoading) "loading" else "not loading"}; " +
-                    "plays on at ${c.cushion.afterStallNeedUs(0) / 1000} ms loaded")
+                if (chain.inGrace(now)) {
+                    // Waiting for the next connection to take over: not a stall, but a dead one is still reopened.
+                    chain.stalled(now)
+                } else {
+                    c.cushion.stalls++
+                    stalledAt = now
+                    Log.i(TAG, "Live rebuffer ${c.cushion.stalls}: up to ${c.takePeakMs()} ms was loaded ahead before it; " +
+                        "${diagnosis(p)}; ${if (p.isLoading) "loading" else "not loading"}; " +
+                        "plays on at ${c.cushion.afterStallNeedUs(0) / 1000} ms loaded")
+                }
                 stallWatch.started(now, p.totalBufferedDuration)
                 jobs.post(stallCheck, LiveStallWatch.CHECK_MS)
             }
             Player.STATE_READY -> {
                 jumping = false
                 jobs.cancel(stallCheck)
+                if (itemReadyAt == 0L) itemReadyAt = now
+                if (chain.awaitingReady) tookOver(p, now)
                 if (stalledAt != 0L) {
                     Log.i(TAG, "Live rebuffer over after ${now - stalledAt} ms; ${diagnosis(p)}")
                     stalledAt = 0L
@@ -1044,6 +1143,90 @@ class PlayerHost private constructor(context: Context) {
                 jobs.cancel(stallCheck)
                 stalledAt = 0L
             }
+        }
+    }
+
+    /**
+     * The provider closed the plain stream playing: a second copy of the channel is queued behind it ([LiveChain]),
+     * opened by Media3 while what was loaded plays out. The sound and captions playing are remembered for it.
+     */
+    private fun queueNext(p: ExoPlayer, source: LiveSession.Source, eventTime: AnalyticsListener.EventTime, now: Long) {
+        chainAudio = selectedFormat(p, C.TRACK_TYPE_AUDIO)
+        chainCaption = if (captionsOn) selectedFormat(p, C.TRACK_TYPE_TEXT) else null
+        val c = p.videoDecoderCounters?.also { it.ensureUpdated() }
+        takeOverSeen = TakeOverSeen(eventTime.mediaPeriodId, c, c?.decoderInitCount ?: 0, c?.decoderReleaseCount ?: 0)
+        // At the moment it's queued: a link handed out now (never one kept from before).
+        p.addMediaItem(liveMediaItem(source))
+        chain.queued(now)
+        control?.cushion?.takeOver = true
+    }
+
+    /** The next connection reached READY: the wait is over; what the decoders did is logged a moment later. */
+    private fun tookOver(p: ExoPlayer, now: Long) {
+        val waited = chain.tookOver(now)
+        control?.cushion?.takeOver = false
+        itemReadyAt = now
+        Log.i(TAG, "Live: the next connection took over after $waited ms waiting")
+        if (takeOverSeen != null) jobs.post(takeOverRecord, LiveChain.RECORD_MS) else jobs.cancel(takeOverRecord)
+    }
+
+    /** Only the item playing stays: a queued next connection (and the take-over under way) goes. */
+    private fun dropQueued(p: ExoPlayer) {
+        val i = p.currentMediaItemIndex
+        val n = p.mediaItemCount
+        if (i + 1 < n) p.removeMediaItems(i + 1, n)
+        if (i > 0) p.removeMediaItems(0, i)
+        chain.reset(sameChannel = true)
+        control?.cushion?.takeOver = false
+        takeOverSeen = null
+        jobs.cancel(takeOverRecord)
+    }
+
+    /** A take-over's decoders, as Media3 really handled them (kept, flushed or made again): one line, counts only. */
+    private val takeOverRecord = Runnable {
+        val p = jobs.owner ?: return@Runnable
+        val seen = takeOverSeen ?: return@Runnable
+        takeOverSeen = null
+        val c = p.videoDecoderCounters?.also { it.ensureUpdated() }
+        // A renderer enabled again has new counters, from 0.
+        val same = c != null && c === seen.counters
+        val inits = (c?.decoderInitCount ?: 0) - if (same) seen.inits else 0
+        val releases = (c?.decoderReleaseCount ?: 0) - if (same) seen.releases else 0
+        Log.i(TAG, "Live: take-over decoders: video ${reuseOf(seen.videoSeen, seen.video)}, inits +$inits, releases +$releases; " +
+            "sound ${reuseOf(seen.audioSeen, seen.audio)}, new AudioTrack ${seen.audioTracks}")
+    }
+
+    private fun reuseOf(seen: Boolean, e: DecoderReuseEvaluation?): String {
+        if (!seen) return "no new format"
+        if (e == null) return "made again (none to keep)"
+        val what = when (e.result) {
+            DecoderReuseEvaluation.REUSE_RESULT_YES_WITHOUT_RECONFIGURATION -> "kept"
+            DecoderReuseEvaluation.REUSE_RESULT_YES_WITH_RECONFIGURATION -> "reconfigured"
+            DecoderReuseEvaluation.REUSE_RESULT_YES_WITH_FLUSH -> "flushed"
+            else -> "made again"
+        }
+        return "$what (reasons 0x${Integer.toHexString(e.discardReasons)})"
+    }
+
+    /**
+     * What the decoders did once the next connection was read: the first new picture and sound format after the one
+     * queued from ([from], the item that was playing), and the AudioTracks made for it.
+     */
+    private class TakeOverSeen(val from: Any?, val counters: DecoderCounters?, val inits: Int, val releases: Int) {
+        var videoSeen = false
+        var video: DecoderReuseEvaluation? = null
+        var audioSeen = false
+        var audio: DecoderReuseEvaluation? = null
+        var audioTracks = 0
+
+        fun input(t: AnalyticsListener.EventTime, video: Boolean, e: DecoderReuseEvaluation?) {
+            if (t.mediaPeriodId == from) return
+            if (video && !videoSeen) { videoSeen = true; this.video = e }
+            if (!video && !audioSeen) { audioSeen = true; audio = e }
+        }
+
+        fun audioTrack(t: AnalyticsListener.EventTime) {
+            if (t.mediaPeriodId != from) audioTracks++
         }
     }
 
@@ -1190,6 +1373,7 @@ class PlayerHost private constructor(context: Context) {
      * published with the player's other news) and, once the quick tries are used up, why ([Status.waiting]).
      */
     private fun reconnectAfter(what: String, reason: String, ended: Boolean, decoder: Boolean = false) {
+        jobs.owner?.let { dropQueued(it) }
         val now = SystemClock.elapsedRealtime()
         if (!reconnecting) {
             reconnecting = true

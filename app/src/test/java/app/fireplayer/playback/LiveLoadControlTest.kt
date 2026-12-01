@@ -50,6 +50,18 @@ class LiveLoadControlTest {
         assertEquals(LiveCushion.FLOOR_US, c.floorUs())
     }
 
+    @Test fun takeOverRebufferNeedsOnlyStartBuffer() {
+        // Medium starts after 1.5 s.
+        val c = LiveCushion(afterStallUs = 3_000_000, minBufferUs = 15_000_000, startUs = 1_500_000)
+        c.stalls = 2
+        assertEquals(1_500_000, c.startNeedUs(rebuffering = true, takeOver = true, targetLiveOffsetUs = 0))
+        assertEquals(c.afterStallNeedUs(0), c.startNeedUs(rebuffering = true, takeOver = false, targetLiveOffsetUs = 0))
+        assertEquals(6_000_000, c.startNeedUs(rebuffering = true, takeOver = false, targetLiveOffsetUs = 0))
+        // Not rebuffering: Media3's own start rule alone.
+        assertEquals(0, c.startNeedUs(rebuffering = false, takeOver = true, targetLiveOffsetUs = 0))
+        assertEquals(0, c.startNeedUs(rebuffering = false, takeOver = false, targetLiveOffsetUs = 0))
+    }
+
     @Test fun trimLevelsMapToSteps() {
         assertEquals(0, LiveCushion.stepFor(5))
         assertEquals(1, LiveCushion.stepFor(10))
