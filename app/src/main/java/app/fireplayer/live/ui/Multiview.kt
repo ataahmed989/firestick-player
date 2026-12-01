@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -23,11 +24,13 @@ import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.ui.MultiviewLayout.Dir
 import app.fireplayer.live.ui.MultiviewRules.Choice
+import app.fireplayer.playback.DecoderHealth
 import app.fireplayer.playback.LiveCushion
 import app.fireplayer.playback.LiveSession
 import app.fireplayer.playback.MultiviewLeases
 import app.fireplayer.playback.MultiviewPlayer
 import app.fireplayer.playback.PlayerHost
+import app.fireplayer.playback.letGo
 import app.fireplayer.shell.Tokens
 
 /**
@@ -108,6 +111,11 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     /** The pictures' views in the pictures' order, for the board. */
     private val order = ArrayList<MultiviewBoard.Picture>()
     private val rect = RectF()
+    /**
+     * Pictures whose players are still being let go of and that stay shown meanwhile (their player's thread may be
+     * blocked, so their surface isn't touched): the board stays up until they're given back.
+     */
+    private val heldShown = HashSet<MultiviewBoard.Picture>()
 
     /** Multiview shows (from the second channel picked until it's left), whether or not the screen is started. */
     var isOpen = false
@@ -139,6 +147,11 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     /** Full screen's Multiview button: [channel] (playing) will be the first picture; the picker opens for the second. */
     fun begin(channel: Channel, playlist: Playlist) {
         if (active) return
+        // The TV's decoder isn't answering: no picture would play.
+        if (PlayerHost.health.isStuck(SystemClock.elapsedRealtime())) {
+            callbacks.notice(DecoderHealth.TEXT)
+            return
+        }
         model.limitTo(MultiviewRules.most(prefs.multiviewMost))
         // Ready for a second picture: the one playing shrinks to the top right, the list opens on the left.
         callbacks.readyPicture(true, animate = true)
@@ -160,7 +173,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         isOpen = true
         val b = board()
         b.visibility = View.VISIBLE
-        b.keepScreenOn = running
+        b.keepScreenOn = screenOnNow()
         if (running) requestSound()
         watchMemory(true)
         Log.i(TAG, "Multiview: opened with 2 pictures")
@@ -195,10 +208,11 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         order.clear()
         abandonSound()
         watchMemory(false)
-        board?.let {
-            it.finishMotion()
-            it.keepScreenOn = false
-            it.visibility = View.GONE
+        board?.let { b ->
+            b.finishMotion()
+            b.keepScreenOn = false
+            // A picture still shown until its player is let go of keeps the board up until then (unless it opens again).
+            if (heldShown.isEmpty() || !PlayerHost.retiring.deferred(b, { !isOpen }) { b.visibility = View.GONE }) b.visibility = View.GONE
         }
         if (isOpen) Log.i(TAG, "Multiview: closed")
         isOpen = false
@@ -217,7 +231,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         press.cancel()
         if (!isOpen) return
         for (tile in model.tiles) {
-            tile.player.close()
+            retire(tile, give = false)
             tile.limited = false
             refresh(tile)
         }
@@ -233,9 +247,9 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     fun resume() {
         running = true
         if (!isOpen) return
-        board?.keepScreenOn = true
         requestSound()
         for (tile in model.tiles) startTile(tile)
+        board?.keepScreenOn = screenOnNow()
         applyPlayers()
     }
 
@@ -276,12 +290,54 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     private fun sourceOf(tile: Tile) =
         LiveSession.Source(tile.channel.key.toString(), tile.channel.url, tile.playlist.id, tile.playlist.maxConnections)
 
-    /** [tile] goes: its player first (it lets go of the surface), its connection, then its view. */
+    /**
+     * [tile] goes: its player stops at once, its connection goes back, and its view is held until the player has been
+     * let go of (a message of its own, [PlayerHost.retiring]); only then is the view free for another picture.
+     */
     private fun dropTile(tile: Tile) {
+        if (tile.gone) return
         tile.gone = true
-        tile.player.release()
+        retire(tile, give = true)
         leases.drop(tile.id)
-        board?.give(tile.picture)
+    }
+
+    /**
+     * [tile]'s player stops now (its news, sound and pending work cut off) and is let go of in a message of its own,
+     * after any earlier one; [give]: its view goes back to the board after that. A player whose thread may be blocked
+     * keeps its surface (not cleared, the view still shown) until then; while the screen is stopped it's let go of now.
+     */
+    private fun retire(tile: Tile, give: Boolean) {
+        val suspect = tile.player.suspect(SystemClock.elapsedRealtime())
+        val r = tile.player.retire(clearSurface = !suspect)
+        val pic = tile.picture
+        if (give) hold(pic, hide = !suspect)
+        if (r != null && suspect && !running) {
+            letGo(r.p, r.serial, "Multiview: a picture's")
+            if (give) giveBack(pic)
+            return
+        }
+        if (r == null && !give) return
+        // Added even with no player when the view goes back: it then waits for any earlier release that holds it.
+        PlayerHost.retiring.add {
+            r?.let { letGo(it.p, it.serial, "Multiview: a picture's") }
+            if (give) giveBack(pic)
+        }
+    }
+
+    /**
+     * [pic]'s picture is removed but its player not yet let go of: it stays taken (never handed to a new picture),
+     * out of any move, and hidden unless its surface must stay ([hide] false). Until the board does this itself.
+     */
+    private fun hold(pic: MultiviewBoard.Picture, hide: Boolean) {
+        pic.moving = false
+        pic.clear()
+        if (hide) pic.visibility = View.GONE else heldShown += pic
+    }
+
+    /** [pic]'s player has been let go of: the view is free again. */
+    private fun giveBack(pic: MultiviewBoard.Picture) {
+        heldShown -= pic
+        board?.give(pic)
     }
 
     private fun remove(tile: Tile) {
@@ -300,6 +356,11 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
     private fun addPicture(ch: Channel, pl: Playlist) {
         if (model.count >= model.most) {
             closePicker()
+            return
+        }
+        // The TV's decoder isn't answering: no picture would play.
+        if (PlayerHost.health.isStuck(SystemClock.elapsedRealtime())) {
+            callbacks.notice(DecoderHealth.TEXT)
             return
         }
         if (model.tiles.any { it.channel.key == ch.key }) {
@@ -335,7 +396,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         tile.picture.setMessage(null)
         if (running) {
             tile.limited = false
-            tile.player.open(sourceOf(tile), tile.picture.surface)
+            tile.player.open(sourceOf(tile), tile.picture.surface, byViewer = true)
         }
         refresh(tile)
         applyPlayers()
@@ -343,6 +404,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
 
     /** [tile]'s message and buffering symbol as its player says (on its news, never per frame). */
     private fun refresh(tile: Tile) {
+        board?.keepScreenOn = screenOnNow()
         val pic = tile.picture
         if (tile.limited) {
             pic.setMessage(MultiviewRules.limitMessage(tile.playlist.maxConnections))
@@ -355,6 +417,9 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         pic.setVideoShape(size.width, size.height, size.pixelWidthHeightRatio)
         pic.showWaiting(p.waiting, p.reconnecting, p.refused, p.waitText, tile.again)
     }
+
+    /** The screen stays on while a picture plays or is meant to (not when every one has a message instead). */
+    private fun screenOnNow(): Boolean = running && model.tiles.any { !it.limited && it.player.error == null }
 
     /** The pictures to the model's layout ([animate]: those on screen move there), the ring on the selected one. */
     private fun relayout(animate: Boolean) {

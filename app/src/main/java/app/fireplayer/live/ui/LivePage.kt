@@ -1449,7 +1449,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * Plays [channel]. [pressedAt] is when the key that asked for it went down (for the log of how long it took to
      * show): the last key here unless it's given, when that was a moment ago.
      */
-    private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null): Boolean {
+    private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null, byViewer: Boolean = true): Boolean {
         // Multiview's pictures have the connections while it shows: the one live player waits for it to close.
         if (multiview.isOpen) return false
         ++recallSerial // Any newer tune supersedes a pending previous-channel lookup.
@@ -1458,7 +1458,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         zapPending = null
         val playlist = known ?: playlists.firstOrNull { it.id == channel.playlistId } ?: return false
         val previousKey = ChannelKey.parse(player.currentKey)
-        val result = player.tune(LiveSession.Source(channel.key.toString(), channel.url, playlist.id, playlist.maxConnections), pressedAt)
+        val result = player.tune(LiveSession.Source(channel.key.toString(), channel.url, playlist.id, playlist.maxConnections), pressedAt, byViewer)
         if (result == LiveSession.Tune.NoConnection) {
             showNotice("This playlist's connection limit is reached")
             return false
@@ -1524,7 +1524,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val ch = db.channel(key) ?: return@bg
             val pl = db.playlist(ch.playlistId) ?: return@bg
             // Timed from the tab's opening: that's the wait the viewer sees.
-            main.post { if (started && player.currentKey == null) tune(ch, pl, pressedAt = openedAtForTune()) }
+            main.post { if (started && player.currentKey == null) tune(ch, pl, pressedAt = openedAtForTune(), byViewer = false) }
         }
     }
 

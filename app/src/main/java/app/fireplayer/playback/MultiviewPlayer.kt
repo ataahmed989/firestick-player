@@ -13,10 +13,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.ui.MultiviewRules
 import app.fireplayer.player.LiveBuffer
 import app.fireplayer.player.PlayerFactory
+import app.fireplayer.player.ThreadBeat
 
 /**
  * One Multiview picture's player: its own [ExoPlayer] on its own [SurfaceView], built for a small picture. The Small
@@ -36,7 +38,14 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
-    private var builtHeaders: Map<String, String>? = null
+    /** The player in use ([player], always the same one) and its delayed work, dropped with it ([PlayerJobs]). */
+    private val jobs = PlayerJobs<ExoPlayer>(PlayerJobs.on(main))
+    /** [player]'s listener: only that player's news counts. */
+    private var hook: Watch? = null
+    /** [player]'s number for [PlayerHost.health]. */
+    private var serial = 0L
+    /** Whether [player]'s own thread still answers. */
+    private var beat: ThreadBeat? = null
     private var control: LiveLoadControl? = null
     private var surface: SurfaceView? = null
 
@@ -79,17 +88,29 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     val waitText: String get() = refusal.message() ?: waitReason ?: "Reconnecting…"
     val refused: Boolean get() = refusal.shown
 
-    /** Plays [source] on [view], in place of whatever this picture played. */
-    fun open(source: LiveSession.Source, view: SurfaceView) {
+    /**
+     * Plays [source] on [view], in place of whatever this picture played. Waits while pictures are still being let go
+     * of ([PlayerHost.retiring]), and asks [PlayerHost.health] before a player is built. [byViewer]: the viewer picked
+     * the channel (their one try while the decoder is stuck). [keepTries]: a reconnect, which keeps counting its tries.
+     */
+    fun open(source: LiveSession.Source, view: SurfaceView, byViewer: Boolean = false, keepTries: Boolean = false) {
+        main.removeCallbacks(reopen)
+        if (PlayerHost.retiring.deferred(this, { true }) { open(source, view, byViewer, keepTries) }) return
         this.source = source
         attach(view)
-        main.removeCallbacks(retry)
-        main.removeCallbacks(stallCheck)
-        reconnect.reset()
-        refusal.opened()
-        reconnecting = false
-        waitReason = null
+        if (!keepTries) {
+            reconnect.reset()
+            refusal.opened()
+            reconnecting = false
+            waitReason = null
+        }
         error = null
+        if (!jobs.holds(source.headers)) jobs.close(::retireNow)
+        val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), byViewer)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return
+        }
         val p = try {
             playerFor(source.headers)
         } catch (e: RuntimeException) {
@@ -122,24 +143,37 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         player?.setVideoSurfaceView(view)
     }
 
-    /** The stream stops and the player is let go of (decoders and buffers back); the channel is forgotten. */
-    fun close() {
-        main.removeCallbacks(retry)
-        main.removeCallbacks(stallCheck)
-        releasePlayer()
+    /** A let-go player captured for its release ([letGo]), which the caller runs exactly once. */
+    class Retired(val p: ExoPlayer, val serial: Long)
+
+    /**
+     * The stream stops and the channel is forgotten; the player is handed over, still to be released (null: there was
+     * none), its news and pending work already cut off and its sound off. [clearSurface]: the picture is let go of now
+     * (not when its thread may be blocked). The view is kept: [open] shows on it again.
+     */
+    fun retire(clearSurface: Boolean): Retired? {
+        PlayerHost.retiring.cancel(this)
+        main.removeCallbacks(reopen)
+        var out: Retired? = null
+        jobs.close { old ->
+            detach(old, clearSurface)
+            out = Retired(old, serial)
+        }
+        player = null
+        control = null
+        lastState = Player.STATE_IDLE
+        jumping = false
         source = null
         error = null
         reconnecting = false
         waitReason = null
         reconnect.reset()
         refusal.opened()
+        return out
     }
 
-    /** [close], and the view is let go of too: the picture is gone. */
-    fun release() {
-        close()
-        surface = null
-    }
+    /** A let-go player's thread may be blocked: its surface is left alone. */
+    fun suspect(now: Long): Boolean = (beat?.silentMs(now) ?: 0L) >= SUSPECT_SILENT_MS || PlayerHost.health.suspect(now)
 
     /** Heard (1) or silent (0): only the selected picture is heard. */
     fun setVolume(v: Float) {
@@ -163,39 +197,77 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         player?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setMaxVideoSize(maxW, maxH).build() }
     }
 
-    private fun playerFor(headers: Map<String, String>): ExoPlayer {
-        player?.let { if (builtHeaders == headers) return it }
-        releasePlayer()
+    private fun playerFor(headers: Map<String, String>): ExoPlayer = jobs.open(headers, ::retireNow) {
         val c = LiveLoadControl(LiveBuffer.SMALL)
         c.squeeze(memoryStep)
         val p = PlayerFactory.buildLive(app, headers, passthrough = false, delays = null, buffer = LiveBuffer.SMALL, liveLoadControl = c, audioFocus = false)
+        serial = PlayerHost.health.newPlayer()
+        beat = ThreadBeat(p.playbackLooper)
         p.volume = volume
-        p.addListener(listener)
+        val w = Watch(p)
+        p.addListener(w)
+        p.addAnalyticsListener(w)
+        hook = w
         surface?.let { p.setVideoSurfaceView(it) }
         player = p
         control = c
-        builtHeaders = headers
-        return p
+        p
     }
 
-    private fun releasePlayer() {
-        main.removeCallbacks(stallCheck)
-        // Released, not just stopped: a stopped player still holds its decoders, which the other pictures may need.
-        player?.let { p ->
-            surface?.let { p.clearVideoSurfaceView(it) }
-            p.removeListener(listener)
-            p.release()
-        }
+    /** [old]'s news is cut off and its sound goes; its picture is let go of too when [clear]. */
+    private fun detach(old: ExoPlayer, clear: Boolean) {
+        hook?.let { old.removeListener(it); old.removeAnalyticsListener(it) }
+        hook = null
+        beat = null
+        old.volume = 0f
+        if (clear) surface?.let(old::clearVideoSurfaceView)
+    }
+
+    /** [old] is let go of here and now. Released, not just stopped: a stopped player still holds its decoders. */
+    private fun retireNow(old: ExoPlayer) {
+        detach(old, !suspect(SystemClock.elapsedRealtime()))
+        letGo(old, serial, "Multiview: a picture's")
         player = null
         control = null
-        builtHeaders = null
         lastState = Player.STATE_IDLE
         jumping = false
     }
 
+    /**
+     * No player may be built now ([DecoderHealth]): waiting for a let-go player's thread, the picture shows as
+     * reconnecting and asks again shortly; the decoder stuck, it says so and asks again slowly.
+     */
+    private fun hold(g: DecoderHealth.Gate) {
+        jobs.close(::retireNow)
+        val wait = if (g is DecoderHealth.Gate.Wait) {
+            reconnecting = true
+            g.ms
+        } else {
+            reconnecting = false
+            waitReason = null
+            error = DecoderHealth.TEXT
+            LiveReconnect.SLOW_MS
+        }
+        main.removeCallbacks(reopen)
+        main.postDelayed(reopen, wait)
+        onChange()
+    }
+
+    /** The picture's channel opened again on a new player, when there's none to try again on (it was let go of). */
+    private val reopen = Runnable {
+        val s = source
+        val v = surface
+        if (s != null && v != null) open(s, v, keepTries = true)
+    }
+
     /** Tries again after a failure or a dropped stream: back to the live edge, prepared again. */
     private val retry = Runnable {
-        val p = player ?: return@Runnable
+        val p = jobs.owner ?: return@Runnable
+        val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), false)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return@Runnable
+        }
         Log.i(TAG, "Multiview recovery: a picture reconnects (try ${reconnect.attempt})")
         if (p.playbackState == Player.STATE_READY && p.playWhenReady) return@Runnable
         jumping = true
@@ -205,12 +277,28 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         p.playWhenReady = true
     }
 
-    private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = onChange()
+    /** [p]'s news. Only the player in use counts: a late event from one let go of is ignored. */
+    private inner class Watch(private val p: ExoPlayer) : Player.Listener, AnalyticsListener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!jobs.owns(p)) return
+            onChange()
+        }
 
         override fun onPlayerError(e: PlaybackException) {
-            val p = player ?: return
+            if (!jobs.owns(p)) return
+            if (e.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) {
+                // The player's own thread didn't answer in time: never asked again, a new player (through the gate).
+                Log.i(TAG, "Multiview recovery: a picture's thread didn't answer (op ${DecoderHealth.timeoutOperation(e.cause)}); a new player")
+                jobs.close(::retireNow)
+                reconnectAfter("timeout", "The channel stopped", ended = false)
+                return
+            }
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                val g = PlayerHost.health.mayOpen(SystemClock.elapsedRealtime(), false)
+                if (g != DecoderHealth.Gate.Open) {
+                    hold(g)
+                    return
+                }
                 jumping = true
                 p.seekToDefaultPosition()
                 p.prepare()
@@ -220,10 +308,10 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             // been busy a moment), then it says so, and lets go of its player.
             if (e.errorCode in PlayerHost.CANT_DECODE && reconnect.attempt >= PlayerHost.CANT_DECODE_TRIES) {
                 Log.i(TAG, "Multiview: a picture gave up, no decoder for it (${e.errorCodeName})")
-                main.removeCallbacks(retry)
+                jobs.cancel(retry)
                 reconnecting = false
                 waitReason = null
-                releasePlayer()
+                jobs.close(::retireNow)
                 error = MultiviewRules.NO_DECODER
                 onChange()
                 return
@@ -240,6 +328,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!jobs.owns(p)) return
             val now = SystemClock.elapsedRealtime()
             if (!isPlaying) {
                 reconnect.notPlaying(now)
@@ -252,8 +341,9 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            if (!jobs.owns(p)) return
             noteStall(state)
-            if (state == Player.STATE_ENDED && source != null && player != null) reconnectAfter("stream ended", "The channel stopped", ended = true)
+            if (state == Player.STATE_ENDED && source != null) reconnectAfter("stream ended", "The channel stopped", ended = true)
         }
     }
 
@@ -266,12 +356,11 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             Player.STATE_BUFFERING -> if (was == Player.STATE_READY && !jumping && p.playWhenReady) {
                 control?.let { it.cushion.stalls++ }
                 stallWatch.started(SystemClock.elapsedRealtime(), p.totalBufferedDuration)
-                main.removeCallbacks(stallCheck)
-                main.postDelayed(stallCheck, LiveStallWatch.CHECK_MS)
+                jobs.post(stallCheck, LiveStallWatch.CHECK_MS)
             }
             else -> {
                 jumping = false
-                main.removeCallbacks(stallCheck)
+                jobs.cancel(stallCheck)
             }
         }
     }
@@ -279,10 +368,10 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     /** While a stall lasts: nothing arriving for a while, so the connection is opened again. */
     private val stallCheck = object : Runnable {
         override fun run() {
-            val p = player ?: return
+            val p = jobs.owner ?: return
             if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady || source == null) return
             if (!stallWatch.stuck(SystemClock.elapsedRealtime(), p.totalBufferedDuration)) {
-                main.postDelayed(this, LiveStallWatch.CHECK_MS)
+                jobs.post(this, LiveStallWatch.CHECK_MS)
                 return
             }
             reconnectAfter("stall", "The channel stopped", ended = true)
@@ -297,12 +386,17 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         val wait = if (refusal.shown) refusal.waitMs() else quick
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
         Log.i(TAG, "Multiview recovery: a picture's $what; try ${reconnect.attempt} in $wait ms")
-        main.removeCallbacks(retry)
-        main.postDelayed(retry, wait)
+        // No player to try again on (it was let go of): the channel is opened again on a new one.
+        if (!jobs.post(retry, wait)) {
+            main.removeCallbacks(reopen)
+            main.postDelayed(reopen, wait)
+        }
         onChange()
     }
 
     private companion object {
         const val TAG = "FirePlayerLive"
+        /** A player whose thread hasn't answered for this long is let go of without touching its surface. */
+        const val SUSPECT_SILENT_MS = 1_000L
     }
 }

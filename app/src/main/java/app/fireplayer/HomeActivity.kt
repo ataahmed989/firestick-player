@@ -223,6 +223,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 // The channel stops and its player is released: its decoders are the film's now. Multiview's pictures
                 // too, for good (they don't come back after the film), and the live picture on Home or Search.
                 live.endMultiview()
+                // Its pictures' players are let go of now, not a message each: the film needs their decoders.
+                PlayerHost.retiring.flush()
                 stopPip(closed = false)
                 pipResume = false
                 live.stop()
