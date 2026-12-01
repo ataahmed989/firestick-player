@@ -182,7 +182,7 @@ class LiveSync private constructor(context: Context) {
     /** [p]'s request for [key] stopped part-way for a quiet moment: as if not tried, nothing written ([what] for the log). */
     private fun putOff(p: Playlist, key: String, what: String) {
         tries.putOff(key)
-        Log.i(TAG, "$what for playlist ${p.id}: put off part-way until nothing plays")
+        Log.i(TAG, "$what update of playlist ${p.id}: put off part-way until nothing plays")
     }
 
     // ---- Channels ----------------------------------------------------------------------------------------------
@@ -265,7 +265,7 @@ class LiveSync private constructor(context: Context) {
             Log.i(TAG, "Playlist ${p.id}: ${parsed.channels.size} channels, ${parsed.groups.size} groups, $removed removed")
             return true
         } catch (t: SyncPlan.PutOff) {
-            putOff(p, "p:" + p.id, "Playlist")
+            putOff(p, "p:" + p.id, "Channel list")
             throw t
         } catch (t: Throwable) {
             runCatching { db.setPlaylistStatus(p.id, "Couldn't update: ${SyncPlan.describe(t)}", syncedAt = null) }

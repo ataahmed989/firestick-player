@@ -130,6 +130,30 @@ class DecoderHealthTest {
         assertFalse(health.suspect(5_002))
     }
 
+    @Test fun theViewersTryAlwaysGoesToANewPlayer() {
+        // A player built before the episode (1) keeps playing in another picture; the viewer changes its channel.
+        stuckEpisode()
+        // Not due while only waiting, for the app itself, or once used.
+        assertFalse(health.viewerTryDue(1_000, true))
+        assertFalse(health.viewerTryDue(5_000, false))
+        assertTrue(health.viewerTryDue(5_000, true))
+        // The host closes player 1 and builds a new one for it: its moving picture can end the episode.
+        assertSame(DecoderHealth.Gate.Open, health.mayOpen(5_001, true))
+        assertFalse(health.viewerTryDue(5_002, true))
+        assertEquals(3L, health.newPlayer())
+        assertTrue(health.progressed(3))
+        // Reusing player 1 instead would never have ended it.
+        assertFalse(health.viewerTryDue(5_003, true))
+    }
+
+    @Test fun reusingAPlayerBuiltBeforeTheEpisodeNeverEndsIt() {
+        stuckEpisode()
+        assertSame(DecoderHealth.Gate.Open, health.mayOpen(5_001, true))
+        assertFalse(health.progressed(1))
+        assertTrue(health.isStuck(5_002))
+        assertSame(DecoderHealth.Gate.Stuck, health.mayOpen(5_003, true))
+    }
+
     @Test fun aLateReportFromAnOlderEpisodeDoesNotClearANewerOne() {
         var alive = true
         stuckEpisode { alive }

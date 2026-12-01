@@ -393,6 +393,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onDestroy() {
         root.viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatcher)
+        root.removeCallbacks(liveRowDwell)
         root.removeCallbacks(busyCheck)
         player.removeListener(videoSizeListener)
         player.detach(surface)
@@ -999,11 +1000,17 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The settings window was open over the live picture when last looked (focus goes in and out with it). */
     private var pipUnderPanel = false
 
+    /** Focus stayed on the rail's Live TV a moment: the picture may be about to show there. */
+    private val liveRowDwell = Runnable { player.pictureComing() }
+
     private val focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, now ->
         val inRail = now != null && isInside(now, rail)
         rail.setExpanded(inRail)
-        // Focus on the rail's Live TV: the picture may be about to show there; a video let go of comes back now.
-        if (inRail && rail.tabOf(now!!) == NavRail.Tab.LIVE) player.pictureComing()
+        // Focus resting on the rail's Live TV: the picture may be about to show there, so a video let go of comes
+        // back now. Only once it rests there: passing over the row on the way to another must not bring the video
+        // back (a plain stream reconnects for it). Opening Live TV brings it back anyway.
+        root.removeCallbacks(liveRowDwell)
+        if (inRail && rail.tabOf(now!!) == NavRail.Tab.LIVE) root.postDelayed(liveRowDwell, LIVE_ROW_DWELL_MS)
         // The settings window opened over the live picture's page, or closed: it plays on unseen under it meanwhile
         // (the window's glass would show it through its blur).
         if (pipOn && panel.isOpen != pipUnderPanel) {
@@ -1652,6 +1659,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     companion object {
+        /** How long focus rests on the rail's Live TV before the live picture's video is brought back (longer than a pass). */
+        private const val LIVE_ROW_DWELL_MS = 500L
+
         /** On the intent that brings this screen back from the player: open Search (films and shows). */
         const val EXTRA_SEARCH = "app.fireplayer.extra.OPEN_SEARCH"
         /** Link types the player can open; others (rtsp://, rtmp://) would need extra modules. */

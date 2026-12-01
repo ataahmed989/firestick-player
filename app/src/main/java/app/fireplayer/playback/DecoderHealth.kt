@@ -70,6 +70,12 @@ class DecoderHealth(private val say: (String) -> Unit = {}) {
         return Gate.Stuck
     }
 
+    /**
+     * The viewer's one try would be granted now ([mayOpen] with byViewer): it must go to a newly built player, whose
+     * picture moving can end the episode ([progressed]); one built before the episode never can.
+     */
+    fun viewerTryDue(now: Long, byViewer: Boolean): Boolean = byViewer && isStuck(now) && !viewerTried
+
     /** Player [player]'s picture moved: true when that ends the episode (it was built after the episode began). */
     fun progressed(player: Long): Boolean {
         if (retiring.isEmpty() || player <= mark) return false

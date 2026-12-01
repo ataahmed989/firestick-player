@@ -61,9 +61,32 @@ class ScopeLists<K : Any, T>(
         store(key, version, list, parts, index)
     }
 
-    /** [list]'s row index (its entries' keys to their rows) when it's the long list kept and has one; else null. */
+    /**
+     * [list]'s row index (its entries' keys to their rows) when it's the long list kept and has one, or a long part
+     * of it served as a view ([get]): then the long list's own index, its rows counted from the part's start (no index
+     * made or held twice). Else null. A part's keys are taken to be in no other part (each is a playlist of its own).
+     */
     @Synchronized
-    fun rowIndexOf(list: List<T>): Map<Any, Int>? = if (list === big) bigIndex else null
+    fun rowIndexOf(list: List<T>): Map<Any, Int>? {
+        if (list === big) return bigIndex
+        val whole = bigIndex ?: return null
+        if (list.size <= INDEX_OVER) return null
+        for ((key, view) in views) {
+            if (view !== list) continue
+            val range = parts[key] ?: return null
+            return PartIndex(whole, range.first, view.size)
+        }
+        return null
+    }
+
+    /** [whole]'s rows from [first] on, [rows] of them, counted from there. Only looked up by key. */
+    private class PartIndex(private val whole: Map<Any, Int>, private val first: Int, private val rows: Int) : AbstractMap<Any, Int>() {
+        override fun get(key: Any): Int? = whole[key]?.let { it - first }?.takeIf { it in 0 until rows }
+        override fun containsKey(key: Any): Boolean = get(key) != null
+        override val entries: Set<Map.Entry<Any, Int>>
+            get() = whole.entries.filter { it.value - first in 0 until rows }
+                .mapTo(LinkedHashSet()) { java.util.AbstractMap.SimpleImmutableEntry(it.key, it.value - first) }
+    }
 
     @Synchronized
     private fun store(key: K, version: Int, list: List<T>, withParts: Map<K, IntRange>, index: Map<Any, Int>?) {

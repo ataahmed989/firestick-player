@@ -675,9 +675,11 @@ class PlayerHost private constructor(context: Context) {
         }
         // A player that won't be reused is let go of before the decoder is asked for another.
         val key = source.headers to LivePrefs(app).liveBuffer
-        if (fresh || !jobs.holds(key)) jobs.close(::retire)
+        val now = SystemClock.elapsedRealtime()
+        // The viewer's one try while the decoder is stuck goes to a new player: only one built since can end it.
+        if (fresh || !jobs.holds(key) || health.viewerTryDue(now, byViewer)) jobs.close(::retire)
         watch.channel(source.key)
-        val g = health.mayOpen(SystemClock.elapsedRealtime(), byViewer)
+        val g = health.mayOpen(now, byViewer)
         if (g != DecoderHealth.Gate.Open) {
             hold(g)
             return
@@ -777,16 +779,18 @@ class PlayerHost private constructor(context: Context) {
 
     /**
      * [old] is let go of (its pending work already dropped): its news first, then the picture (unless its thread may
-     * be blocked, when touching the surface could hang the screen), then the player itself ([letGo]).
+     * be blocked, when touching the surface could hang the screen), then the player itself ([letGo]). Its thread is
+     * asked once more right now, as it may have blocked since it last answered. A let-go player whose thread stays
+     * blocked may still hold the surface: it's made anew for the next player.
      */
     private fun retire(old: ExoPlayer) {
         hook?.let { old.removeListener(it); old.removeAnalyticsListener(it) }
         hook = null
         val now = SystemClock.elapsedRealtime()
-        val suspect = (beat?.silentMs(now) ?: 0L) >= SUSPECT_SILENT_MS || health.suspect(now)
+        val suspect = health.suspect(now) || beat?.let { it.silentMs(now) >= SUSPECT_SILENT_MS || !it.answers(PROBE_MS) } == true
         beat = null
         if (!suspect) surface?.let { old.clearVideoSurfaceView(it) }
-        letGo(old, serial, "Live: a")
+        if (letGo(old, serial, "Live: a")) surface?.let(::freshSurface)
         player = null
         control = null
         builtBuffer = null
@@ -1015,7 +1019,8 @@ class PlayerHost private constructor(context: Context) {
                 return
             }
             reconnect.playing(now)
-            if (refusal.shown) Log.i(TAG, "Live recovery: the channel the provider refused (${refusal.code}) plays")
+            if (refusal.shown) Log.i(TAG, if (refusal.code == LiveRefusal.NOT_A_STREAM) "Live recovery: the channel that sent no video stream plays"
+                else "Live recovery: the channel the provider refused (${refusal.code}) plays")
             refusal.playing()
             // After the watch's reopen, playing isn't enough: the picture must move ([pictureMoved]).
             if (reconnecting && !watch.owed) {
@@ -1298,6 +1303,12 @@ class PlayerHost private constructor(context: Context) {
         when (v) {
             LivePictureWatch.Verdict.WAITING_SERVER, LivePictureWatch.Verdict.WAITING_PICTURE -> {
                 val server = v == LivePictureWatch.Verdict.WAITING_SERVER
+                // Down to the slow tries ("Trying again every 30 seconds") and still nothing: the next try is due.
+                if (LivePictureWatch.triesAgain(v, reconnecting && reconnect.slow)) {
+                    Log.i(TAG, "Live: still waiting for the channel (${if (server) "no tracks" else "no picture data"}); trying again in 30 s")
+                    slowLane(p, "still no picture", waitReason?.substringBefore('\n') ?: LivePictureWatch.NO_PICTURE_LINE)
+                    return
+                }
                 val text = if (server) LivePictureWatch.WAITING_SERVER else LivePictureWatch.WAITING_PICTURE
                 if (text != pictureNote) {
                     Log.i(TAG, "Live: waiting for the channel (${if (server) "no tracks" else "no picture data"}) 15 s after opening")
@@ -1350,10 +1361,10 @@ class PlayerHost private constructor(context: Context) {
      * The quick reopen was used: stopped (never left frozen) and tried again every 30 s on the same player, saying
      * why. Stopped first: its isPlaying news settles the tries, which would otherwise undo [LiveReconnect.toSlow].
      */
-    private fun slowLane(p: ExoPlayer, what: String) {
+    private fun slowLane(p: ExoPlayer, what: String, reason: String = LivePictureWatch.NO_PICTURE_LINE) {
         p.stop()
         reconnect.toSlow()
-        reconnectAfter(what, LivePictureWatch.NO_PICTURE_LINE, ended = false)
+        reconnectAfter(what, reason, ended = false)
         publish()
     }
 
@@ -1455,6 +1466,8 @@ class PlayerHost private constructor(context: Context) {
         private const val LIVE_EDGE_SLACK_MS = 20_000L
         /** A player whose thread hasn't answered for this long is let go of without touching its surface. */
         private const val SUSPECT_SILENT_MS = 1_000L
+        /** How long a player's thread is waited for, once, right before it's let go of (a healthy one answers in ms). */
+        internal const val PROBE_MS = 100L
 
         /** Every stream the app opens counts here, per provider account. */
         val budget = ConnectionBudget()

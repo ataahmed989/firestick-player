@@ -56,6 +56,15 @@ The SPEC.md ground rules (SPEC.md:9-23) apply to every stage:
 | D27 | **Watch texts are 48 characters or fewer per line.** The no-picture line is 46. The C4 analysis's limit of 40 is corrected. | Fact |
 | D28 | **Chain-on-close is the last commit, on its own,** with a numeric acceptance gate. There is no switch in shipped code. | C7 |
 
+**Amended after the adversarial review (2026-12-01; these win over the rows above):**
+- D11: the quick reopen comes back after `LivePictureWatch.QUICK_BACK_MS` (2 min) of frames on every look, not 10 s, so a channel that stops soon after each reopen isn't given a new player every half minute (CORRECTIONS 5).
+- D13 / rule 2: the thread answering again no longer restarts the window; its silent time counts, so a thread that keeps falling silent still gets a verdict.
+- D14: Media3's own retry is waited for `LOAD_RETRY_MS` = 18 s after a load error (5 s retry wait + 10 s connect/read timeout + margin), not 8 s.
+- D15: a WAITING verdict while the channel is already down to its slow tries is the next 30 s try (`LivePictureWatch.triesAgain`).
+- New: a long count (`LONG_MS` = 35 s) of time meant to move without a frame, kept across reopens and take-overs of the same channel, gives FROZEN/NO_PICTURE, so frequent drops can't hide a freeze.
+- D25: the suspect check also asks the player's thread once right before the let-go (`ThreadBeat.answers`, 100 ms at most). A let-go player whose thread stays blocked gets its surface made anew before the next player uses it (`freshSurface`); the viewer's stuck-episode try always builds a new player (`DecoderHealth.viewerTryDue`).
+- E1.6/E2.3: Multiview's automatic reopens (quick reopen, ERROR_CODE_TIMEOUT) let go of the old player through `Retiring`; an open that waits for `Retiring` already names its channel (`source`) and lets go of a player still playing another.
+
 ## 1. SPEC.md statements superseded or amended
 
 | SPEC.md | Statement | Now |

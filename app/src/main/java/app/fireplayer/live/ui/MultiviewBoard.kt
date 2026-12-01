@@ -219,7 +219,8 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
             applyLook()
         }
 
-        fun applyLook() = Glass.background(this, Glass.Kind.CELL_BAR)
+        /** The classic look's own background has the pictures' corners too (the rows' are rounder). */
+        fun applyLook() = Glass.background(this, Glass.Kind.CELL_BAR, classic = R.drawable.bg_mv_add)
 
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)

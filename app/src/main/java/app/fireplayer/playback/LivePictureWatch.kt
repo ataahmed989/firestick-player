@@ -18,8 +18,15 @@ import androidx.media3.common.Player
  *   it's waiting (Media3 keeps asking by itself); fed for [FIRST_MS] with nothing out is [Verdict.NO_PICTURE].
  * - After it: no new frame for [FROZEN_MS] while playing is [Verdict.FROZEN], never within [HOLD_MS] of a jump in the
  *   stream's position or a change of the video's format.
- * - One quick reopen per channel ([takeQuick]); it comes back only once frames have moved steadily for [STEADY_MS],
- *   or with another channel. Rebuilding the player keeps it used.
+ * - Across jumps of the same channel (a reconnect, the next connection taking over), which start those windows again,
+ *   the time the picture was meant to move and didn't still adds up: [LONG_MS] of it is a verdict all the same, so a
+ *   channel that drops every few seconds can't hide a picture that stopped. Only frames, another channel or a change
+ *   of mode (hidden, held back, a gap between looks) start that count again.
+ * - The player's thread falling silent gives no verdict before a window ends; answering again doesn't restart it, so a
+ *   thread that keeps falling silent still gets one.
+ * - One quick reopen per channel ([takeQuick]); it comes back only once frames have moved on every look for
+ *   [QUICK_BACK_MS], or with another channel. Rebuilding the player keeps it used, so a channel that keeps stopping
+ *   soon after each reopen is down to the slow tries, never a new player every half minute.
  *
  * Pure: times are passed in (elapsedRealtime ms, never compared with [LiveTiming]'s uptime). Main thread only.
  */
@@ -76,11 +83,14 @@ class LivePictureWatch {
     private var holdUntil = NONE
     private var stillSince = 0L
     private var format: Any? = UNSEEN
-    private var silent = false
     private var steadySince = NONE
     private var lastLook = NONE
     private var lastMode = UNSET
     private var rebaseAsked = false
+    // The channel's long count, kept across opens: time meant to move without a frame, and the last look's time.
+    private var failingMs = 0L
+    private var failingLook = NONE
+    private var everShown = false
 
     /** The channel playing is [key]: another one starts a new episode (its quick reopen allowed again). */
     fun channel(key: String) {
@@ -89,6 +99,8 @@ class LivePictureWatch {
         quickUsed = false
         owed = false
         steadySince = NONE
+        failingMs = 0L
+        everShown = false
     }
 
     /**
@@ -112,7 +124,6 @@ class LivePictureWatch {
         holdUntil = NONE
         stillSince = now
         format = UNSEEN
-        silent = false
         steadySince = NONE
         rebaseAsked = false
     }
@@ -132,13 +143,12 @@ class LivePictureWatch {
         // 1. A shown picture whose stream has no video (radio) is never judged.
         val mode = if (look.mode == Mode.VISIBLE && look.tracksKnown && !look.hasVideo) NO_VIDEO else look.mode.ordinal
         val isSilent = look.silentMs >= SILENT_MS
-        // 2. Start afresh after a change of mode, a gap, a rebase asked for, or the thread answering again.
-        val rebase = (lastMode != UNSET && mode != lastMode) || now - lastLook > GAP_MS || rebaseAsked ||
-            (silent && !isSilent)
+        // 2. Start afresh after a change of mode, a gap or a rebase asked for. Not when the thread answers again: one
+        // that keeps falling silent would otherwise restart the window for good (its silent time counts).
+        val rebase = (lastMode != UNSET && mode != lastMode) || now - lastLook > GAP_MS || rebaseAsked
         lastMode = mode
         lastLook = now
         rebaseAsked = false
-        silent = isSilent
         if (rebase) {
             if (shown) stillSince = now else winAt = now
         }
@@ -178,10 +188,10 @@ class LivePictureWatch {
             movedNews = true
             owed = false
         }
-        // 6. Steady: frames on every look for STEADY_MS give the quick reopen back.
+        // 6. Steady: frames on every look for QUICK_BACK_MS give the quick reopen back.
         if (progress > 0) {
             if (steadySince == NONE) steadySince = now
-            if (now - steadySince >= STEADY_MS) quickUsed = false
+            if (now - steadySince >= QUICK_BACK_MS) quickUsed = false
         } else {
             steadySince = NONE
         }
@@ -192,8 +202,22 @@ class LivePictureWatch {
         }
         if (!look.playing || progress > 0) stillSince = now
 
+        // The long count: time a picture was meant to move (playing, or fed before its first frame) and didn't,
+        // across this channel's jumps. A frame, a change of mode or a gap starts it again; a recovery under way pauses it.
+        val prevLook = failingLook
+        failingLook = now
+        if (rebase || progress > 0 || mode != Mode.VISIBLE.ordinal || c == null || !look.tracksKnown ||
+            prevLook == NONE || now - prevLook > GAP_MS) {
+            failingMs = 0L
+        } else if (!look.recovering && (look.playing || (!shown && fedAt != NONE))) {
+            failingMs += now - prevLook
+        }
+
         // 7. Our own retry, a refusal or Media3's load retry under way: no verdict.
         if (look.recovering) return Verdict.NONE
+
+        // The long count ran out: the picture hasn't moved for that long, whatever the jumps in between.
+        if (failingMs >= LONG_MS) return failed(now, if (everShown) Verdict.FROZEN else Verdict.NO_PICTURE)
 
         // 9. The player's thread is silent: nothing more until the window ends.
         val ended = if (shown) now - stillSince >= FROZEN_MS else now - winAt >= FIRST_MS
@@ -213,23 +237,29 @@ class LivePictureWatch {
                 now - maxOf(winAt, fedAt) >= FIRST_MS -> Verdict.NO_PICTURE
                 else -> Verdict.WAITING_PICTURE
             }
-            if (verdict == Verdict.NO_PICTURE) {
-                winAt = now
-                fedAt = now
-            }
-            return verdict
+            return if (verdict == Verdict.NO_PICTURE) failed(now, verdict) else verdict
         }
 
         // 12. After it: frozen while playing.
-        if (now - stillSince >= FROZEN_MS && now >= holdUntil) {
-            stillSince = now
-            return Verdict.FROZEN
-        }
+        if (now - stillSince >= FROZEN_MS && now >= holdUntil) return failed(now, Verdict.FROZEN)
         return Verdict.NONE
+    }
+
+    /** [v] (no picture, or frozen) is said at [now]: the windows and the long count start again from here. */
+    private fun failed(now: Long, v: Verdict): Verdict {
+        failingMs = 0L
+        if (shown) {
+            stillSince = now
+        } else {
+            winAt = now
+            fedAt = now
+        }
+        return v
     }
 
     private fun shownNow(now: Long): Verdict {
         shown = true
+        everShown = true
         shownAfterMs = now - openedAt
         stillSince = now
         return Verdict.SHOWN
@@ -254,6 +284,13 @@ class LivePictureWatch {
         /** No time yet. Compare against it before subtracting. */
         const val NONE = Long.MIN_VALUE
 
+        /**
+         * A wait ([v]) said while the channel is already down to its slow tries ([slow]: "Trying again every 30
+         * seconds") is the next try due: nothing else would make it (no error comes from a channel that sends nothing).
+         */
+        fun triesAgain(v: Verdict, slow: Boolean): Boolean =
+            slow && (v == Verdict.WAITING_SERVER || v == Verdict.WAITING_PICTURE)
+
         /** The mode a player is in: meant to play, not held back, video on, on a surface with a size. */
         fun modeOf(playWhenReady: Boolean, suppression: Int, videoOff: Boolean, surfaceWidth: Int): Mode = when {
             !playWhenReady -> Mode.OFF
@@ -270,9 +307,19 @@ class LivePictureWatch {
         const val GAP_MS = 8_000L
         const val SILENT_MS = 3_000L
         const val MEANINGFUL_FRAMES = 25
-        val STEADY_MS = LiveReconnect.STEADY_MS
-        /** Longer than Media3's longest wait between its own load retries (5 s): no reconnect of ours meanwhile. */
-        const val LOAD_RETRY_MS = 8_000L
+        /**
+         * Frames on every look this long give a channel's quick reopen back. Long (not [LiveReconnect.STEADY_MS]): a
+         * channel that plays a little after each reopen and stops again isn't given a new player every half minute.
+         */
+        const val QUICK_BACK_MS = 120_000L
+        /** Meant to move without a frame this long in all, across the channel's jumps: a verdict ([FIRST_MS] + [FROZEN_MS]). */
+        const val LONG_MS = FIRST_MS + FROZEN_MS
+        /**
+         * How long after Media3 reported a failed load it may still be retrying by itself: its longest wait between
+         * tries (5 s) plus a try that hangs until the connection's connect or read timeout (10 s, PlayerFactory), and
+         * some margin. No reconnect of ours meanwhile.
+         */
+        const val LOAD_RETRY_MS = 18_000L
 
         const val WAITING_SERVER = "Waiting for the channel's server"
         const val WAITING_PICTURE = "Waiting for the channel's picture"

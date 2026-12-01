@@ -51,14 +51,32 @@ class MultiviewOwnershipTest {
     /** A picture's player as E1.6/E1.7 have it: [open] waits for pending releases; [retire] hands its player over. */
     private inner class PicturePlayer {
         var playing: String? = null
+        /** The channel wanted (MultiviewPlayer.source): set even while its open waits. */
+        var source: String? = null
         var suspect = false
         fun open(channel: String) {
-            if (retiring.deferred(this, { true }) { open(channel) }) return
+            if (retiring.busy) {
+                // Waiting for releases: a player still playing another channel goes at once (queued with the others),
+                // and this is the channel wanted from now on.
+                val old = playing
+                if (old != null && source != channel) {
+                    playing = null
+                    val r = Retired(old)
+                    retiring.add { r.letGo() }
+                }
+                source = channel
+                retiring.deferred(this, { source == channel }) { open(channel) }
+                return
+            }
+            source = channel
             connected(channel)
             playing = channel
         }
+        /** The picture's own reopen (its retry found the gate waiting): it opens the channel the picture wants now. */
+        fun reopen() { source?.let { open(it) } }
         fun retire(): Retired? {
             retiring.cancel(this)
+            source = null
             val c = playing ?: return null
             playing = null
             return Retired(c)
@@ -380,6 +398,24 @@ class MultiviewOwnershipTest {
         assertNull(session.source)
         assertEquals(0, budget.inUse(ACCOUNT))
         assertEquals(0, streams)
+    }
+
+    @Test fun aChannelChangeWaitingForReleasesIsNeverUndoneByThePicturesOwnReopen() {
+        val mv = Mv(limit = 3)
+        val a = mv.add(1, "a1")
+        val b = mv.add(2, "b1")
+        // b is removed (its release queued); meanwhile the viewer changes a to a2.
+        mv.remove(b)
+        a.player.open("a2")
+        // a's old stream went at once (queued behind b's): nothing of it can reopen a1.
+        assertNull(a.player.playing)
+        // A reopen of a's own arriving while it waits (a retry that met the gate) opens what a wants now.
+        a.player.reopen()
+        drain()
+        assertEquals("a2", a.player.playing)
+        assertEquals(listOf("open a1", "open b1", "release b1", "give 2", "release a1", "open a2"), events)
+        assertEquals(1, streams)
+        assertTrue(peak <= 2)
     }
 
     @Test fun repeatedCloseCalls() {

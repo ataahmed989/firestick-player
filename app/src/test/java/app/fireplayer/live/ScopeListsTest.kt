@@ -156,11 +156,31 @@ class ScopeListsTest {
         val all = union(lists)
         val index = lists.rowIndexOf(all)!!
         assertEquals(12_345, index[12_345])
-        // Not for a list that isn't the one kept (a part, an equal copy).
-        assertNull(lists.rowIndexOf(lists.get("one", 1)!!))
+        // Not for a list that isn't one kept (an equal copy).
         assertNull(lists.rowIndexOf(ArrayList(all)))
         lists.clear()
         assertNull(lists.rowIndexOf(all))
+    }
+
+    @Test fun aLongPlaylistServedFromTheUnionHasItsRowIndexToo() {
+        val lists = ScopeLists<String, Row>(keyOf = { it.n })
+        val all = ArrayList<Row>()
+        repeat(33_000) { all.add(Row(it)) }
+        lists.putWithParts("all", 1, all, mapOf("one" to (0 until 10_000), "two" to (10_000 until 30_000), "three" to (30_000 until 33_000)))
+        val two = lists.get("two", 1)!!
+        val index = lists.rowIndexOf(two)!!
+        // Its own rows, counted from its start; another playlist's channel isn't in it.
+        for (row in listOf(0, 1, 2_345, 19_999)) assertEquals(row, index[two[row].n])
+        assertNull(index[5])
+        assertNull(index[30_000])
+        assertEquals(two.indexOf(two[7_777]), index[two[7_777].n])
+        assertEquals(9_999, lists.rowIndexOf(lists.get("one", 1)!!)!![9_999])
+        // A short part is walked, as any short list; an equal copy of a part isn't the part.
+        assertNull(lists.rowIndexOf(lists.get("three", 1)!!))
+        assertNull(lists.rowIndexOf(ArrayList(two)))
+        // Gone with the union.
+        lists.clear()
+        assertNull(lists.rowIndexOf(two))
     }
 
     @Test fun clearLetsGoOfEverything() {

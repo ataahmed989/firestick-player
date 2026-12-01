@@ -301,12 +301,28 @@ class LivePictureWatchTest {
         assertEquals(listOf(8_000L, 12_000L), v.at(Verdict.BLOCKED))
         assertEquals(16_000L, v.at(Verdict.NO_PICTURE).first())
 
-        // It answers again at 12 s: a fresh window (fed from the start, nothing out), so no verdict before 27 s.
+        // It answers again at 12 s: the window isn't restarted (fed from 4 s, nothing out), so the verdict comes 15 s
+        // after the first input, as if it had never been silent.
         val x = LivePictureWatch()
         x.opened(0, null, 0)
         val vx = run(x, 4_000, 40_000) { t -> look(queued = 20, silentMs = if (t == 8_000L) 4_000 else 0) }
         assertEquals(listOf(8_000L), vx.at(Verdict.BLOCKED))
-        assertTrue(vx.at(Verdict.NO_PICTURE).first() >= 27_000)
+        assertEquals(20_000L, vx.at(Verdict.NO_PICTURE).first())
+    }
+
+    @Test fun aThreadThatKeepsFallingSilentStillGetsAVerdict() {
+        // Fed from the start, nothing out; the thread blocks for 4-6 s in each call, silent on every other look.
+        val w = LivePictureWatch()
+        w.opened(0, null, 0)
+        val v = run(w, 4_000, 40_000) { t -> look(queued = 20, silentMs = if ((t / 4_000) % 2 == 0L) 4_000 else 0) }
+        assertEquals(8_000L, v.at(Verdict.BLOCKED).first())
+        // Silent when the window ends (15 s): no picture, as for a thread silent throughout (D13).
+        assertEquals(16_000L, v.at(Verdict.NO_PICTURE).first())
+
+        // After its first frame: the same frame from 20 s, silent on every other look: frozen 20 s on.
+        val f = movingUntil(20_000)
+        val vf = run(f, 24_000, 60_000) { t -> look(rendered = frames(20_000), silentMs = if ((t / 4_000) % 2 == 0L) 4_000 else 0) }
+        assertEquals(40_000L, vf.at(Verdict.FROZEN).first())
     }
 
     @Test fun aBlockedThreadAfterFramesStillFreezes() {
@@ -360,16 +376,35 @@ class LivePictureWatchTest {
         assertTrue(w.takeQuick())
         w.opened(0, null, 0)
         var r = 0
-        // Moving on 3 looks over 8 s, then a look without: still used.
-        for (t in listOf(4_000L, 8_000L, 12_000L)) { r += 100; w.check(t, look(rendered = r)) }
-        w.check(16_000, look(rendered = r))
+        // Moving on every look for 60 s, then a look without: still used.
+        var t = 4_000L
+        while (t <= 64_000) { r += 100; w.check(t, look(rendered = r)); t += 4_000 }
+        w.check(68_000, look(rendered = r))
         assertFalse(w.takeQuick())
-        // Moving on every look from 20 s: not yet at 28 s (8 s), back at 32 s (12 s).
-        for (t in listOf(20_000L, 24_000L, 28_000L)) { r += 100; w.check(t, look(rendered = r)) }
+        // Moving on every look from 72 s: not yet 2 minutes on at 188 s, back at 192 s.
+        t = 72_000L
+        while (t <= 188_000) { r += 100; w.check(t, look(rendered = r)); t += 4_000 }
         assertFalse(w.takeQuick())
         r += 100
-        w.check(32_000, look(rendered = r))
+        w.check(192_000, look(rendered = r))
         assertTrue(w.takeQuick())
+    }
+
+    @Test fun aChannelThatStopsSoonAfterEachReopenGetsOneNewPlayer() {
+        // Plays 12 s after each open, then stops: the quick reopen (a new player) once, then the slow tries only.
+        val w = LivePictureWatch()
+        w.channel("a")
+        val quick = ArrayList<Boolean>()
+        var t = 0L
+        repeat(10) {
+            val c = Any()
+            w.opened(t, null, 0)
+            val v = run(w, t + 4_000, t + 40_000) { at -> look(c = c, rendered = if (at <= t + 12_000) frames(at - t) else frames(12_000)) }
+            assertEquals(listOf(t + 32_000), v.at(Verdict.FROZEN))
+            quick += w.takeQuick()
+            t += 40_000
+        }
+        assertEquals(1, quick.count { it })
     }
 
     @Test fun movingNeedsMeaningfulFramesNotReadiness() {
@@ -410,10 +445,78 @@ class LivePictureWatchTest {
             t += 60_000
         }
         assertEquals(listOf(true, false, false, false, false), quick)
-        // Plays steadily again: the allowance is back.
+        // Plays steadily again: the allowance is back after two minutes of it.
         w.opened(t, null, 0)
-        run(w, t + 4_000, t + 20_000) { at -> look(c = a, rendered = frames(at - t)) }
+        run(w, t + 4_000, t + 120_000) { at -> look(c = a, rendered = frames(at - t)) }
+        assertFalse(w.takeQuick())
+        run(w, t + 124_000, t + 128_000) { at -> look(c = a, rendered = frames(at - t)) }
         assertTrue(w.takeQuick())
+    }
+
+    // ---- Across jumps of the same channel --------------------------------------------------------------------------
+
+    @Test fun aFreezeIsNotHiddenByTheChannelDroppingEvery16Seconds() {
+        // Shown and moving until 20 s; then the same frame while it says it plays, and the next connection takes over
+        // (a new open of the same channel) every 16 s, each starting the usual windows again.
+        val w = movingUntil(20_000)
+        val v = LinkedHashMap<Long, Verdict>()
+        var t = 24_000L
+        while (t <= 120_000) {
+            if (t % 16_000 == 0L) w.opened(t, a, 100)
+            v[t] = w.check(t, look(rendered = frames(20_000), queued = 100 + (t / 40).toInt()))
+            t += 4_000
+        }
+        // Meant to move since 20 s: frozen once 35 s of it have added up, again 35 s on.
+        assertEquals(listOf(56_000L, 92_000L), v.at(Verdict.FROZEN))
+    }
+
+    @Test fun aReconnectThatOnlyWaitsForDataNeverAddsUp() {
+        // Dropped every 16 s, buffering (not playing) until the next drop, nothing fed: only waiting, never a verdict.
+        val w = movingUntil(20_000)
+        val v = LinkedHashMap<Long, Verdict>()
+        var t = 24_000L
+        while (t <= 200_000) {
+            if (t % 16_000 == 0L) w.opened(t, a, 100)
+            v[t] = w.check(t, look(rendered = frames(20_000), queued = 100, playing = false, recovering = t % 16_000 == 0L))
+            t += 4_000
+        }
+        assertTrue(v.at(Verdict.FROZEN).isEmpty())
+        assertTrue(v.at(Verdict.NO_PICTURE).isEmpty())
+    }
+
+    @Test fun aHealthyChannelThatDropsOftenIsNeverJudged() {
+        val w = movingUntil(20_000)
+        var t = 24_000L
+        while (t <= 300_000) {
+            if (t % 16_000 == 0L) w.opened(t, a, 0)
+            assertTrue(w.check(t, look(rendered = frames(t))) in setOf(Verdict.NONE, Verdict.SHOWN))
+            t += 4_000
+        }
+    }
+
+    @Test fun mediasOwnRetryWindowCoversATryThatHangsUntilItsTimeout() {
+        // Media3 waits up to 5 s between its tries, and a try can hang until the 10 s connect or read timeout.
+        assertTrue(LivePictureWatch.LOAD_RETRY_MS >= 5_000 + 10_000)
+        // Two errors 15 s apart (a try that hung until its timeout): the watch still waits at every look between.
+        val errorAt = 5_000L
+        for (now in 5_000L..20_000L step 1_000) assertTrue(now - errorAt < LivePictureWatch.LOAD_RETRY_MS)
+    }
+
+    @Test fun aWaitDuringTheSlowTriesIsTheNextTry() {
+        // After the slow lane's try, a stream with tracks but no picture data says it waits on every look from 15 s.
+        val w = LivePictureWatch()
+        w.channel("a")
+        w.opened(0, null, 0)
+        val v = run(w, 4_000, 60_000) { look(queued = 0, playing = false) }
+        val waits = v.at(Verdict.WAITING_PICTURE)
+        assertEquals(16_000L, waits.first())
+        // Down to the slow tries: the first wait is the next try; before them it's text only.
+        assertTrue(LivePictureWatch.triesAgain(Verdict.WAITING_PICTURE, slow = true))
+        assertTrue(LivePictureWatch.triesAgain(Verdict.WAITING_SERVER, slow = true))
+        assertFalse(LivePictureWatch.triesAgain(Verdict.WAITING_PICTURE, slow = false))
+        for (other in Verdict.values().filter { it != Verdict.WAITING_PICTURE && it != Verdict.WAITING_SERVER }) {
+            assertFalse(LivePictureWatch.triesAgain(other, slow = true))
+        }
     }
 
     @Test fun textsArePlainAndShort() {

@@ -31,6 +31,7 @@ import app.fireplayer.playback.LiveSession
 import app.fireplayer.playback.MultiviewLeases
 import app.fireplayer.playback.MultiviewPlayer
 import app.fireplayer.playback.PlayerHost
+import app.fireplayer.playback.freshSurface
 import app.fireplayer.playback.letGo
 import app.fireplayer.shell.Tokens
 
@@ -332,16 +333,21 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         val pic = tile.picture
         if (give) board?.hold(pic, hide = !suspect)
         if (r != null && suspect && !running) {
-            letGo(r.p, r.serial, "Multiview: a picture's")
+            letGoOf(r, pic)
             if (give) board?.give(pic)
             return
         }
         if (r == null && !give) return
         // Added even with no player when the view goes back: it then waits for any earlier release that holds it.
         PlayerHost.retiring.add {
-            r?.let { letGo(it.p, it.serial, "Multiview: a picture's") }
+            r?.let { letGoOf(it, pic) }
             if (give) board?.give(pic)
         }
+    }
+
+    /** [r] is let go of; its thread still blocked after, the surface it may hold is made anew before it's used again. */
+    private fun letGoOf(r: MultiviewPlayer.Retired, pic: MultiviewBoard.Picture) {
+        if (letGo(r.p, r.serial, "Multiview: a picture's")) freshSurface(pic.surface)
     }
 
     private fun remove(tile: Tile) {
