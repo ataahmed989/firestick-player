@@ -924,7 +924,8 @@ class PlayerHost private constructor(context: Context) {
             val code = PlayerFactory.httpCodeOf(e)
             refusal.failed(code)
             // The code's name only: an error's own text can hold the stream's address.
-            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false)
+            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
+                decoder = e.errorCode in DECODER_ERRORS)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -972,6 +973,17 @@ class PlayerHost private constructor(context: Context) {
         override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
             if (!jobs.owns(p) || wasCanceled) return
             loadErrorAt = SystemClock.elapsedRealtime()
+        }
+
+        /**
+         * A plain stream's one load finished: the provider closed it (an HLS/DASH piece carries its format, and is not
+         * counted). How much was loaded ahead then is how long it plays on before it ends (for the log).
+         */
+        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
+            if (!jobs.owns(p)) return
+            if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackFormat != null) return
+            if (eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
+            Log.i(TAG, "Live: the provider ended the stream with ${p.totalBufferedDuration} ms loaded ahead")
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -1171,13 +1183,13 @@ class PlayerHost private constructor(context: Context) {
      * The channel is tried again after [LiveReconnect]'s wait; the screen is told it's waiting ([Status.reconnecting],
      * published with the player's other news) and, once the quick tries are used up, why ([Status.waiting]).
      */
-    private fun reconnectAfter(what: String, reason: String, ended: Boolean) {
+    private fun reconnectAfter(what: String, reason: String, ended: Boolean, decoder: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (!reconnecting) {
             reconnecting = true
             reconnectingSince = now
         }
-        val quick = reconnect.failed(now, ended)
+        val quick = reconnect.failed(now, ended, decoder)
         // A refused channel: one quick try, then slowly (LiveRefusal.waitMs); its message stands in for the reason.
         val wait = if (refusal.shown) refusal.waitMs() else quick
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
@@ -1247,6 +1259,8 @@ class PlayerHost private constructor(context: Context) {
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
         )
         internal const val CANT_DECODE_TRIES = 2
+        /** A picture that failed to decode mid-stream: tried again quickly once ([LiveReconnect.DECODER_FIRST_MS]), then as any failure. */
+        internal val DECODER_ERRORS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED)
         /** Within this of the live edge counts as live again (the player itself sits a few seconds back). */
         private const val LIVE_EDGE_SLACK_MS = 20_000L
         /** A player whose thread hasn't answered for this long is let go of without touching its surface. */

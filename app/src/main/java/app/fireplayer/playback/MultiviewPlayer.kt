@@ -381,7 +381,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             // The status number and the code's name only: an error's own text can hold the stream's address.
             val code = PlayerFactory.httpCodeOf(e)
             refusal.failed(code)
-            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false)
+            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
+                decoder = e.errorCode in PlayerHost.DECODER_ERRORS)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -454,10 +455,10 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         }
     }
 
-    private fun reconnectAfter(what: String, reason: String, ended: Boolean) {
+    private fun reconnectAfter(what: String, reason: String, ended: Boolean, decoder: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         startReconnecting(now)
-        val quick = reconnect.failed(now, ended)
+        val quick = reconnect.failed(now, ended, decoder)
         // A refused channel: one quick try, then slowly; its message stands in for the reason.
         val wait = if (refusal.shown) refusal.waitMs() else quick
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
