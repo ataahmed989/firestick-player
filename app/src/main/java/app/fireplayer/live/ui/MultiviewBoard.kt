@@ -72,7 +72,14 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         internal var inUse = false
         /** The video's shape (0: not known yet): the surface fits it inside the picture, black bars round it. */
         private var aspect = 0f
-        /** The four corners outside the picture's rounded shape, in the board's black (made again only for a new size). */
+        /**
+         * The four corners outside the picture's rounded shape, in the board's black: from Android 10, the picture's
+         * square [box] less its rounded one ([square] and [round] corners), drawn exactly; before that a shape
+         * ([corners], made again only for a new size).
+         */
+        private val box = RectF()
+        private val square = FloatArray(8)
+        private val round = FloatArray(8) { radius }
         private val corners = Path().apply { fillType = Path.FillType.EVEN_ODD }
 
         var ringed = false
@@ -152,8 +159,9 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
+            box.set(0f, 0f, w.toFloat(), h.toFloat())
             corners.reset()
-            if (w <= 0 || h <= 0) return
+            if (w <= 0 || h <= 0 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
             corners.addRect(0f, 0f, w.toFloat(), h.toFloat(), Path.Direction.CW)
             corners.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
         }
@@ -161,7 +169,11 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
             // Round corners: the board's black over the picture's (and its surface's) square ones.
-            canvas.drawPath(corners, cornerPaint)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                canvas.drawDoubleRoundRect(box, square, box, round, cornerPaint)
+            } else {
+                canvas.drawPath(corners, cornerPaint)
+            }
             // The ring's inside edge follows them.
             if (ringed) ring(canvas, width.toFloat(), height.toFloat(), radius)
         }
