@@ -79,6 +79,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     /** Between a failure and frames playing again. */
     var reconnecting = false
         private set
+    /** When [reconnecting] began (elapsedRealtime), for the recovery line. */
+    private var reconnectingSince = 0L
     private var waitReason: String? = null
 
     /** The picture gave up: what it says instead (null while all is well). */
@@ -277,7 +279,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
     private fun hold(g: DecoderHealth.Gate) {
         jobs.close(::retireNow)
         val wait = if (g is DecoderHealth.Gate.Wait) {
-            reconnecting = true
+            startReconnecting(SystemClock.elapsedRealtime())
             g.ms
         } else {
             reconnecting = false
@@ -287,6 +289,11 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         }
         postReopen(wait)
         onChange()
+    }
+
+    private fun startReconnecting(now: Long) {
+        if (!reconnecting) reconnectingSince = now
+        reconnecting = true
     }
 
     private fun postReopen(wait: Long) {
@@ -388,6 +395,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
             refusal.playing()
             // After the watch's reopen, playing isn't enough: the picture must move ([pictureMoved]).
             if (watch.owed) return
+            if (reconnecting) Log.i(TAG, "Multiview recovery: a picture plays again after ${now - reconnectingSince} ms (${reconnect.attempt} tries)")
             reconnecting = false
             waitReason = null
         }
@@ -448,7 +456,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
 
     private fun reconnectAfter(what: String, reason: String, ended: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        reconnecting = true
+        startReconnecting(now)
         val quick = reconnect.failed(now, ended)
         // A refused channel: one quick try, then slowly; its message stands in for the reason.
         val wait = if (refusal.shown) refusal.waitMs() else quick
