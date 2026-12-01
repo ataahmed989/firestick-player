@@ -81,6 +81,16 @@ class LiveTimingTest {
         assertEquals("Channel shown in 500 ms (key to open 0 ms, ready at 500 ms; TS; player reused; tracks at 250 ms)", t.firstFrame(2_500))
     }
 
+    @Test fun backLogsPictureBackNotChannelShown() {
+        val t = LiveTiming()
+        t.back(1_000)
+        assertEquals("Live: picture back in 1200 ms", t.firstFrame(2_200))
+        assertNull(t.firstFrame(2_300))
+        // A channel opened after it is timed as a channel again.
+        t.opened(now = 3_000, pressed = 3_000, kind = "TS", reusedPlayer = true)
+        assertEquals("Channel shown in 500 ms (key to open 0 ms, ready at 500 ms; TS; player reused)", t.firstFrame(3_500))
+    }
+
     @Test fun theKindOfStreamNeverTheAddress() {
         assertEquals("HLS", LiveTiming.kindOf("index.M3U8"))
         assertEquals("DASH", LiveTiming.kindOf("manifest.mpd"))

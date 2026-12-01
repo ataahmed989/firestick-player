@@ -38,53 +38,82 @@ class MultiviewRulesTest {
         }
     }
 
+    @Test fun retriesAreStaggeredAtMost750msApart() {
+        assertEquals(listOf(0L, 250L, 500L, 750L, 750L), (0..4).map { MultiviewRules.retryOffsetMs(it) })
+    }
+
+    @Test fun theGapIsSixAndTheCornersEight() {
+        assertEquals(6f, LiveWidths.MV_GAP, 0f)
+        assertEquals(8f, LiveWidths.MV_RADIUS, 0f)
+    }
+
     @Test fun twoPicturesSitSideBySideInTheMiddle() {
         val l = MultiviewLayout.of(2, null, w, h, gap)
         assertNull(l.add)
-        assertBox(Box(8f, 138.375f, 468f, 263.25f), l.tiles[0])
-        assertBox(Box(484f, 138.375f, 468f, 263.25f), l.tiles[1])
+        assertBox(Box(6f, 137.53125f, 471f, 264.9375f), l.tiles[0])
+        assertBox(Box(483f, 137.53125f, 471f, 264.9375f), l.tiles[1])
         assertSane(l)
     }
 
-    @Test fun threePicturesFillAGridWithTheFourthCellForAdd() {
+    @Test fun threePicturesCentreTheBottomOneWithASmallAddBesideIt() {
         val l = MultiviewLayout.of(3, null, w, h, gap)
         assertEquals(3, l.tiles.size)
-        assertBox(Box(17.333f, 8f, 458.667f, 258f), l.tiles[0])
-        assertBox(Box(484f, 8f, 458.667f, 258f), l.tiles[1])
-        assertBox(Box(17.333f, 274f, 458.667f, 258f), l.tiles[2])
-        assertBox(Box(484f, 274f, 458.667f, 258f), l.add!!)
+        assertBox(Box(13f, 6f, 464f, 261f), l.tiles[0])
+        assertBox(Box(483f, 6f, 464f, 261f), l.tiles[1])
+        assertBox(Box(248f, 273f, 464f, 261f), l.tiles[2])
+        val add = l.add!!
+        assertBox(Box(718f, 338.25f, 232f, 130.5f), add)
+        assertTrue(add.width <= l.tiles[2].width / 2f + 0.01f)
+        assertTrue(add.left >= l.tiles[2].right + 6f - 0.01f)
+        assertEquals(l.tiles[2].centerY, add.centerY, 0.01f)
+        assertEquals(480f, l.tiles[2].centerX, 0.01f)
         assertSane(l)
-        // No room for a fourth (the setting says 3 at most): no "Add".
-        assertNull(MultiviewLayout.of(3, null, w, h, gap, most = 3).add)
+    }
+
+    @Test fun upToThreeCentresTheBottomPictureWithoutAdd() {
+        val l = MultiviewLayout.of(3, null, w, h, gap, most = 3)
+        assertNull(l.add)
+        assertBox(Box(13f, 6f, 464f, 261f), l.tiles[0])
+        assertBox(Box(483f, 6f, 464f, 261f), l.tiles[1])
+        assertBox(Box(248f, 273f, 464f, 261f), l.tiles[2])
+        assertSane(l)
     }
 
     @Test fun fourPicturesFillTheGrid() {
         val l = MultiviewLayout.of(4, null, w, h, gap)
         assertNull(l.add)
-        assertBox(Box(484f, 274f, 458.667f, 258f), l.tiles[3])
+        assertBox(Box(13f, 6f, 464f, 261f), l.tiles[0])
+        assertBox(Box(483f, 6f, 464f, 261f), l.tiles[1])
+        assertBox(Box(13f, 273f, 464f, 261f), l.tiles[2])
+        assertBox(Box(483f, 273f, 464f, 261f), l.tiles[3])
         assertSane(l)
     }
 
     @Test fun theLargePictureSitsOnTopWithTheOthersSmallInARowUnderIt() {
         val l = MultiviewLayout.of(4, 1, w, h, gap)
         assertNull(l.add)
-        assertBox(Box(176f, 8f, 608f, 342f), l.tiles[1])
+        assertBox(Box(172f, 6f, 616f, 346.5f), l.tiles[1])
         // The others, in their order, three across under it.
-        assertBox(Box(8f, 358f, 309.333f, 174f), l.tiles[0])
-        assertBox(Box(325.333f, 358f, 309.333f, 174f), l.tiles[2])
-        assertBox(Box(642.667f, 358f, 309.333f, 174f), l.tiles[3])
+        assertBox(Box(6f, 358.5f, 312f, 175.5f), l.tiles[0])
+        assertBox(Box(324f, 358.5f, 312f, 175.5f), l.tiles[2])
+        assertBox(Box(642f, 358.5f, 312f, 175.5f), l.tiles[3])
         assertSane(l)
         // Fewer under it: the same size, centred.
         val three = MultiviewLayout.of(3, 0, w, h, gap)
-        assertBox(Box(166.667f, 358f, 309.333f, 174f), three.tiles[1])
-        assertBox(Box(484f, 358f, 309.333f, 174f), three.tiles[2])
+        assertBox(Box(165f, 358.5f, 312f, 175.5f), three.tiles[1])
+        assertBox(Box(483f, 358.5f, 312f, 175.5f), three.tiles[2])
         assertSane(three)
         val two = MultiviewLayout.of(2, 1, w, h, gap)
-        assertBox(Box(325.333f, 358f, 309.333f, 174f), two.tiles[0])
-        assertBox(Box(176f, 8f, 608f, 342f), two.tiles[1])
+        assertBox(Box(324f, 358.5f, 312f, 175.5f), two.tiles[0])
+        assertBox(Box(172f, 6f, 616f, 346.5f), two.tiles[1])
         assertSane(two)
         // The large picture is the largest there is in any layout.
-        assertTrue(608f > 468f)
+        assertTrue(616f > 471f)
+    }
+
+    @Test fun everyLayoutKeepsItsPicturesApart() {
+        // (One picture fills the screen, edge to edge.)
+        for (count in 2..4) for (featured in listOf(null, 0)) assertSane(MultiviewLayout.of(count, featured, w, h, gap))
     }
 
     @Test fun onePictureFillsTheScreen() {
@@ -102,16 +131,69 @@ class MultiviewRulesTest {
         assertEquals(1, MultiviewLayout.move(s, 1, Dir.DOWN))
     }
 
-    @Test fun theDpadMovesRoundTheGridAndOntoAdd() {
+    @Test fun theFourGridDpad() {
         val four = MultiviewLayout.of(4, null, w, h, gap).stops
         assertEquals(1, MultiviewLayout.move(four, 0, Dir.RIGHT))
         assertEquals(2, MultiviewLayout.move(four, 0, Dir.DOWN))
+        assertEquals(3, MultiviewLayout.move(four, 1, Dir.DOWN))
+        assertEquals(0, MultiviewLayout.move(four, 2, Dir.UP))
         assertEquals(1, MultiviewLayout.move(four, 3, Dir.UP))
         assertEquals(2, MultiviewLayout.move(four, 3, Dir.LEFT))
+    }
+
+    @Test fun theDpadInTheThreeLayout() {
+        // 0 top left, 1 top right, 2 the bottom one, 3 "Add".
         val three = MultiviewLayout.of(3, null, w, h, gap).stops
-        assertEquals(3, MultiviewLayout.move(three, 1, Dir.DOWN))
-        assertEquals(3, MultiviewLayout.move(three, 2, Dir.RIGHT))
-        assertEquals(1, MultiviewLayout.move(three, 3, Dir.UP))
+        val move = { from: Int, dir: Dir -> MultiviewLayout.move(three, from, dir, pictures = 3) }
+        // Down from either top picture: the picture under it, not "Add".
+        assertEquals(2, move(1, Dir.DOWN))
+        assertEquals(2, move(0, Dir.DOWN))
+        assertEquals(3, move(2, Dir.RIGHT))
+        assertEquals(2, move(3, Dir.LEFT))
+        assertEquals(1, move(3, Dir.UP))
+        assertEquals(0, move(2, Dir.LEFT))
+        // Up from the bottom one, not knowing where the viewer came from: the two are as near, so the first.
+        assertEquals(0, move(2, Dir.UP))
+        assertEquals(1, MultiviewLayout.move(three, 2, Dir.UP, pictures = 3, prefer = 1))
+        // Nothing further that way: it stays.
+        assertEquals(2, move(2, Dir.DOWN))
+        assertEquals(3, move(3, Dir.RIGHT))
+    }
+
+    @Test fun upFromTheBottomGoesBackWhereTheViewerCameFrom() {
+        val m = MultiviewModel<String>(4)
+        listOf("a", "b", "c").forEach { m.add(it, largeFor3Plus = false) }
+        val l = m.layout(w, h, gap)
+        assertTrue(m.move(Dir.UP, l))
+        assertEquals(0, m.selected)
+        assertTrue(m.move(Dir.RIGHT, l))
+        assertEquals(1, m.selected)
+        assertTrue(m.move(Dir.DOWN, l))
+        assertEquals(2, m.selected)
+        assertTrue(m.move(Dir.UP, l))
+        assertEquals(1, m.selected)
+        assertEquals(1, m.audible)
+        // From the top left: back there.
+        assertTrue(m.move(Dir.LEFT, l))
+        assertTrue(m.move(Dir.DOWN, l))
+        assertTrue(m.move(Dir.UP, l))
+        assertEquals(0, m.selected)
+        // From the top right, then over to "Add" and back: that's forgotten, so the first.
+        assertTrue(m.move(Dir.RIGHT, l))
+        assertTrue(m.move(Dir.DOWN, l))
+        assertTrue(m.move(Dir.RIGHT, l))
+        assertTrue(m.onAdd)
+        assertTrue(m.move(Dir.LEFT, l))
+        assertEquals(2, m.selected)
+        assertTrue(m.move(Dir.UP, l))
+        assertEquals(0, m.selected)
+        // OK in between forgets it too.
+        assertTrue(m.move(Dir.RIGHT, l))
+        assertTrue(m.move(Dir.DOWN, l))
+        m.ok()
+        m.ok()
+        assertTrue(m.move(Dir.UP, l))
+        assertEquals(0, m.selected)
     }
 
     @Test fun downFromTheLargePictureLandsOnTheSmallOneUnderIt() {
@@ -125,6 +207,19 @@ class MultiviewRulesTest {
         // Two small ones the same distance away: the first.
         val three = MultiviewLayout.of(3, 2, w, h, gap).stops
         assertEquals(0, MultiviewLayout.move(three, 2, Dir.DOWN))
+        assertEquals(2, MultiviewLayout.move(three, 0, Dir.UP))
+        assertEquals(2, MultiviewLayout.move(three, 1, Dir.UP))
+        // The model says the same, with its memory of where Down came from.
+        val m = MultiviewModel<String>(4)
+        listOf("a", "b", "c", "d").forEach { m.add(it, largeFor3Plus = false) }
+        assertTrue(m.move(Dir.UP, m.layout(w, h, gap)))
+        assertTrue(m.move(Dir.LEFT, m.layout(w, h, gap)))
+        assertEquals(0, m.selected)
+        m.ok()
+        assertTrue(m.move(Dir.DOWN, m.layout(w, h, gap)))
+        assertEquals(2, m.selected)
+        assertTrue(m.move(Dir.UP, m.layout(w, h, gap)))
+        assertEquals(0, m.selected)
     }
 
     @Test fun aHeldPictureOffersRemoveAddChangeAndFullScreen() {

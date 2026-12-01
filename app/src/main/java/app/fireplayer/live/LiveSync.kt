@@ -182,7 +182,7 @@ class LiveSync private constructor(context: Context) {
     /** [p]'s request for [key] stopped part-way for a quiet moment: as if not tried, nothing written ([what] for the log). */
     private fun putOff(p: Playlist, key: String, what: String) {
         tries.putOff(key)
-        Log.i(TAG, "$what for \"${p.name}\": put off part-way until nothing plays")
+        Log.i(TAG, "$what update of playlist ${p.id}: put off part-way until nothing plays")
     }
 
     // ---- Channels ----------------------------------------------------------------------------------------------
@@ -220,7 +220,7 @@ class LiveSync private constructor(context: Context) {
                     val t1 = SystemClock.elapsedRealtime()
                     val why = Http.failure()
                     val result = if (cats != null && streams != null) XtreamParser.live(p.id, cats, streams) { id, _ -> api.streamUrl(id) } else null
-                    Log.i(TAG, "Playlist \"${p.name}\": lists ${(streams?.length ?: 0) / 1024} KB in ${t1 - t0} ms, read in ${SystemClock.elapsedRealtime() - t1} ms")
+                    Log.i(TAG, "Playlist ${p.id}: lists ${(streams?.length ?: 0) / 1024} KB in ${t1 - t0} ms, read in ${SystemClock.elapsedRealtime() - t1} ms")
                     if (result == null) {
                         val text = if (why != null) "Couldn't load the channel list: ${SyncPlan.describe(why)}" else "Couldn't load the channel list"
                         db.setPlaylistStatus(p.id, text, syncedAt = null, expiresAt = account.expiresAt, maxConnections = account.maxConnections)
@@ -235,7 +235,7 @@ class LiveSync private constructor(context: Context) {
                     val t2 = SystemClock.elapsedRealtime()
                     val removed = db.applySync(p.id, result)
                     db.setPlaylistStatus(p.id, "Updated: ${result.channels.size} channels", now, account.expiresAt, account.maxConnections)
-                    Log.i(TAG, "Playlist \"${p.name}\": ${result.channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")
+                    Log.i(TAG, "Playlist ${p.id}: ${result.channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")
                     return true
                 }
                 PlaylistKind.M3U -> {
@@ -262,14 +262,14 @@ class LiveSync private constructor(context: Context) {
             guard.check()
             val removed = db.applySync(p.id, parsed)
             db.setPlaylistStatus(p.id, "Updated: ${parsed.channels.size} channels", now, playlistEpgUrl = parsed.epgUrl ?: "")
-            Log.i(TAG, "Playlist \"${p.name}\": ${parsed.channels.size} channels, ${parsed.groups.size} groups, $removed removed")
+            Log.i(TAG, "Playlist ${p.id}: ${parsed.channels.size} channels, ${parsed.groups.size} groups, $removed removed")
             return true
         } catch (t: SyncPlan.PutOff) {
-            putOff(p, "p:" + p.id, "Playlist")
+            putOff(p, "p:" + p.id, "Channel list")
             throw t
         } catch (t: Throwable) {
             runCatching { db.setPlaylistStatus(p.id, "Couldn't update: ${SyncPlan.describe(t)}", syncedAt = null) }
-            Log.w(TAG, "Playlist \"${p.name}\" failed: ${t.javaClass.simpleName}")
+            Log.w(TAG, "Playlist ${p.id} failed: ${t.javaClass.simpleName}")
             return false
         } finally {
             // An automatic update gives the provider's connection back now, not after the EPGs that follow.
@@ -311,7 +311,7 @@ class LiveSync private constructor(context: Context) {
                         XmltvReader.read(parser, wanted, now - PAST_KEEP_MS, now + FUTURE_KEEP_MS) { item -> put(item.channel, item.programme) }
                     }
                 }
-                Log.i(TAG, "EPG for \"${p.name}\": $count programmes for ${wanted.size} ids from ${counted.count / 1024} KB in ${SystemClock.elapsedRealtime() - t0} ms")
+                Log.i(TAG, "EPG for playlist ${p.id}: $count programmes for ${wanted.size} ids from ${counted.count / 1024} KB in ${SystemClock.elapsedRealtime() - t0} ms")
                 tries.succeeded("e:" + p.id)
             } finally {
                 conn.first.disconnect()
@@ -324,7 +324,7 @@ class LiveSync private constructor(context: Context) {
             }
             // The guide keeps what it had, and its last update time.
             runCatching { db.setEpgStatus(p.id, url, "Couldn't update: ${SyncPlan.describe(t)}", syncedAt = null) }
-            Log.w(TAG, "EPG for \"${p.name}\" failed: ${t.javaClass.simpleName}")
+            Log.w(TAG, "EPG for playlist ${p.id} failed: ${t.javaClass.simpleName}")
         } finally {
             guard.requestDone()
         }

@@ -22,8 +22,11 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.ui.LivePrefs
 import app.fireplayer.player.Delays
@@ -31,6 +34,8 @@ import app.fireplayer.player.FilmRoom
 import app.fireplayer.player.LiveBuffer
 import app.fireplayer.player.PausedRoom
 import app.fireplayer.player.PlayerFactory
+import app.fireplayer.player.ThreadBeat
+import java.io.IOException
 
 /**
  * The app's in-process live player: one [ExoPlayer] for the live channel, shown on whichever [SurfaceView] the
@@ -88,7 +93,34 @@ class PlayerHost private constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = LinkedHashSet<Listener>()
     private var player: ExoPlayer? = null
-    private var builtHeaders: Map<String, String>? = null
+    /** The player in use ([player], always the same one) and its delayed work, dropped with it ([PlayerJobs]). */
+    private val jobs = PlayerJobs<ExoPlayer>(PlayerJobs.on(main))
+    /** [player]'s listener: only that player's news counts. */
+    private var hook: Watch? = null
+    /** [player]'s number for [health]. */
+    private var serial = 0L
+    /** Whether [player]'s own thread still answers (a blocked one's surface is left alone when it's let go of). */
+    private var beat: ThreadBeat? = null
+    /** The open under way was asked for by the viewer (a channel picked, OK): their one try while the decoder is stuck. */
+    private var viewerOpen = false
+    /** Whether the picture really moves ([pictureCheck]); one for the host, so a rebuilt player keeps its channel's tries. */
+    private val watch = LivePictureWatch()
+    /** [retry] is posted on [player]; [reopen] is posted. Either way a recovery is under way: the watch waits for it. */
+    private var retryPosted = false
+    private var reopenPosted = false
+    /** Media3 reported a failed load (elapsedRealtime) and is retrying it by itself: the watch waits for that too. */
+    private var loadErrorAt = 0L
+    /** What the screen says while the channel shows no picture yet (no tracks, or no picture data); null otherwise. */
+    private var pictureNote: String? = null
+    /** The thread-silence line was logged for this open. */
+    private var blockedSaid = false
+    /** The picture out of sight a minute lets go of its video decoder, the sound playing on ([dropPicture]). */
+    private val offScreen = LiveOffScreen()
+    /** Whether the screen shows the picture ([setPictureSeen]); kept across streams. */
+    private var pictureSeen = true
+    /** The picture's shape and format when its video was let go of, still told to the screen until it's back. */
+    private var heldSize: VideoSize? = null
+    private var heldVideo: Format? = null
     /** The Live TV buffer [player] was built with. */
     private var builtBuffer: LiveBuffer? = null
     /** [player]'s buffer rules, for the stall wait, the memory ceiling and the log. */
@@ -137,7 +169,7 @@ class PlayerHost private constructor(context: Context) {
         set(v) { delays.audioUs = v }
 
     private val engine = object : LiveSession.Engine {
-        override fun open(source: LiveSession.Source) = openStream(source)
+        override fun open(source: LiveSession.Source) = openStream(source, byViewer = viewerOpen)
         override fun close() = closeStream()
     }
 
@@ -175,15 +207,18 @@ class PlayerHost private constructor(context: Context) {
     /**
      * Plays [source] (or keeps playing it when it already is). [pressedAt] is when the key that asked for it was
      * pressed (KeyEvent.eventTime; 0 when there was none), for the log of how long the channel took to show.
+     * [byViewer]: the viewer picked it (false when the app plays the channel last watched by itself).
      */
-    fun tune(source: LiveSession.Source, pressedAt: Long = 0L): LiveSession.Tune {
+    fun tune(source: LiveSession.Source, pressedAt: Long = 0L, byViewer: Boolean = true): LiveSession.Tune {
         this.pressedAt = pressedAt
+        viewerOpen = byViewer
         var result = session.tune(source)
         if (result == LiveSession.Tune.AlreadyPlaying && streamDead()) {
             // The channel is still ours (its lease is held) but the stream gave up: try it again from the start.
             openStream(source)
             result = LiveSession.Tune.Started
         }
+        viewerOpen = false
         this.pressedAt = 0L
         publish()
         return result
@@ -192,10 +227,11 @@ class PlayerHost private constructor(context: Context) {
     /**
      * Live TV is opening and a channel is about to be tuned (the one last watched, once it's been read): the player
      * is built now, while that's read, rather than when the channel arrives. It holds no decoder until a stream is
-     * opened, and is let go again if the screen stops, or a film starts, with nothing tuned.
+     * opened, and is let go again if the screen stops, or a film starts, with nothing tuned. Not while a let-go
+     * player's thread may still be blocked ([DecoderHealth]).
      */
     fun warm() {
-        if (player == null && session.state == LiveSession.State.IDLE) playerFor(emptyMap())
+        if (player == null && session.state == LiveSession.State.IDLE && !health.suspect(SystemClock.elapsedRealtime())) playerFor(emptyMap())
     }
 
     private fun streamDead(): Boolean {
@@ -245,6 +281,21 @@ class PlayerHost private constructor(context: Context) {
         session.stop()
         if (player != null) closeStream()
         if (had) collect()
+        publish()
+    }
+
+    /**
+     * The screen is about to go (onPause: Android takes its surface away right after, before onStop). A player whose
+     * thread may be blocked ([suspectNow]) is let go of now, through the timed [letGo] and leaving its surface alone:
+     * else Media3 takes that surface from it as it goes and waits up to 2 s on the main thread for the blocked thread.
+     * It's tried again through the decoder gate as after a timeout, unless the screen stops first (which drops that).
+     * A healthy player is left exactly as it is.
+     */
+    fun screenGoing() {
+        if (jobs.owner == null || !suspectNow(SystemClock.elapsedRealtime())) return
+        Log.i(TAG, "Live: the screen is going while the player's thread may be blocked; letting go of it first")
+        jobs.close { retireAs(it, suspect = true) }
+        reconnectAfter("screen going", "The channel stopped", ended = false)
         publish()
     }
 
@@ -320,10 +371,12 @@ class PlayerHost private constructor(context: Context) {
 
     /** The paused channel's clock starts or ends, from every place that pauses it or carries on. */
     private fun watchPause() {
-        main.removeCallbacks(parkPaused)
+        jobs.cancel(parkPaused)
+        // Carrying on: the picture is watched again (its checks stop while paused).
+        if (!paused && player != null) jobs.post(pictureCheck, LivePictureWatch.CHECK_MS)
         if (!paused || player == null) return
         pausedAt = SystemClock.elapsedRealtime()
-        main.postDelayed(parkPaused, PausedRoom.LIVE_MS)
+        jobs.post(parkPaused, PausedRoom.LIVE_MS)
     }
 
     /**
@@ -352,7 +405,7 @@ class PlayerHost private constructor(context: Context) {
         parked = false
         paused = false
         val source = session.source
-        if (source != null && session.playingKey != null) openStream(source)
+        if (source != null && session.playingKey != null) openStream(source, byViewer = true)
         publish()
         return true
     }
@@ -369,11 +422,11 @@ class PlayerHost private constructor(context: Context) {
         paused = false
         behind = false
         if (p.isCurrentMediaItemDynamic && p.isCurrentMediaItemSeekable) {
-            jumping = true
+            startJump()
             p.seekToDefaultPosition()
             p.playWhenReady = true
         } else {
-            openStream(source)
+            openStream(source, byViewer = true)
         }
         publish()
     }
@@ -388,12 +441,9 @@ class PlayerHost private constructor(context: Context) {
         val p = player ?: return
         if (session.playingKey == null || paused || stillBehind(p)) return
         if (builtBuffer == LivePrefs(app).liveBuffer) return
-        // The new player's tracks are new objects: the ones picked now are found again among them (onTracksChanged).
-        pickAgainKey = source.key
-        pickAgainAudio = selectedFormat(p, C.TRACK_TYPE_AUDIO)
-        pickAgainCaption = if (captionsOn) selectedFormat(p, C.TRACK_TYPE_TEXT) else null
+        keepPicks(p, source)
         // Straight to the stream, not through the session: the channel's connection is already counted.
-        openStream(source)
+        openStream(source, byViewer = false)
         publish()
     }
 
@@ -401,6 +451,14 @@ class PlayerHost private constructor(context: Context) {
     private var pickAgainKey: String? = null
     private var pickAgainAudio: Format? = null
     private var pickAgainCaption: Format? = null
+
+    /** [source] opens again on a new player: the new player's tracks are new objects, so the sound and captions [p]
+     *  plays now are remembered to be found again among them (onTracksChanged). */
+    private fun keepPicks(p: ExoPlayer, source: LiveSession.Source) {
+        pickAgainKey = source.key
+        pickAgainAudio = selectedFormat(p, C.TRACK_TYPE_AUDIO)
+        pickAgainCaption = if (captionsOn) selectedFormat(p, C.TRACK_TYPE_TEXT) else null
+    }
 
     private fun selectedFormat(p: ExoPlayer, type: Int): Format? {
         for (g in p.currentTracks.groups) {
@@ -497,32 +555,130 @@ class PlayerHost private constructor(context: Context) {
             .build()
     }
 
+    // ---- The picture out of sight ---------------------------------------------------------------------------------
+
+    /**
+     * Whether the screen shows the live picture now (false: covered on Home or Search, or hidden). Out of sight
+     * [LiveOffScreen.AFTER_MS], a healthy channel lets go of its video decoder while its sound plays on; seen again,
+     * the video comes back at once.
+     */
+    fun setPictureSeen(seen: Boolean) {
+        if (pictureSeen == seen) return
+        pictureSeen = seen
+        val action = offScreen.seen(seen, SystemClock.elapsedRealtime())
+        if (seen) {
+            jobs.cancel(dropPicture)
+            if (action == LiveOffScreen.Action.BACK) pictureBack()
+        } else if (action == LiveOffScreen.Action.ARM) {
+            jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+        }
+    }
+
+    /** The picture is about to be seen again (the earliest sign of it): its video comes back now if it was let go of. */
+    fun pictureComing() {
+        if (!offScreen.coming()) return
+        pictureBack()
+        // Only passing by: still out of sight, so the wait starts again.
+        if (!pictureSeen) jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+    }
+
+    /** A new stream while the picture is out of sight: its wait starts (dropped with the player, as all its work). */
+    private fun armOffScreen() {
+        if (pictureSeen) return
+        offScreen.seen(false, SystemClock.elapsedRealtime())
+        jobs.post(dropPicture, LiveOffScreen.AFTER_MS)
+    }
+
+    /** Out of sight a minute: the video decoder goes if the player is healthy, else it's looked at again a minute on. */
+    private val dropPicture = object : Runnable {
+        override fun run() {
+            val p = jobs.owner ?: return
+            val now = SystemClock.elapsedRealtime()
+            val due = offScreen.due(now, open = session.playingKey != null, paused = paused, parked = parked,
+                decoderOk = !health.suspect(now), outputMovedAt = watch.lastProgressAt)
+            if (!due) {
+                if (offScreen.unseen && !offScreen.off) jobs.post(this, LiveOffScreen.AFTER_MS)
+                return
+            }
+            heldSize = p.videoSize.takeIf { it != VideoSize.UNKNOWN }
+            heldVideo = p.videoFormat
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            Log.i(TAG, "Live: picture out of sight ${LiveOffScreen.AFTER_MS / 1000} s, its video decoder let go (sound plays on)")
+        }
+    }
+
+    /**
+     * The video comes back. A plain stream (TS) reconnects for it and makes a new video decoder, so it asks [health]
+     * first like every open: not now, and the channel opens again through the gate (with its video).
+     */
+    private fun pictureBack() {
+        val p = jobs.owner ?: return
+        val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return
+        }
+        startJump()
+        timing.back(SystemClock.uptimeMillis())
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+    }
+
     // ---- The stream ----------------------------------------------------------------------------------------------
 
-    private fun openStream(source: LiveSession.Source) {
-        main.removeCallbacks(retry)
+    /**
+     * Opens [source], on the player in use when it suits, else on a new one. Waits while Multiview's pictures are
+     * still being let go of ([retiring]): the channel opens once they are, unless the viewer moved on meanwhile.
+     * Every open asks [health] first; a player is built only when the decoder may be asked. [byViewer]: the viewer
+     * asked for it (their one try while the decoder is stuck). [fresh]: never on the player in use. [keepTries]: a
+     * reconnect, which keeps counting its tries.
+     */
+    private fun openStream(source: LiveSession.Source, byViewer: Boolean = viewerOpen, fresh: Boolean = false, keepTries: Boolean = false) {
+        dropReopen()
+        val at = pressedAt
+        if (retiring.deferred(this, { session.playingKey != null && session.source == source }) {
+                pressedAt = at
+                openStream(source, byViewer, fresh, keepTries)
+                pressedAt = 0L
+                publish()
+            }) return
         // Tracks to pick again are only for the same channel reopened by Live TV buffer.
         if (source.key != pickAgainKey) { pickAgainAudio = null; pickAgainCaption = null }
-        reconnect.reset()
-        refusal.opened()
-        reconnecting = false
-        waitReason = null
+        if (!keepTries) {
+            reconnect.reset()
+            refusal.opened()
+            reconnecting = false
+            waitReason = null
+        }
         error = null
+        pictureNote = null
         // A fresh stream starts at live.
         paused = false
         behind = false
         parked = false
-        main.removeCallbacks(parkPaused)
         if (source.key != delayKey) {
             delayKey = source.key
             delays.audioUs = 0L
         }
+        // A player that won't be reused is let go of before the decoder is asked for another.
+        val key = source.headers to LivePrefs(app).liveBuffer
+        val now = SystemClock.elapsedRealtime()
+        // The viewer's one try while the decoder is stuck goes to a new player: only one built since can end it.
+        // Nor does a player whose thread is blocked: a new stream on it would wait with it for good.
+        if (fresh || !jobs.holds(key) || health.viewerTryDue(now, byViewer) ||
+            LivePictureWatch.threadBlocked(beat?.silentMs(now) ?: 0L)) jobs.close(::retire)
+        watch.channel(source.key)
+        val g = health.mayOpen(now, byViewer)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return
+        }
         val before = player
         val p = playerFor(source.headers)
+        // Its pending work (a retry among it) was dropped with the player's other work.
+        retryPosted = false
         kind = LiveTiming.kindOf(Uri.parse(source.url).lastPathSegment)
         timing.opened(SystemClock.uptimeMillis(), pressedAt, kind, before === p)
         // A new stream: no stalls counted, the memory ceiling lifted until Fire OS asks again.
-        main.removeCallbacks(stallCheck)
         stalledAt = 0L
         jumping = true
         memoryStep = 0
@@ -533,27 +689,37 @@ class PlayerHost private constructor(context: Context) {
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(prefs.audioLanguage.ifEmpty { null })
             .setPreferredTextLanguage(prefs.subtitleLanguage.ifEmpty { null })
+            // A video let go of out of sight comes with every new stream.
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
             .build()
+        offScreen.reset()
+        heldSize = null
+        heldVideo = null
+        armOffScreen()
         setCues(emptyList())
         p.setMediaItem(mediaItem(source))
         p.prepare()
         p.playWhenReady = true
+        startJump()
+        jobs.post(pictureCheck, LivePictureWatch.CHECK_MS)
+    }
+
+    /**
+     * A jump the app asked for (a new stream, Go live, a reconnect): its buffering isn't a stall, and the picture watch
+     * starts its first-picture window again, from the decoder's counters as they are now.
+     */
+    private fun startJump() {
+        jumping = true
+        blockedSaid = false
+        val c = jobs.owner?.videoDecoderCounters?.also { it.ensureUpdated() }
+        watch.opened(SystemClock.elapsedRealtime(), c, c?.queuedInputBufferCount ?: 0)
     }
 
     private fun closeStream() {
-        main.removeCallbacks(retry)
         // Released, not just stopped: a stopped player still holds its decoders, which the film player needs.
-        player?.let { p ->
-            surface?.let { p.clearVideoSurfaceView(it) }
-            p.removeListener(playerListener)
-            p.release()
-        }
-        main.removeCallbacks(stallCheck)
-        player = null
-        control = null
-        builtHeaders = null
-        builtBuffer = null
-        stalledAt = 0L
+        jobs.close(::retire)
+        dropReopen()
+        retiring.cancel(this)
         jumping = false
         lastState = Player.STATE_IDLE
         timing.clear()
@@ -561,55 +727,132 @@ class PlayerHost private constructor(context: Context) {
         refusal.opened()
         reconnecting = false
         waitReason = null
+        pictureNote = null
         error = null
         paused = false
         behind = false
         parked = false
-        main.removeCallbacks(parkPaused)
         setCues(emptyList())
     }
 
     /** The live player, built again when a channel needs other headers or the Live TV buffer was changed. */
     private fun playerFor(headers: Map<String, String>): ExoPlayer {
         val buffer = LivePrefs(app).liveBuffer
-        val existing = player
-        if (existing != null && builtHeaders == headers && builtBuffer == buffer) return existing
-        existing?.let { old ->
-            // Lets go of the picture first, as closeStream does, so the new player takes the same surface cleanly.
-            surface?.let { old.clearVideoSurfaceView(it) }
-            old.removeListener(playerListener)
-            old.release()
-            main.removeCallbacks(stallCheck)
-            stalledAt = 0L
+        return jobs.open(headers to buffer, ::retire) {
+            val c = LiveLoadControl(buffer)
+            val p = PlayerFactory.buildLive(app, headers, Prefs(app).passthrough, delays, buffer, c)
+            control = c
+            lastState = Player.STATE_IDLE
+            serial = health.newPlayer()
+            beat = ThreadBeat(p.playbackLooper)
+            // Captions start off; the viewer turns them on from the Captions button (and they then stay on).
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsOn).build()
+            val w = Watch(p)
+            p.addAnalyticsListener(w)
+            p.addListener(w)
+            hook = w
+            surface?.let { p.setVideoSurfaceView(it) }
+            if (muted) p.volume = 0f
+            player = p
+            builtBuffer = buffer
+            p
         }
-        val c = LiveLoadControl(buffer)
-        val p = PlayerFactory.buildLive(app, headers, Prefs(app).passthrough, delays, buffer, c)
-        control = c
-        lastState = Player.STATE_IDLE
-        p.addAnalyticsListener(bandwidth)
-        // Captions start off; the viewer turns them on from the Captions button (and they then stay on).
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captionsOn).build()
-        p.addListener(playerListener)
-        surface?.let { p.setVideoSurfaceView(it) }
-        if (muted) p.volume = 0f
-        player = p
-        builtHeaders = headers
-        builtBuffer = buffer
-        return p
+    }
+
+    /**
+     * [old] is let go of (its pending work already dropped): its news first, then the picture (unless its thread may
+     * be blocked, when touching the surface could hang the screen), then the player itself ([letGo]). Its thread is
+     * asked once more right now, as it may have blocked since it last answered. A let-go player whose thread stays
+     * blocked may still hold the surface: it's made anew for the next player.
+     */
+    private fun retire(old: ExoPlayer) = retireAs(old, suspectNow(SystemClock.elapsedRealtime()))
+
+    /** As [retire], [suspect] already known (the player's thread was just asked). */
+    private fun retireAs(old: ExoPlayer, suspect: Boolean) {
+        hook?.let { old.removeListener(it); old.removeAnalyticsListener(it) }
+        hook = null
+        beat = null
+        if (!suspect) surface?.let { old.clearVideoSurfaceView(it) }
+        if (letGo(old, serial, "Live: a")) surface?.let(::freshSurface)
+        player = null
+        control = null
+        builtBuffer = null
+        stalledAt = 0L
+        retryPosted = false
+        loadErrorAt = 0L
+        // The track lists were made from this player's Tracks: none kept past it.
+        trackLists.clear()
+        offScreen.reset()
+        heldSize = null
+        heldVideo = null
+    }
+
+    /** [player]'s thread may be blocked: a let-go one still is, it has been silent 1 s, or it doesn't answer now. */
+    private fun suspectNow(now: Long): Boolean =
+        health.suspect(now) || beat?.let { it.silentMs(now) >= SUSPECT_SILENT_MS || !it.answers(PROBE_MS) } == true
+
+    /**
+     * No player may be built now ([DecoderHealth]): the channel stays the one playing, with no player. Waiting for a
+     * let-go player's thread, it shows as reconnecting and asks again shortly; the decoder stuck, it says so and asks
+     * again slowly (the viewer's OK or another channel asks at once).
+     */
+    private fun hold(g: DecoderHealth.Gate) {
+        jobs.close(::retire)
+        timing.clear()
+        val wait = if (g is DecoderHealth.Gate.Wait) {
+            if (!reconnecting) {
+                reconnecting = true
+                reconnectingSince = SystemClock.elapsedRealtime()
+            }
+            error = null
+            g.ms
+        } else {
+            reconnecting = false
+            waitReason = null
+            error = DecoderHealth.TEXT
+            LiveReconnect.SLOW_MS
+        }
+        postReopen(wait)
+        publish()
+    }
+
+    /** The channel playing opened again on a new player, when there's none to try again on (it was let go of). */
+    private val reopen = Runnable {
+        reopenPosted = false
+        val s = session.source
+        if (s != null && session.playingKey != null) openStream(s, byViewer = false, keepTries = true)
+    }
+
+    private fun postReopen(wait: Long) {
+        main.removeCallbacks(reopen)
+        main.postDelayed(reopen, wait)
+        reopenPosted = true
+    }
+
+    private fun dropReopen() {
+        main.removeCallbacks(reopen)
+        reopenPosted = false
     }
 
     private fun mediaItem(source: LiveSession.Source): MediaItem = liveMediaItem(source)
 
     /** Reconnects after an error or a dropped stream: back to the live edge, prepared again. */
     private val retry = Runnable {
-        val p = player ?: return@Runnable
+        retryPosted = false
+        val p = jobs.owner ?: return@Runnable
+        if (letGoBlocked(p, "reconnect due")) return@Runnable
+        val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
+        if (g != DecoderHealth.Gate.Open) {
+            hold(g)
+            return@Runnable
+        }
         Log.i(TAG, "Live recovery: reconnecting (try ${reconnect.attempt})")
         // Reconnecting lands at the live edge: whatever was behind has recalibrated itself.
         behind = false
         paused = false
         // A stall that came back by itself while the wait ran: nothing to reconnect.
         if (p.playbackState == Player.STATE_READY && p.playWhenReady) return@Runnable
-        jumping = true
+        startJump()
         // A stall that got nowhere still holds its dead connection: stopped first, so preparing opens a new one.
         if (p.playbackState == Player.STATE_BUFFERING) p.stop()
         p.seekToDefaultPosition()
@@ -617,19 +860,37 @@ class PlayerHost private constructor(context: Context) {
         p.playWhenReady = true
     }
 
-    private val playerListener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish()
+    /** [p]'s news. Only the player in use counts: a late event from one let go of (or being let go of) is ignored. */
+    private inner class Watch(private val p: ExoPlayer) : Player.Listener, AnalyticsListener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!jobs.owns(p)) return
+            // Captions and timed metadata alone change nothing the screen is told (captions have their own path).
+            for (i in 0 until events.size()) if (LiveEvents.publishes(events.get(i))) { publish(); return }
+        }
+
+        /** A new picture or sound format (no player event says so): the details shown follow it, once. */
+        override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+            if (jobs.owns(p)) publish()
+        }
+
+        override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+            if (jobs.owns(p)) publish()
+        }
 
         override fun onTracksChanged(tracks: Tracks) {
-            val p = player ?: return
+            if (!jobs.owns(p)) return
             if (!tracks.isEmpty) timing.tracks(SystemClock.uptimeMillis())
             // Reopened by Live TV buffer: the captions picked before, rather than the first of their kind.
             if (!pickAgain(p, tracks)) keepCaptions(p, tracks)
         }
 
-        override fun onCues(cueGroup: CueGroup) = setCues(if (captionsOn) cueGroup.cues else emptyList())
+        override fun onCues(cueGroup: CueGroup) {
+            if (!jobs.owns(p)) return
+            setCues(if (captionsOn) cueGroup.cues else emptyList())
+        }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!jobs.owns(p)) return
             // Another app took the sound for good (its film or music started): the channel paused itself, and shows as
             // paused, as if the viewer had paused it. (A moment's loss, Alexa answering, doesn't come here: the player
             // waits and carries on by itself; see onPlaybackSuppressionReasonChanged.)
@@ -645,11 +906,23 @@ class PlayerHost private constructor(context: Context) {
         }
 
         override fun onPlayerError(e: PlaybackException) {
-            val p = player ?: return
+            if (!jobs.owns(p)) return
+            if (e.errorCode == PlaybackException.ERROR_CODE_TIMEOUT) {
+                // The player's own thread didn't answer in time: never asked again, a new player (through the gate).
+                Log.i(TAG, "Live recovery: the player's thread didn't answer (op ${DecoderHealth.timeoutOperation(e.cause)}); a new player")
+                jobs.close(::retire)
+                reconnectAfter("timeout", "The channel stopped", ended = false)
+                return
+            }
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                val g = health.mayOpen(SystemClock.elapsedRealtime(), false)
+                if (g != DecoderHealth.Gate.Open) {
+                    hold(g)
+                    return
+                }
                 // Fell out of the live window (a long stall or pause): back to the live edge, silently.
                 Log.i(TAG, "Live recovery: behind the live window; ${diagnosis(p)}; back to the live edge")
-                jumping = true
+                startJump()
                 p.seekToDefaultPosition()
                 p.prepare()
                 return
@@ -665,7 +938,8 @@ class PlayerHost private constructor(context: Context) {
             // have been busy), then it says so. Anything else is tried for as long as the viewer stays on the channel.
             if (e.errorCode in CANT_DECODE && reconnect.attempt >= CANT_DECODE_TRIES) {
                 Log.i(TAG, "Live recovery: gave up after ${reconnect.attempt} tries (${e.errorCodeName})")
-                main.removeCallbacks(retry)
+                jobs.cancel(retry)
+                retryPosted = false
                 reconnecting = false
                 waitReason = null
                 error = reason
@@ -675,21 +949,26 @@ class PlayerHost private constructor(context: Context) {
             // A refusal (404, 403...) is said in plain words and tried again slowly; a server or network error is
             // "Reconnecting..." as before. The status number only: an error's own text can hold the stream's address.
             val code = PlayerFactory.httpCodeOf(e)
-            refusal.failed(code)
+            val notAStream = e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+            refusal.failed(code, notAStream)
             // The code's name only: an error's own text can hold the stream's address.
-            reconnectAfter(if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false)
+            reconnectAfter(if (notAStream) "not a video stream" else if (code != 0) "${e.errorCodeName} $code" else e.errorCodeName, reason, ended = false,
+                decoder = e.errorCode in DECODER_ERRORS)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!jobs.owns(p)) return
             val now = SystemClock.elapsedRealtime()
             if (!isPlaying) {
                 reconnect.notPlaying(now)
                 return
             }
             reconnect.playing(now)
-            if (refusal.shown) Log.i(TAG, "Live recovery: the channel the provider refused (${refusal.code}) plays")
+            if (refusal.shown) Log.i(TAG, if (refusal.code == LiveRefusal.NOT_A_STREAM) "Live recovery: the channel that sent no video stream plays"
+                else "Live recovery: the channel the provider refused (${refusal.code}) plays")
             refusal.playing()
-            if (reconnecting) {
+            // After the watch's reopen, playing isn't enough: the picture must move ([pictureMoved]).
+            if (reconnecting && !watch.owed) {
                 Log.i(TAG, "Live recovery: playing again after ${now - reconnectingSince} ms (${reconnect.attempt} tries)")
                 reconnecting = false
                 waitReason = null
@@ -697,10 +976,12 @@ class PlayerHost private constructor(context: Context) {
         }
 
         override fun onRenderedFirstFrame() {
+            if (!jobs.owns(p)) return
             timing.firstFrame(SystemClock.uptimeMillis())?.let { Log.i(TAG, it) }
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
+            if (!jobs.owns(p)) return
             // A moment's loss of the sound (Alexa answering): the player holds the picture and carries on from its
             // buffer afterwards, as far behind the broadcast as the answer took. Go live is offered then, as after a
             // pause (a live window that catches up counts as live again by itself, see stillBehind).
@@ -708,26 +989,50 @@ class PlayerHost private constructor(context: Context) {
                 behind = true
                 publish()
             }
+            // Held back no more: the picture watch takes its baselines again (nothing moved meanwhile, by design).
+            if (reason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) watch.rebase()
+        }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (!jobs.owns(p)) return
+            watch.discontinuity(SystemClock.elapsedRealtime())
+        }
+
+        /** Media3 retries a failed load by itself: the watch leaves the channel alone meanwhile. */
+        override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
+            if (!jobs.owns(p) || wasCanceled) return
+            loadErrorAt = SystemClock.elapsedRealtime()
+        }
+
+        /**
+         * A plain stream's one load finished: the provider closed it (an HLS/DASH piece carries its format, and is not
+         * counted). How much was loaded ahead then is how long it plays on before it ends (for the log).
+         */
+        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {
+            if (!jobs.owns(p)) return
+            if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackFormat != null) return
+            if (eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
+            Log.i(TAG, "Live: the provider ended the stream with ${p.totalBufferedDuration} ms loaded ahead")
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            if (!jobs.owns(p)) return
             if (state == Player.STATE_READY) timing.ready(SystemClock.uptimeMillis())
             noteStall(state)
             // A live channel doesn't end: the provider dropped the stream. Reconnect, almost at once the first time
             // (what was loaded has played out), then with the same back-off as errors.
             if (state != Player.STATE_ENDED || session.playingKey == null) return
-            if (player == null) return
             reconnectAfter("stream ended", "The channel stopped", ended = true)
         }
-    }
 
-    private val bandwidth = object : AnalyticsListener {
         override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+            if (!jobs.owns(p)) return
             this@PlayerHost.bitrateEstimate = bitrateEstimate
         }
 
         /** How long the picture's decoder took to start, for the channel's timing line (once a channel, never per frame). */
         override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            if (!jobs.owns(p)) return
             timing.decoder(initializationDurationMs)
         }
     }
@@ -751,12 +1056,11 @@ class PlayerHost private constructor(context: Context) {
                     "${diagnosis(p)}; ${if (p.isLoading) "loading" else "not loading"}; " +
                     "plays on at ${c.cushion.afterStallNeedUs(0) / 1000} ms loaded")
                 stallWatch.started(now, p.totalBufferedDuration)
-                main.removeCallbacks(stallCheck)
-                main.postDelayed(stallCheck, LiveStallWatch.CHECK_MS)
+                jobs.post(stallCheck, LiveStallWatch.CHECK_MS)
             }
             Player.STATE_READY -> {
                 jumping = false
-                main.removeCallbacks(stallCheck)
+                jobs.cancel(stallCheck)
                 if (stalledAt != 0L) {
                     Log.i(TAG, "Live rebuffer over after ${now - stalledAt} ms; ${diagnosis(p)}")
                     stalledAt = 0L
@@ -765,7 +1069,7 @@ class PlayerHost private constructor(context: Context) {
             }
             else -> {
                 jumping = false
-                main.removeCallbacks(stallCheck)
+                jobs.cancel(stallCheck)
                 stalledAt = 0L
             }
         }
@@ -784,10 +1088,15 @@ class PlayerHost private constructor(context: Context) {
     /** While a stall lasts, every few seconds: nothing has arrived for a while, so the connection is opened again. */
     private val stallCheck = object : Runnable {
         override fun run() {
-            val p = player ?: return
+            val p = jobs.owner ?: return
             if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady || session.playingKey == null) return
-            if (!stallWatch.stuck(SystemClock.elapsedRealtime(), p.totalBufferedDuration)) {
-                main.postDelayed(this, LiveStallWatch.CHECK_MS)
+            val now = SystemClock.elapsedRealtime()
+            // How fast the stall refills, once (the log only; nothing acts on it).
+            stallWatch.refillPerS(now, p.totalBufferedDuration)?.let {
+                Log.i(TAG, "Live rebuffer: refill ${String.format(java.util.Locale.US, "%.2f", it)} s per s over the first ${LiveStallWatch.REFILL_AFTER_MS / 1000}+ s")
+            }
+            if (!stallWatch.stuck(now, p.totalBufferedDuration)) {
+                jobs.post(this, LiveStallWatch.CHECK_MS)
                 return
             }
             Log.i(TAG, "Live recovery: stalled with nothing arriving for ${LiveStallWatch.LIMIT_MS} ms; ${diagnosis(p)}")
@@ -797,22 +1106,153 @@ class PlayerHost private constructor(context: Context) {
     }
 
     /**
+     * Every [LivePictureWatch.CHECK_MS] while a channel is meant to play: whether its picture really moves, from the
+     * video decoder's counters. Not while paused or showing a message; dropped with the player.
+     */
+    private val pictureCheck = object : Runnable {
+        override fun run() {
+            val p = jobs.owner ?: return
+            val source = session.source
+            if (session.playingKey == null || source == null || paused || error != null) return
+            val now = SystemClock.elapsedRealtime()
+            val c = p.videoDecoderCounters?.also { it.ensureUpdated() }
+            val tracks = p.currentTracks
+            val look = LivePictureWatch.Look(
+                counters = c,
+                rendered = c?.renderedOutputBufferCount ?: 0,
+                skipped = c?.skippedOutputBufferCount ?: 0,
+                queued = c?.queuedInputBufferCount ?: 0,
+                inits = c?.decoderInitCount ?: 0,
+                format = p.videoFormat,
+                mode = LivePictureWatch.modeOf(p.playWhenReady, p.playbackSuppressionReason, offScreen.off, p.surfaceSize.width),
+                playing = p.isPlaying,
+                tracksKnown = !tracks.isEmpty,
+                hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
+                recovering = retryPosted || reopenPosted || refusal.shown || now - loadErrorAt < LivePictureWatch.LOAD_RETRY_MS,
+                silentMs = beat?.silentMs(now) ?: 0L,
+            )
+            judged(p, source, look, watch.check(now, look))
+            if (watch.takeMoved()) pictureMoved()
+            // A reopen on a new player posted that player's own check.
+            if (jobs.owns(p)) jobs.post(this, LivePictureWatch.CHECK_MS)
+        }
+    }
+
+    /** What the watch said of [p]'s picture, acted on. Logs carry counts only. */
+    private fun judged(p: ExoPlayer, source: LiveSession.Source, look: LivePictureWatch.Look, v: LivePictureWatch.Verdict) {
+        when (v) {
+            LivePictureWatch.Verdict.WAITING_SERVER, LivePictureWatch.Verdict.WAITING_PICTURE -> {
+                val server = v == LivePictureWatch.Verdict.WAITING_SERVER
+                // Down to the slow tries ("Trying again every 30 seconds") and still nothing: the next try is due.
+                if (LivePictureWatch.triesAgain(v, reconnecting && reconnect.slow)) {
+                    Log.i(TAG, "Live: still waiting for the channel (${if (server) "no tracks" else "no picture data"}); trying again in 30 s")
+                    slowLane(p, "still no picture", waitReason?.substringBefore('\n') ?: LivePictureWatch.NO_PICTURE_LINE)
+                    return
+                }
+                val text = if (server) LivePictureWatch.WAITING_SERVER else LivePictureWatch.WAITING_PICTURE
+                if (text != pictureNote) {
+                    Log.i(TAG, "Live: waiting for the channel (${if (server) "no tracks" else "no picture data"}) 15 s after opening")
+                    pictureNote = text
+                    publish()
+                }
+                return
+            }
+            LivePictureWatch.Verdict.NO_PICTURE -> {
+                val counts = "input queued ${look.queued}, decoder starts ${look.inits}"
+                if (watch.takeQuick()) {
+                    Log.i(TAG, "Live: no picture 15 s after opening ($counts); opening it again on a new player")
+                    reopenFresh(p, source)
+                } else {
+                    Log.i(TAG, "Live: no picture 15 s after opening ($counts); trying again every 30 s")
+                    slowLane(p, "no picture")
+                }
+            }
+            LivePictureWatch.Verdict.FROZEN -> {
+                if (watch.takeQuick()) {
+                    Log.i(TAG, "Live recovery: the picture stopped (no new frames for 20 s); opening it again on a new player")
+                    reopenFresh(p, source)
+                } else {
+                    Log.i(TAG, "Live recovery: the picture stopped again; trying again every 30 s")
+                    slowLane(p, "picture stopped")
+                }
+            }
+            LivePictureWatch.Verdict.BLOCKED -> if (!blockedSaid) {
+                blockedSaid = true
+                Log.i(TAG, "Live: the player's thread hasn't answered for ${look.silentMs / 1000} s")
+            }
+            // A wait for Media3's own retry keeps what the screen says.
+            LivePictureWatch.Verdict.NONE -> if (look.recovering) return
+            LivePictureWatch.Verdict.SHOWN -> Unit
+        }
+        if (pictureNote != null) {
+            pictureNote = null
+            publish()
+        }
+    }
+
+    /** The channel's one quick reopen: on a new player (through the decoder gate), its sound and captions kept. */
+    private fun reopenFresh(p: ExoPlayer, source: LiveSession.Source) {
+        keepPicks(p, source)
+        openStream(source, byViewer = false, fresh = true, keepTries = true)
+        publish()
+    }
+
+    /**
+     * The quick reopen was used: stopped (never left frozen) and tried again every 30 s on the same player, saying
+     * why. Stopped first: its isPlaying news settles the tries, which would otherwise undo [LiveReconnect.toSlow].
+     */
+    private fun slowLane(p: ExoPlayer, what: String, reason: String = LivePictureWatch.NO_PICTURE_LINE) {
+        if (letGoBlocked(p, what)) return
+        p.stop()
+        reconnect.toSlow()
+        reconnectAfter(what, reason, ended = false)
+        publish()
+    }
+
+    /**
+     * A try on [p] itself (the slow lane's, or a reconnect) would go to a thread that hasn't answered for
+     * [LivePictureWatch.threadBlocked]: it would wait with that thread for good. [p] is let go of instead, through the
+     * timed [letGo] (so [health] hears how that went), and the channel opened again through the decoder gate: that
+     * waits while the thread stays blocked, then says the decoder isn't responding ([Status.error]). True when it was.
+     */
+    private fun letGoBlocked(p: ExoPlayer, what: String): Boolean {
+        val silent = beat?.silentMs(SystemClock.elapsedRealtime()) ?: return false
+        val s = session.source
+        if (!LivePictureWatch.threadBlocked(silent) || s == null || session.playingKey == null) return false
+        Log.i(TAG, "Live recovery: $what, but the player's thread hasn't answered for ${silent / 1000} s; letting go of it")
+        reopenFresh(p, s)
+        return true
+    }
+
+    /** The picture moved enough to call it recovered: the decoder answers, and the reconnect is over. */
+    private fun pictureMoved() {
+        health.progressed(serial)
+        if (reconnecting) {
+            Log.i(TAG, "Live recovery: picture back after ${SystemClock.elapsedRealtime() - reconnectingSince} ms")
+            reconnecting = false
+            waitReason = null
+        }
+        publish()
+    }
+
+    /**
      * The channel is tried again after [LiveReconnect]'s wait; the screen is told it's waiting ([Status.reconnecting],
      * published with the player's other news) and, once the quick tries are used up, why ([Status.waiting]).
      */
-    private fun reconnectAfter(what: String, reason: String, ended: Boolean) {
+    private fun reconnectAfter(what: String, reason: String, ended: Boolean, decoder: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         if (!reconnecting) {
             reconnecting = true
             reconnectingSince = now
         }
-        val quick = reconnect.failed(now, ended)
+        val quick = reconnect.failed(now, ended, decoder)
         // A refused channel: one quick try, then slowly (LiveRefusal.waitMs); its message stands in for the reason.
         val wait = if (refusal.shown) refusal.waitMs() else quick
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
+        pictureNote = null
         Log.i(TAG, "Live recovery: $what; try ${reconnect.attempt} in $wait ms")
-        main.removeCallbacks(retry)
-        main.postDelayed(retry, wait)
+        // No player to try again on (it was let go of): the channel is opened again on a new one.
+        if (jobs.post(retry, wait)) retryPosted = true else postReopen(wait)
     }
 
     private fun publish() {
@@ -822,24 +1262,29 @@ class PlayerHost private constructor(context: Context) {
 
     fun status(): Status {
         val p = player
-        val tracks = p?.currentTracks ?: Tracks.EMPTY
+        val lists = trackLists.of(p?.currentTracks ?: Tracks.EMPTY)
         return Status(
             key = session.playingKey,
             buffering = p?.playbackState == Player.STATE_BUFFERING,
-            playing = p?.isPlaying == true,
+            // After the watch's reopen, playing counts once the picture moves.
+            playing = p?.isPlaying == true && !watch.owed,
             error = error,
-            video = p?.videoFormat,
+            // The video let go of out of sight: the picture's shape as it was, until the returned one's is known.
+            video = p?.videoFormat ?: heldVideo,
             audio = p?.audioFormat,
-            videoSize = p?.videoSize ?: VideoSize.UNKNOWN,
-            captions = tracksOf(tracks, C.TRACK_TYPE_TEXT),
-            audioTracks = tracksOf(tracks, C.TRACK_TYPE_AUDIO),
+            videoSize = p?.videoSize?.takeIf { it != VideoSize.UNKNOWN } ?: heldSize ?: VideoSize.UNKNOWN,
+            captions = lists.first,
+            audioTracks = lists.second,
             paused = paused && session.playingKey != null,
             behindLive = p != null && session.playingKey != null && stillBehind(p),
             reconnecting = reconnecting && session.playingKey != null,
-            waiting = waitReason,
+            waiting = waitReason ?: pictureNote.takeIf { !reconnecting },
             refused = if (session.playingKey != null && error == null) refusal.message() else null,
         )
     }
+
+    /** The caption and sound lists, made once per Tracks (a status is made on every publish). */
+    private val trackLists = SameInstance<Tracks, Pair<List<Track>, List<Track>>> { tracksOf(it, C.TRACK_TYPE_TEXT) to tracksOf(it, C.TRACK_TYPE_AUDIO) }
 
     private fun tracksOf(tracks: Tracks, type: Int): List<Track> = buildList {
         tracks.groups.forEachIndexed { gi, g ->
@@ -870,11 +1315,23 @@ class PlayerHost private constructor(context: Context) {
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
         )
         internal const val CANT_DECODE_TRIES = 2
+        /** A picture that failed to decode mid-stream: tried again quickly once ([LiveReconnect.DECODER_FIRST_MS]), then as any failure. */
+        internal val DECODER_ERRORS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED)
         /** Within this of the live edge counts as live again (the player itself sits a few seconds back). */
         private const val LIVE_EDGE_SLACK_MS = 20_000L
+        /** A player whose thread hasn't answered for this long is let go of without touching its surface. */
+        private const val SUSPECT_SILENT_MS = 1_000L
+        /** How long a player's thread is waited for, once, right before it's let go of (a healthy one answers in ms). */
+        internal const val PROBE_MS = 100L
 
         /** Every stream the app opens counts here, per provider account. */
         val budget = ConnectionBudget()
+
+        /** Multiview's pictures being let go of, one per message; new streams wait for them ([Retiring]). */
+        val retiring by lazy { val h = Handler(Looper.getMainLooper()); Retiring { h.post(it) } }
+
+        /** Whether the TV's video decoder still answers, from the players let go of ([DecoderHealth]). */
+        val health = DecoderHealth { Log.i(TAG, it) }
 
         /**
          * A channel's stream as Media3 opens it (the live player and Multiview's pictures alike). A live window (HLS/DASH)

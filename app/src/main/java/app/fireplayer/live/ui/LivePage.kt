@@ -927,6 +927,15 @@ class LivePage(private val activity: Activity, private val host: Host) {
         guideLayer.visibility = View.VISIBLE
     }
 
+    /**
+     * The activity is pausing (Android takes the pictures' surfaces right after, before [stop]): a live player or
+     * Multiview picture whose thread may be blocked is let go of first, so its surface isn't taken from a blocked thread.
+     */
+    fun screenGoing() {
+        player.screenGoing()
+        multiview.screenGoing()
+    }
+
     /** The tab is hidden or the activity stopped: the stream is released, the channel remembered. */
     fun stop(keepPlaying: Boolean = false) {
         if (!started) return
@@ -1069,7 +1078,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     /** The long list whose first screenful the guide shows while the whole of it is read (else null). */
     private var firstScreenOf: GuideScope? = null
     /** The lists read lately, kept while nothing is written ([ScopeLists]). */
-    private val lists = ScopeLists<GuideScope, Channel>()
+    private val lists = ScopeLists<GuideScope, Channel>(keyOf = { it.key })
     /** Stops the guide's list being read now, when another is asked for (null: none is). Main thread. */
     private var listCancel: android.os.CancellationSignal? = null
     /** The counts of list and guide writes the guide's loaded listings go with: either moves, they're forgotten. */
@@ -1079,13 +1088,24 @@ class LivePage(private val activity: Activity, private val host: Host) {
     /**
      * [s]'s channels, on the background thread: as kept from an earlier read when nothing was written since, else
      * read now (and kept), with the count of list writes they go with. Every playlist's are its playlists' lists one
-     * after another, so those are shared with each playlist's own All channels.
+     * after another, kept with where each lies: while it's kept, each playlist's own All channels is a view of it.
      */
     private fun listFor(s: GuideScope, cancel: android.os.CancellationSignal? = null): Pair<List<Channel>, Int> {
         val version = db.listChanges.get()
         lists.get(s, version)?.let { return it to version }
-        val list = if (s == GuideScope.AllPlaylists) db.playlists().flatMap { listFor(GuideScope.AllChannels(it.id), cancel).first }
-            else db.channels(s, cancel)
+        if (s == GuideScope.AllPlaylists) {
+            val all = ArrayList<Channel>()
+            val parts = HashMap<GuideScope, IntRange>()
+            for (p in db.playlists()) {
+                val part = GuideScope.AllChannels(p.id)
+                val one = lists.get(part, version) ?: db.channels(part, cancel)
+                parts[part] = all.size until all.size + one.size
+                all.addAll(one)
+            }
+            lists.putWithParts(s, version, all, parts)
+            return all to version
+        }
+        val list = db.channels(s, cancel)
         lists.put(s, version, list)
         return list to version
     }
@@ -1196,8 +1216,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val target = focus ?: ChannelKey.parse(player.currentKey) ?: prefs.focus
         // Over its own first screenful, opened on the same channel: the whole list comes in under the rows showing.
         // (Another channel is wanted by now, say one that started playing meanwhile: the list opens on that one.)
-        if (extend && (target == null || target == guide.focusedChannel()?.key)) guide.extendChannels(list)
-        else guide.setChannels(list, target, reload, fade = !reload)
+        // A long list's row index, made with it on the guide's thread (null: none, rows are found by walking the list).
+        val index = lists.rowIndexOf(list)
+        if (extend && (target == null || target == guide.focusedChannel()?.key)) guide.extendChannels(list, index)
+        else guide.setChannels(list, target, reload, fade = !reload, index = index)
         if (list.isEmpty()) {
             showDetailsEmpty(if (s is GuideScope.Favorites) "No favorites yet. Add one with the Favorite button in full screen." else
                 if (sync.busy) "Updating the playlist…" else "No channels here.")
@@ -1449,7 +1471,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * Plays [channel]. [pressedAt] is when the key that asked for it went down (for the log of how long it took to
      * show): the last key here unless it's given, when that was a moment ago.
      */
-    private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null): Boolean {
+    private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null, byViewer: Boolean = true): Boolean {
         // Multiview's pictures have the connections while it shows: the one live player waits for it to close.
         if (multiview.isOpen) return false
         ++recallSerial // Any newer tune supersedes a pending previous-channel lookup.
@@ -1458,7 +1480,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         zapPending = null
         val playlist = known ?: playlists.firstOrNull { it.id == channel.playlistId } ?: return false
         val previousKey = ChannelKey.parse(player.currentKey)
-        val result = player.tune(LiveSession.Source(channel.key.toString(), channel.url, playlist.id, playlist.maxConnections), pressedAt)
+        val result = player.tune(LiveSession.Source(channel.key.toString(), channel.url, playlist.id, playlist.maxConnections), pressedAt, byViewer)
         if (result == LiveSession.Tune.NoConnection) {
             showNotice("This playlist's connection limit is reached")
             return false
@@ -1524,7 +1546,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val ch = db.channel(key) ?: return@bg
             val pl = db.playlist(ch.playlistId) ?: return@bg
             // Timed from the tab's opening: that's the wait the viewer sees.
-            main.post { if (started && player.currentKey == null) tune(ch, pl, pressedAt = openedAtForTune()) }
+            main.post { if (started && player.currentKey == null) tune(ch, pl, pressedAt = openedAtForTune(), byViewer = false) }
         }
     }
 

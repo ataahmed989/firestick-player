@@ -20,17 +20,28 @@ class LiveReconnect(
     val slow: Boolean get() = attempt > quickMs.size
 
     private var playingSince = NONE
+    /** A decoding failure had its one quick try since the channel last played steadily (or was opened). */
+    private var decoderTried = false
 
-    /** The channel failed (or [ended]) at [now]: how long to wait before trying again. */
-    fun failed(now: Long, ended: Boolean = false): Long {
+    /**
+     * The channel failed (or [ended]) at [now]: how long to wait before trying again. A [decoder] failure (the picture
+     * couldn't be decoded for a moment) gets one quick try per steady period, then the usual waits.
+     */
+    fun failed(now: Long, ended: Boolean = false, decoder: Boolean = false): Long {
         settle(now)
         val wait = when {
             ended && attempt == 0 -> ENDED_FIRST_MS
+            decoder && !decoderTried -> DECODER_FIRST_MS.also { decoderTried = true }
             attempt < quickMs.size -> quickMs[attempt]
             else -> slowMs
         }
         attempt++
         return wait
+    }
+
+    /** The quick tries are skipped: the next wait is [slowMs] (a channel already found sending no picture). */
+    fun toSlow() {
+        if (attempt < quickMs.size) attempt = quickMs.size
     }
 
     /** Frames are playing. */
@@ -44,11 +55,15 @@ class LiveReconnect(
     /** Another channel, or this one opened afresh. */
     fun reset() {
         attempt = 0
+        decoderTried = false
         playingSince = NONE
     }
 
     private fun settle(now: Long) {
-        if (playingSince != NONE && now - playingSince >= steadyMs) attempt = 0
+        if (playingSince != NONE && now - playingSince >= steadyMs) {
+            attempt = 0
+            decoderTried = false
+        }
         playingSince = NONE
     }
 
@@ -59,6 +74,8 @@ class LiveReconnect(
         /** Playing this long without a break counts as recovered. */
         const val STEADY_MS = 10_000L
         /** A stream the provider closed is opened again this soon the first time. */
-        const val ENDED_FIRST_MS = 300L
+        const val ENDED_FIRST_MS = 150L
+        /** A picture that failed to decode is tried again this soon, once per steady period. */
+        const val DECODER_FIRST_MS = 300L
     }
 }

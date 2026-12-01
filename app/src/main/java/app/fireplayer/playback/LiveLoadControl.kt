@@ -80,10 +80,27 @@ class LiveCushion(private val afterStallUs: Long, private val minBufferUs: Long)
 class LiveStallWatch(private val limitMs: Long = LIMIT_MS, private val progressMs: Long = PROGRESS_MS) {
     private var lastBufferedMs = 0L
     private var lastProgressAt = 0L
+    /** When the stall began and what was loaded then, for [refillPerS]; whether that was said for this stall. */
+    private var startedAt = 0L
+    private var startedMs = 0L
+    private var refillSaid = false
 
     fun started(now: Long, bufferedMs: Long) {
         lastBufferedMs = bufferedMs
         lastProgressAt = now
+        startedAt = now
+        startedMs = bufferedMs
+        refillSaid = false
+    }
+
+    /**
+     * How fast the buffer refilled (seconds loaded per second waited) since the stall began, once it has lasted
+     * [REFILL_AFTER_MS]: for the log, once a stall (null before then and after).
+     */
+    fun refillPerS(now: Long, bufferedMs: Long): Float? {
+        if (refillSaid || now - startedAt < REFILL_AFTER_MS) return null
+        refillSaid = true
+        return (bufferedMs - startedMs).toFloat() / (now - startedAt)
     }
 
     /** True when the stall has made no progress for [limitMs]: time to reconnect. */
@@ -101,6 +118,7 @@ class LiveStallWatch(private val limitMs: Long = LIMIT_MS, private val progressM
         const val CHECK_MS = 4_000L
         const val LIMIT_MS = 12_000L
         const val PROGRESS_MS = 500L
+        const val REFILL_AFTER_MS = 10_000L
     }
 }
 

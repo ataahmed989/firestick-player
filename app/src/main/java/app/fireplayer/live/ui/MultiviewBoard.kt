@@ -21,29 +21,35 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.fireplayer.R
+import app.fireplayer.player.GraphicsTrim
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.BusyOverlay
 import app.fireplayer.ui.BusySigns
 import app.fireplayer.ui.Glass
+import app.fireplayer.ui.GlassLoad
 import app.fireplayer.vod.ui.VodSizes
 
 /**
  * Multiview's pictures on the screen: a black board under the pages (the controls, the small window, the channel
  * picker and notices draw over it), each picture its own [SurfaceView] with no channel name on it, only the
- * buffering symbol ([BusyOverlay], when [BusySigns] says) and a plain message when it can't play; the grid's free cell
- * says "Add a channel". Every picture's corners are round ([LiveWidths.MV_RADIUS]): the board's black is drawn over
- * them, anti-aliased, as the wallpaper's rounded hole does round the guide's miniature (a shape made once per size, no
- * clip per frame). The selected picture (or cell) has the app's white focus ring outside it, round with them.
+ * buffering symbol ([BusyOverlay], when [BusySigns] says) and a plain message when it can't play; with three, the
+ * half-size Add button beside the bottom picture says "Add a channel". Every picture's corners are round
+ * ([LiveWidths.MV_RADIUS], the Add button's too): the board's black is drawn over them, anti-aliased, as the
+ * wallpaper's rounded hole does round the guide's miniature (a shape made once per size, no clip per frame). The
+ * selected picture (or the Add button) has the app's white focus ring outside it, round with them.
  *
  * Laid out once per change of layout, never per frame: a picture moving to its new place goes there by translation
  * and scale only (its surface follows its view's transforms from Android 7 on), and is laid out there once at the end,
- * untransformed, as the one live picture does (HomeActivity's move). Nothing here takes focus; Multiview hands it the
- * keys' results.
+ * untransformed, as the one live picture does (HomeActivity's move). A new picture shows only once the others have
+ * moved out of its way. Nothing here takes focus; Multiview hands it the keys' results.
  */
 @SuppressLint("ViewConstructor")
 class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(context) {
 
-    /** One picture. Made the first time it's needed and reused (at most four ever made). */
+    /**
+     * One picture. Made the first time it's needed and reused: at most four in use, plus any released ones still held
+     * until their players have been let go of ([hold], usually a message later).
+     */
     inner class Picture : FrameLayout(context) {
         /** The picture's own area: everything in it is cut at its edges (the ring is drawn outside, by [Picture]). */
         private val content = FrameLayout(context)
@@ -69,9 +75,18 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         internal var moving = false
         /** Showing a channel (else free for the next picture added). */
         internal var inUse = false
+        /** Removed, but kept from the next picture added until its player has been let go of ([hold], [give]). */
+        internal var held = false
         /** The video's shape (0: not known yet): the surface fits it inside the picture, black bars round it. */
         private var aspect = 0f
-        /** The four corners outside the picture's rounded shape, in the board's black (made again only for a new size). */
+        /**
+         * The four corners outside the picture's rounded shape, in the board's black: from Android 10, the picture's
+         * square [box] less its rounded one ([square] and [round] corners), drawn exactly; before that a shape
+         * ([corners], made again only for a new size).
+         */
+        private val box = RectF()
+        private val square = FloatArray(8)
+        private val round = FloatArray(8) { radius }
         private val corners = Path().apply { fillType = Path.FillType.EVEN_ODD }
 
         var ringed = false
@@ -151,8 +166,9 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
+            box.set(0f, 0f, w.toFloat(), h.toFloat())
             corners.reset()
-            if (w <= 0 || h <= 0) return
+            if (w <= 0 || h <= 0 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return
             corners.addRect(0f, 0f, w.toFloat(), h.toFloat(), Path.Direction.CW)
             corners.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
         }
@@ -160,7 +176,11 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
             // Round corners: the board's black over the picture's (and its surface's) square ones.
-            canvas.drawPath(corners, cornerPaint)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                canvas.drawDoubleRoundRect(box, square, box, round, cornerPaint)
+            } else {
+                canvas.drawPath(corners, cornerPaint)
+            }
             // The ring's inside edge follows them.
             if (ringed) ring(canvas, width.toFloat(), height.toFloat(), radius)
         }
@@ -171,7 +191,10 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         }
     }
 
-    /** The grid's free cell: + and "Add a channel" on the guide's empty-miniature panel. */
+    /**
+     * The Add button beside the bottom picture: + and "Add a channel" on the guide cells' glass, whose corners are the
+     * pictures' ([LiveWidths.MV_RADIUS]; a panel's are rounder, and cutting can't make them less round).
+     */
     private inner class AddCell : LinearLayout(context) {
         var ringed = false
             set(v) {
@@ -196,27 +219,28 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
             applyLook()
         }
 
-        fun applyLook() = Glass.background(this, Glass.Kind.PANEL)
+        /** The classic look's own background has the pictures' corners too (the rows' are rounder). */
+        fun applyLook() = Glass.background(this, Glass.Kind.CELL_BAR, classic = R.drawable.bg_mv_add)
 
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            if (ringed) ring(canvas, width.toFloat(), height.toFloat(), panelRadius)
+            if (ringed) ring(canvas, width.toFloat(), height.toFloat(), radius)
         }
     }
 
+    /** The pictures' corners and the Add button's, and the black drawn over the pictures' (the board's own). */
+    private val radius = t.dpf(LiveWidths.MV_RADIUS)
     private val pictures = ArrayList<Picture>()
     private val addCell = AddCell()
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = VodSizes.RING_COLOR }
     private val ringPx = t.dpf(VodSizes.RING)
-    /** The pictures' corners, and the black drawn over theirs (the board's own). */
-    private val radius = t.dpf(LiveWidths.MV_RADIUS)
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    /** The "Add" cell's corners: the panel's (Glass.Kind.PANEL), for its ring to hug. */
-    private val panelRadius = resources.getDimension(R.dimen.radius_panel)
     private val ringRect = RectF()
     private var mover: ValueAnimator? = null
     /** The pictures of the move under way (read every frame by index: nothing made per frame). */
     private val movingNow = ArrayList<Picture>()
+    /** New pictures waiting, unseen, for that move to end (3 to 4 would otherwise show the new one under a moving one). */
+    private val appearing = ArrayList<Picture>()
     private val ease = PathInterpolator(0.2f, 0f, 0f, 1f)
 
     init {
@@ -239,7 +263,7 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         canvas.drawRoundRect(ringRect, radius + half, radius + half, ringPaint)
     }
 
-    /** A picture to show a channel on: one made before and free, or a new one (never more than four are made). */
+    /** A picture to show a channel on: one made before and free (never a held one), or a new one. */
     fun take(): Picture {
         val free = pictures.firstOrNull { it.visibility == GONE && !it.inUse }
         val p = free ?: Picture().also {
@@ -253,8 +277,28 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
         return p
     }
 
-    /** [p] is free again (its picture removed): hidden, its surface let go of by Android. */
+    /**
+     * [p]'s picture is removed but its player not yet let go of: it stays taken (never handed to a new picture), out of
+     * any move or appearance, and hidden, unless its surface must stay until then ([hide] false: the player's thread
+     * may be blocked, so the surface isn't touched). [give] frees it.
+     */
+    fun hold(p: Picture, hide: Boolean) {
+        p.held = true
+        p.moving = false
+        p.clear()
+        resetTransform(p)
+        if (hide) p.visibility = GONE
+        movingNow.remove(p)
+        appearing.remove(p)
+    }
+
+    /** A held picture still shows: the board stays up until it's given back. */
+    val holdsVisible: Boolean get() = pictures.any { it.held && it.visibility == VISIBLE }
+
+    /** [p] is free again (its picture removed, its player let go of): hidden, its surface let go of by Android. */
     fun give(p: Picture) {
+        appearing.remove(p)
+        p.held = false
         p.inUse = false
         p.moving = false
         p.clear()
@@ -269,14 +313,17 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
     }
 
     /**
-     * The pictures in [order] go to [layout] (dp), the "Add" cell too when it has one. [animate]: pictures already on
-     * screen move there (translation and scale), new ones appear in place.
+     * The pictures in [order] go to [layout] (dp), the Add button too when it has one. [animate]: pictures already on
+     * screen move there (translation and scale), new ones appear in place once they've finished.
      */
     fun place(order: List<Picture>, layout: MultiviewLayout.Layout, animate: Boolean) {
+        removeCallbacks(trimStale)
         val d = t.density
         val running = mover
         mover = null
         running?.cancel()
+        // Pictures still waiting from a move cut short are new here too: they wait for this move, or show now.
+        appearing.clear()
         var anyMoving = false
         val canMove = animate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         for ((i, p) in order.withIndex()) {
@@ -286,7 +333,13 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
             p.from.set(p.laid.left + p.translationX, p.laid.top + p.translationY,
                 p.laid.left + p.translationX + p.laid.width() * p.scaleX, p.laid.top + p.translationY + p.laid.height() * p.scaleY)
             p.moving = canMove && !p.laid.isEmpty && p.visibility == VISIBLE && !near(p.from, p.to)
-            if (p.moving) anyMoving = true else settle(p)
+            if (p.moving) anyMoving = true
+        }
+        for (i in 0 until minOf(order.size, layout.tiles.size)) {
+            val p = order[i]
+            if (p.moving) continue
+            // A new picture stays unseen until the others have moved out of its way.
+            if (anyMoving && (p.laid.isEmpty || p.visibility != VISIBLE)) appearing += p else settle(p)
         }
         val add = layout.add
         if (add == null) {
@@ -333,7 +386,29 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
             mover = null
             for (i in 0 until movingNow.size) settle(movingNow[i])
             movingNow.clear()
+            settleAppearing()
+            trimSoon()
         }
+    }
+
+    /** Has Android let go of the graphics memory the last layout no longer uses. */
+    private val trimStale = Runnable { GraphicsTrim.trim() }
+
+    /**
+     * On a TV short of memory, after a move: the graphics the old layout drew with go now (10 s apart at least), or,
+     * where Android only lets go of what went unused for [GraphicsTrim.STALE_MS], once that long has passed (the next
+     * layout puts it off again).
+     */
+    fun trimSoon() {
+        if (!GlassLoad.smallRam(context)) return
+        removeCallbacks(trimStale)
+        if (GraphicsTrim.staleOnly) postDelayed(trimStale, GraphicsTrim.STALE_MS + 1_000L) else GraphicsTrim.trim(10_000L)
+    }
+
+    /** The new pictures that waited for the move show, in their places. */
+    private fun settleAppearing() {
+        for (i in 0 until appearing.size) settle(appearing[i])
+        appearing.clear()
     }
 
     private fun moveFrames(f: Float) {
@@ -391,11 +466,12 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
 
     /** Any move under way ends where it was heading (the board is hiding). */
     fun finishMotion() {
-        val running = mover ?: return
+        val running = mover
         mover = null
-        running.cancel()
+        running?.cancel()
         for (p in movingNow) if (p.moving) settle(p)
         movingNow.clear()
+        settleAppearing()
     }
 
     fun applyLook() = addCell.applyLook()

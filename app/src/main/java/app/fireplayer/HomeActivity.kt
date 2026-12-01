@@ -223,6 +223,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 // The channel stops and its player is released: its decoders are the film's now. Multiview's pictures
                 // too, for good (they don't come back after the film), and the live picture on Home or Search.
                 live.endMultiview()
+                // Its pictures' players are let go of now, not a message each: the film needs their decoders.
+                PlayerHost.retiring.flush()
                 stopPip(closed = false)
                 pipResume = false
                 live.stop()
@@ -322,6 +324,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         Settings.flush(this)
         // The rail's motion ends where it was heading: nothing is left half-way or moving unseen.
         if (::rail.isInitialized) rail.finishMotion()
+        // A live picture whose player's thread may be blocked is let go of before Android takes its surface (a 2 s
+        // wait on this thread otherwise); healthy ones go with onStop as before.
+        if (::live.isInitialized) live.screenGoing()
         filmMode.onPause()
     }
 
@@ -391,6 +396,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onDestroy() {
         root.viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatcher)
+        root.removeCallbacks(liveRowDwell)
         root.removeCallbacks(busyCheck)
         player.removeListener(videoSizeListener)
         player.detach(surface)
@@ -570,6 +576,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** The picture full screen on Live TV (its Full screen; Back held on its page), growing from where it is. */
     private fun pipToFull() {
+        // Full screen is coming: a picture let go of out of sight asks for its video now.
+        player.pictureComing()
         val key = ChannelKey.parse(player.currentKey)
         if (!pipOn || key == null) return
         if (panel.isOpen) panel.close()
@@ -606,6 +614,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun pipFollow(dy: Float) {
         if (!pipOn) return
         pipShift = dy
+        // The page is on its way to where the picture shows again: its video comes back as the page moves.
+        if (seenNoted == false && !pipVeiled && endHole.bottom + (vodPages.current?.pipShiftTarget() ?: 0f) > pipClip) player.pictureComing()
         showPipShift()
     }
 
@@ -634,6 +644,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (!canFollow || !PipRules.pictureShows(pipVeiled, pipShift, canFollow)) {
             wallpaper.setHole(null, 0f)
             busy.away()
+            noteSeen()
             return
         }
         val size = lastSize
@@ -661,6 +672,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (!PipRules.pictureShows(pipVeiled, pipShift, canFollow) || endHole.width <= 0f) {
             wallpaper.setHole(null, 0f)
             busy.away()
+            noteSeen()
             return
         }
         showPipHole(endHole.left, endHole.top, endHole.right, endHole.bottom)
@@ -677,11 +689,28 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (holeNow.bottom <= pipClip) {
             wallpaper.setHole(null, 0f)
             busy.away()
-            return
+        } else {
+            wallpaper.setHole(holeNow, videoRadius, full = false, cutAbove = pipClip)
+            // The buffering symbol only while the picture's middle is in sight.
+            if (holeNow.centerY() > pipClip) busy.place(holeNow.centerX(), holeNow.centerY(), 0f) else busy.away()
         }
-        wallpaper.setHole(holeNow, videoRadius, full = false, cutAbove = pipClip)
-        // The buffering symbol only while the picture's middle is in sight.
-        if (holeNow.centerY() > pipClip) busy.place(holeNow.centerX(), holeNow.centerY(), 0f) else busy.away()
+        noteSeen()
+    }
+
+    /** What the player was last told of whether the picture can be seen (null: nothing yet). */
+    private var seenNoted: Boolean? = null
+
+    /**
+     * Tells the player whether its picture can be seen now: laid out and shown, not under Multiview, and on Home or
+     * Search not covered and not taken up out of sight by the page. Out of sight a minute, it lets go of the video
+     * decoder ([app.fireplayer.playback.PlayerHost]). Only a change is told.
+     */
+    private fun noteSeen() {
+        val v = surface.visibility == View.VISIBLE && laidAt != null && !multiviewOn &&
+            (!pipOn || videoFull || (PipRules.pictureShows(pipVeiled, pipShift, canFollow) && holeNow.bottom > pipClip))
+        if (v == seenNoted) return
+        seenNoted = v
+        player.setPictureSeen(v)
     }
 
     override fun pipButton(button: PipRules.Button) {
@@ -885,7 +914,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Live TV in front a while: what the other tabs left in memory goes (LiveRoom).
         armLiveRoom(isLive, full = false)
         if (isLive) {
-            // The live picture on Home or Search comes back into the guide's miniature, still playing, with its sound.
+            // The live picture on Home or Search comes back into the guide's miniature, still playing, with its sound
+            // (and its video at once, if it was let go of out of sight).
+            player.pictureComing()
             if (pipOn) endPip()
             live.start()
         } else {
@@ -972,9 +1003,17 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The settings window was open over the live picture when last looked (focus goes in and out with it). */
     private var pipUnderPanel = false
 
+    /** Focus stayed on the rail's Live TV a moment: the picture may be about to show there. */
+    private val liveRowDwell = Runnable { player.pictureComing() }
+
     private val focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, now ->
         val inRail = now != null && isInside(now, rail)
         rail.setExpanded(inRail)
+        // Focus resting on the rail's Live TV: the picture may be about to show there, so a video let go of comes
+        // back now. Only once it rests there: passing over the row on the way to another must not bring the video
+        // back (a plain stream reconnects for it). Opening Live TV brings it back anyway.
+        root.removeCallbacks(liveRowDwell)
+        if (inRail && rail.tabOf(now!!) == NavRail.Tab.LIVE) root.postDelayed(liveRowDwell, LIVE_ROW_DWELL_MS)
         // The settings window opened over the live picture's page, or closed: it plays on unseen under it meanwhile
         // (the window's glass would show it through its blur).
         if (pipOn && panel.isOpen != pipUnderPanel) {
@@ -1329,6 +1368,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         captions.setCues(emptyList())
         captions.visibility = View.GONE
         showDimmer()
+        noteSeen()
     }
 
     /** The picture at [at] at once (or at the end of a move): laid out there, untransformed, the hole around [target]. */
@@ -1371,6 +1411,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             captions.visibility = View.GONE
         }
         showDimmer()
+        noteSeen()
     }
 
     /** The picture sets off from where it is now (mid-move too) towards [at], arriving in [ms]. */
@@ -1453,7 +1494,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // may sleep, as a paused film's does.
             // A channel that's down to a try every half minute lets the screen sleep too (it would otherwise hold a
             // still picture on the TV for good).
-            root.keepScreenOn = status.key != null && status.error == null && !status.paused && status.waiting == null &&
+            root.keepScreenOn = status.key != null && status.error == null && !status.paused && (status.waiting == null || !status.reconnecting) &&
                 status.refused == null
             film?.playing = status.playing
             showBusy(status)
@@ -1479,7 +1520,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         val refused = status.refused
         val waiting = status.key != null && status.error == null && !status.paused && !status.playing &&
             (status.buffering || status.reconnecting || refused != null)
-        val next = busySigns.update(waiting, status.reconnecting, android.os.SystemClock.uptimeMillis(), refused = refused != null)
+        val next = busySigns.update(waiting, status.reconnecting, android.os.SystemClock.uptimeMillis(), refused = refused != null || (status.waiting != null && !status.reconnecting))
         root.removeCallbacks(busyCheck)
         if (next != app.fireplayer.ui.BusySigns.NONE) root.postDelayed(busyCheck, next)
         // A channel the provider refused says so in place of "Reconnecting…" (PlayerHost.Status.refused).
@@ -1621,6 +1662,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     companion object {
+        /** How long focus rests on the rail's Live TV before the live picture's video is brought back (longer than a pass). */
+        private const val LIVE_ROW_DWELL_MS = 500L
+
         /** On the intent that brings this screen back from the player: open Search (films and shows). */
         const val EXTRA_SEARCH = "app.fireplayer.extra.OPEN_SEARCH"
         /** Link types the player can open; others (rtsp://, rtmp://) would need extra modules. */

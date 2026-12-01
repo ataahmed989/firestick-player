@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Multiview's Add button in the classic look: the guide rows' fill, with the pictures' corners (LiveWidths.MV_RADIUS). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/row_fill" />
+    <corners android:radius="8dp" />
+</shape>

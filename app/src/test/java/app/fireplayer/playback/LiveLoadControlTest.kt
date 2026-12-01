@@ -2,6 +2,7 @@ package app.fireplayer.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,6 +54,20 @@ class LiveLoadControlTest {
         assertEquals(0, LiveCushion.stepFor(5))
         assertEquals(1, LiveCushion.stepFor(10))
         assertEquals(2, LiveCushion.stepFor(15))
+    }
+
+    @Test fun refillRateIsReportedOnceAfterTenSeconds() {
+        val w = LiveStallWatch()
+        w.started(1_000, 2_000)
+        assertNull(w.refillPerS(4_000, 2_900))
+        assertNull(w.refillPerS(10_999, 4_000))
+        // 3 s loaded over 10 s waited.
+        assertEquals(0.3f, w.refillPerS(11_000, 5_000)!!, 0.0001f)
+        assertNull(w.refillPerS(15_000, 6_000))
+        // The next stall is reported again.
+        w.started(20_000, 0)
+        assertNull(w.refillPerS(25_000, 1_000))
+        assertEquals(0.3f, w.refillPerS(30_000, 3_000)!!, 0.0001f)
     }
 
     @Test fun aStallThatRefillsIsLeftAlone() {

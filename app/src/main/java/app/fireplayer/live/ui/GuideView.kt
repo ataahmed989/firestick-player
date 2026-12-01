@@ -132,6 +132,8 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
     private var channels: List<Channel> = emptyList()
     /** Per row of [channels]: the key, the number as text, and the name as last ellipsized (drawing allocates nothing). */
     private var keys: Array<ChannelKey> = emptyArray()
+    /** A long list's keys to their rows, made with the list off the main thread (null: found in [keys] instead). */
+    private var rowIndex: Map<Any, Int>? = null
     private var numbers: Array<String> = emptyArray()
     private var names: Array<CharSequence?> = emptyArray()
     private var nameWidths = FloatArray(0)
@@ -275,7 +277,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
      * again (a playlist update), where a focused channel that has gone leaves focus on the row nearest its place
      * rather than sending it back to the top.
      */
-    fun setChannels(list: List<Channel>, focus: ChannelKey?, reload: Boolean = false, fade: Boolean = false) {
+    fun setChannels(list: List<Channel>, focus: ChannelKey?, reload: Boolean = false, fade: Boolean = false, index: Map<Any, Int>? = null) {
         stopMotion()
         if (fade && list !== channels) fadeIn()
         val keep = focus ?: channels.getOrNull(focusRow)?.key
@@ -283,7 +285,10 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         // The very list already shown (nothing was written since it was read) keeps its rows' text as made.
         if (list !== channels) {
             channels = list
+            rowIndex = index
             indexChannels()
+        } else if (index != null) {
+            rowIndex = index
         }
         focusRow = GuideFocus.rowAfter(rowOf(keep), focusRow, list.size, reload)
         // The time window catches up with now (it may have been opened a while ago), unless the viewer had moved
@@ -311,7 +316,10 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
     }
 
     /** [key]'s row (-1: not listed), found in the rows' keys as indexed: nothing is made to look. */
-    private fun rowOf(key: ChannelKey?): Int = if (key == null) -1 else keys.indexOf(key)
+    private fun rowOf(key: ChannelKey?): Int = when {
+        key == null -> -1
+        else -> rowIndex?.let { it[key] ?: -1 } ?: keys.indexOf(key)
+    }
 
     /**
      * Only a long list's first screenful is showing (the rows around its focus, while the whole list is read): set by
@@ -333,13 +341,14 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
      * The whole [list] has arrived where its first screenful was showing ([showFirstScreen]): the rows on screen stay
      * exactly where they are (the focused channel on the same row of the screen), their listings as loaded.
      */
-    fun extendChannels(list: List<Channel>) {
+    fun extendChannels(list: List<Channel>, index: Map<Any, Int>? = null) {
         stopMotion()
         val key = channels.getOrNull(focusRow)?.key
         val oldTop = (scrollTarget / rowH).roundToInt()
         val oldFocus = focusRow
         firstScreen = false
         channels = list
+        rowIndex = index
         indexChannels()
         val i = rowOf(key)
         if (i >= 0) {
@@ -402,8 +411,9 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         stopMotion()
         val key = focusedChannel()?.key
         channels = list
+        rowIndex = null
         indexChannels()
-        val i = list.indexOfFirst { it.key == key }
+        val i = rowOf(key)
         focusRow = if (i >= 0) i else focusRow.coerceAtMost((list.size - 1).coerceAtLeast(0))
         jumpScroll(targetScroll(focusRow) * rowH)
         syncMarquee(force = true)
@@ -416,7 +426,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
      * text stay as they are; the details follow when it's the focused one.
      */
     fun updateChannel(ch: Channel) {
-        val i = keys.indexOf(ch.key)
+        val i = rowOf(ch.key)
         if (i < 0 || channels[i] == ch) return
         val renamed = channels[i].name != ch.name
         if (renamed) { names[i] = null; invalidate() }

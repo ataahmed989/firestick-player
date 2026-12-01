@@ -5,7 +5,7 @@ package app.fireplayer.playback
  * from the key press to the stream being asked for, to the player having enough to start, and to the first frame.
  * Where the time between went shows too, when it's known: when the stream's tracks were known (its server had
  * answered and the first of it was read) and how long the picture's decoder took to start.
- * Pure: times are passed in (uptime ms).
+ * Pure: times are passed in (uptime ms), never compared with the picture watch's times (elapsedRealtime).
  */
 class LiveTiming {
     private var pressedAt = NONE
@@ -15,6 +15,8 @@ class LiveTiming {
     private var decoderMs = NONE
     private var kind = ""
     private var reused = false
+    /** The picture is coming back after its video was let go of out of sight ([back]), not a channel opening. */
+    private var back = false
 
     /** A stream is being opened at [now] for a key pressed at [pressed] (0 or less: not known, counted from [now]). */
     fun opened(now: Long, pressed: Long, kind: String, reusedPlayer: Boolean) {
@@ -25,6 +27,17 @@ class LiveTiming {
         decoderMs = NONE
         this.kind = kind
         reused = reusedPlayer
+        back = false
+    }
+
+    /** The video, let go of while the picture was out of sight, is asked for again at [now] ([LiveOffScreen]). */
+    fun back(now: Long) {
+        openedAt = now
+        pressedAt = now
+        readyAt = NONE
+        tracksAt = NONE
+        decoderMs = NONE
+        back = true
     }
 
     /** The player has enough loaded to start. */
@@ -46,6 +59,10 @@ class LiveTiming {
     fun firstFrame(now: Long): String? {
         if (openedAt == NONE) return null
         val total = now - pressedAt
+        if (back) {
+            openedAt = NONE
+            return "Live: picture back in $total ms"
+        }
         val toOpen = openedAt - pressedAt
         val toReady = (if (readyAt == NONE) now else readyAt) - pressedAt
         openedAt = NONE

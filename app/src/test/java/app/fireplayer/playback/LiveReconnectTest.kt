@@ -22,7 +22,7 @@ class LiveReconnectTest {
 
     @Test fun aStreamThatEndedIsOpenedAgainAlmostAtOnceTheFirstTimeOnly() {
         val r = LiveReconnect()
-        assertEquals(LiveReconnect.ENDED_FIRST_MS, r.failed(0, ended = true))
+        assertEquals(150L, r.failed(0, ended = true))
         assertEquals(2_000L, r.failed(10, ended = true))
         assertEquals(4_000L, r.failed(20, ended = true))
     }
@@ -54,6 +54,47 @@ class LiveReconnectTest {
         r.playing(9_000)
         // Still playing when it fails, 10 s after it started.
         assertEquals(1_000L, r.failed(11_000))
+    }
+
+    @Test fun toSlowSkipsTheQuickTries() {
+        val r = LiveReconnect()
+        r.toSlow()
+        assertEquals(LiveReconnect.SLOW_MS, r.failed(0))
+        assertTrue(r.slow)
+        r.reset()
+        assertEquals(1_000L, r.failed(0))
+    }
+
+    @Test fun toSlowDoesNotShortenAnAlreadySlowRun() {
+        val r = LiveReconnect()
+        repeat(6) { r.failed(0) }
+        val before = r.attempt
+        r.toSlow()
+        assertEquals(before, r.attempt)
+        assertEquals(LiveReconnect.SLOW_MS, r.failed(0))
+    }
+
+    @Test fun aDecodingFailureIsTriedAgainQuicklyOncePerSteadyPeriod() {
+        val r = LiveReconnect()
+        assertEquals(300L, r.failed(0, decoder = true))
+        // The quick try is used (and counted): the usual waits follow.
+        assertEquals(2_000L, r.failed(10, decoder = true))
+        assertEquals(4_000L, r.failed(20, decoder = true))
+        // Played steadily: the quick try is back.
+        r.playing(1_000)
+        r.notPlaying(1_000 + LiveReconnect.STEADY_MS)
+        assertEquals(300L, r.failed(20_000, decoder = true))
+        assertEquals(2_000L, r.failed(20_010, decoder = true))
+        // Another channel: back too.
+        r.reset()
+        assertEquals(300L, r.failed(30_000, decoder = true))
+    }
+
+    @Test fun decodingFailedIsNotACantDecodeError() {
+        assertFalse(androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED in PlayerHost.CANT_DECODE)
+        assertTrue(androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED in PlayerHost.DECODER_ERRORS)
+        // A picture this TV can't decode still gives up after two tries; a decoding failure keeps being tried.
+        assertEquals(2, PlayerHost.CANT_DECODE_TRIES)
     }
 
     @Test fun anotherChannelStartsAfresh() {

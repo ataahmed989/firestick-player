@@ -64,6 +64,46 @@ class LiveRefusalTest {
         assertTrue(r.failed(401))
     }
 
+    @Test fun firstRefusalIsSilentAndQuick() {
+        val r = LiveRefusal()
+        r.opened()
+        r.failed(403)
+        assertFalse(r.shown)
+        assertEquals(1_000L, r.waitMs())
+        r.failed(403)
+        assertTrue(r.shown)
+        assertEquals(5_000L, r.waitMs())
+    }
+
+    @Test fun twoNotAStreamFailuresSayItPlainly() {
+        val r = LiveRefusal()
+        r.opened()
+        assertFalse(r.failed(0, notAStream = true))
+        assertNull(r.message())
+        assertEquals(1_000L, r.waitMs())
+        assertTrue(r.failed(0, notAStream = true))
+        assertEquals("This channel isn't sending a video stream right now\nTrying again in a moment", r.message())
+        assertEquals(5_000L, r.waitMs())
+    }
+
+    @Test fun notAStreamAfterFramesIsNotCounted() {
+        val r = LiveRefusal()
+        r.opened()
+        r.playing()
+        assertFalse(r.failed(0, notAStream = true))
+        assertFalse(r.failed(0, notAStream = true))
+        assertNull(r.message())
+    }
+
+    @Test fun anHttp4xxAfterNotAStreamShowsItsOwnCode() {
+        val r = LiveRefusal()
+        r.opened()
+        r.failed(0, notAStream = true)
+        assertTrue(r.failed(404))
+        assertEquals(404, r.code)
+        assertEquals("This channel isn't available right now\nThe provider answered 404", r.message())
+    }
+
     @Test fun oneQuickTryThenSlowly() {
         val r = LiveRefusal()
         r.opened()
