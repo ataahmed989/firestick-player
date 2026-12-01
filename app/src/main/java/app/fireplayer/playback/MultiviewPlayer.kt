@@ -89,6 +89,8 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
 
     private var volume = 0f
     private var memoryStep = 1
+    /** Added to each wait before trying again ([MultiviewRules.retryOffsetMs]): the pictures don't all ask at once. */
+    private var retryOffset = 0L
     private var maxW = 1280
     private var maxH = 720
 
@@ -217,6 +219,11 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         if (volume == v) return
         volume = v
         player?.volume = v
+    }
+
+    /** How much later than the first picture this one tries again after a failure ([MultiviewRules.retryOffsetMs]). */
+    fun setRetryOffset(ms: Long) {
+        retryOffset = ms
     }
 
     /** How far the buffer is held ([MultiviewRules.memoryStep]); applied from the start and whenever it changes. */
@@ -461,7 +468,7 @@ class MultiviewPlayer(context: Context, private val onChange: () -> Unit) {
         startReconnecting(now)
         val quick = reconnect.failed(now, ended, decoder)
         // A refused channel: one quick try, then slowly; its message stands in for the reason.
-        val wait = if (refusal.shown) refusal.waitMs() else quick
+        val wait = (if (refusal.shown) refusal.waitMs() else quick) + retryOffset
         if (reconnect.slow) waitReason = "$reason\nTrying again every ${LiveReconnect.SLOW_MS / 1000} seconds"
         note = null
         Log.i(TAG, "Multiview recovery: a picture's $what; try ${reconnect.attempt} in $wait ms")

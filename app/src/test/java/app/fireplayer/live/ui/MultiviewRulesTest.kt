@@ -38,6 +38,10 @@ class MultiviewRulesTest {
         }
     }
 
+    @Test fun retriesAreStaggeredAtMost750msApart() {
+        assertEquals(listOf(0L, 250L, 500L, 750L, 750L), (0..4).map { MultiviewRules.retryOffsetMs(it) })
+    }
+
     @Test fun theGapIsSixAndTheCornersEight() {
         assertEquals(6f, LiveWidths.MV_GAP, 0f)
         assertEquals(8f, LiveWidths.MV_RADIUS, 0f)

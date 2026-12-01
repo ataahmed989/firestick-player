@@ -446,6 +446,7 @@ class Multiview(private val activity: Activity, private val t: Tokens, private v
         val step = maxOf(MultiviewRules.memoryStep(n), memoryLow)
         for ((i, tile) in model.tiles.withIndex()) {
             tile.player.setMemoryStep(step)
+            tile.player.setRetryOffset(MultiviewRules.retryOffsetMs(i))
             tile.player.limitVideo(MultiviewRules.maxVideo(MultiviewRules.role(i, n, model.featured)))
             tile.player.setVolume(if (i == model.audible && soundHeld) 1f else 0f)
         }

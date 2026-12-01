@@ -235,6 +235,12 @@ object MultiviewRules {
      */
     fun memoryStep(count: Int): Int = if (count <= 2) 1 else 2
 
+    /**
+     * How much later the picture at [index] tries its channel again than the first one: pictures dropped together
+     * (one provider's hiccup) ask again a quarter second apart, not all at once, at most 750 ms later.
+     */
+    fun retryOffsetMs(index: Int): Long = (index * 250L).coerceAtMost(750L)
+
     /** A picture's part in the layout, for the most video it asks for. */
     enum class Role { LARGE, EQUAL, SMALL }
 
