@@ -21,10 +21,12 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import app.fireplayer.R
+import app.fireplayer.player.GraphicsTrim
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.BusyOverlay
 import app.fireplayer.ui.BusySigns
 import app.fireplayer.ui.Glass
+import app.fireplayer.ui.GlassLoad
 import app.fireplayer.vod.ui.VodSizes
 
 /**
@@ -290,6 +292,7 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
      * screen move there (translation and scale), new ones appear in place once they've finished.
      */
     fun place(order: List<Picture>, layout: MultiviewLayout.Layout, animate: Boolean) {
+        removeCallbacks(trimStale)
         val d = t.density
         val running = mover
         mover = null
@@ -359,7 +362,22 @@ class MultiviewBoard(context: Context, private val t: Tokens) : FrameLayout(cont
             for (i in 0 until movingNow.size) settle(movingNow[i])
             movingNow.clear()
             settleAppearing()
+            trimSoon()
         }
+    }
+
+    /** Has Android let go of the graphics memory the last layout no longer uses. */
+    private val trimStale = Runnable { GraphicsTrim.trim() }
+
+    /**
+     * On a TV short of memory, after a move: the graphics the old layout drew with go now (10 s apart at least), or,
+     * where Android only lets go of what went unused for [GraphicsTrim.STALE_MS], once that long has passed (the next
+     * layout puts it off again).
+     */
+    fun trimSoon() {
+        if (!GlassLoad.smallRam(context)) return
+        removeCallbacks(trimStale)
+        if (GraphicsTrim.staleOnly) postDelayed(trimStale, GraphicsTrim.STALE_MS + 1_000L) else GraphicsTrim.trim(10_000L)
     }
 
     /** The new pictures that waited for the move show, in their places. */
