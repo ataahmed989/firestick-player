@@ -18,8 +18,11 @@ import app.fireplayer.live.LiveDb
 import app.fireplayer.live.LiveSync
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.PlaylistKind
+import app.fireplayer.live.StalkerExtra
 import app.fireplayer.live.XtreamApi
 import app.fireplayer.live.XtreamParser
+import app.fireplayer.live.stalker.StalkerPortals
+import app.fireplayer.live.stalker.StalkerProtocol
 import app.fireplayer.playback.PlayerHost
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.ListEntry
@@ -40,12 +43,14 @@ import java.util.concurrent.Executors
  *   ([SettingsPanels.renderPlayerLive]).
  * - Manage playlists (Add playlist, Reorder playlists) and Manage EPG sources (each playlist's EPG, Days to keep EPG,
  *   EPG update interval, Update EPG, Clear EPG): windows under Playlists & EPG.
- * - Individual playlist settings (name, EPG sources, Xtream parameters or M3U link, account, Manage groups, updates).
+ * - Individual playlist settings (name, EPG sources, Xtream parameters, M3U link or Stalker portal, account, Manage
+ *   groups, updates).
  * - Manage groups (hide or show each group, all, new ones; reorder the shown ones; Assign favorites) and Reorder
  *   playlists: wide windows, long lists ([SidePanel.longList]) so 350 groups open at once.
  * - Assign favorites (a playlist's groups, then a group's channels: OK stars one), also opened from the guide.
  * - The Settings tab's Playlists & EPG and Live TV windows, built from the same pieces.
- * Saved passwords are never shown, nor an M3U link (it often carries the sign-in): only that one is saved.
+ * Saved passwords are never shown, nor an M3U link (it often carries the sign-in) or a portal's identity values: only
+ * that one is saved. A portal's MAC address is shown masked.
  */
 class LiveSettings(private val activity: Activity, private val panel: SidePanel) {
 
@@ -69,6 +74,8 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
     private val groups = HashMap<String, List<ChannelGroup>>()
     /** "Active connections": the provider's count and allowance, asked when the playlist's window opens. */
     private val connections = HashMap<String, String>()
+    /** Each Stalker playlist's optional sign-in and identity values, read with its groups when its window opens. */
+    private val extras = HashMap<String, StalkerExtra>()
 
     /** The panel is told about every sync so statuses update while it's open. */
     private val listener = object : LiveSync.Listener {
@@ -127,10 +134,13 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             val list = db.playlists()
             val statuses = db.epgStatuses().associateBy { it.source }
             val g = ids.associateWith { db.allGroups(it) }
+            // Nothing is read for other kinds (and nothing at all while no portal has saved a value: no table).
+            val x = list.filter { it.kind == PlaylistKind.STALKER && it.id in ids }.associate { it.id to db.stalkerExtra(it.id) }
             main.post {
                 playlists = list
                 epg = statuses
                 groups.putAll(g)
+                extras.putAll(x)
                 then()
             }
         }
@@ -185,7 +195,7 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
      */
     private fun playlistRows(p: SidePanel): Unit = with(p) {
         if (playlists.isEmpty()) {
-            message("Add an Xtream Codes account or an M3U playlist link. Channels and the TV guide load from it.")
+            message("Add an Xtream Codes account, an M3U playlist link or a Stalker portal. Channels and the TV guide load from it.")
             // The viewer's first step, right here rather than a window away.
             row("Add playlist") { addPlaylist() }
             managePlaylistsRow(this)
@@ -314,7 +324,11 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         header("EPG sources")
         val own = epg[pl.id]
         // A link of the viewer's own can carry a sign-in too: only where it points is shown, and its box starts empty.
-        val ownName = if (pl.kind == PlaylistKind.XTREAM) "server's" else "playlist's"
+        val ownName = when (pl.kind) {
+            PlaylistKind.XTREAM -> "server's"
+            PlaylistKind.STALKER -> "portal's"
+            PlaylistKind.M3U -> "playlist's"
+        }
         row("Own EPG", if (pl.epgUrl.isBlank()) "The $ownName own" else hostName(pl.epgUrl)) {
             SidePanel.prompt(activity, "EPG link", "", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
                 hint = if (pl.epgUrl.isBlank()) "An XMLTV link (blank: the $ownName own)" else "Saved · type a new one to replace it") { v ->
@@ -328,53 +342,58 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         row("Fallback", if (others.isEmpty()) "None" else others.joinToString { it.name }) {}
         message(FALLBACK_NOTE)
 
-        if (pl.kind == PlaylistKind.XTREAM) {
-            header("Xtream Codes parameters")
-            row("Server", pl.url) {
-                edit("Server address", pl.url, uri = true) { v ->
-                    val url = normalized(v)
-                    // A name made from the old address follows the new one; a name the viewer chose stays.
-                    val name = if (pl.name == hostName(pl.url)) hostName(url) else pl.name
-                    save(pl.copy(url = url, name = name))
+        when (pl.kind) {
+            PlaylistKind.XTREAM -> {
+                header("Xtream Codes parameters")
+                row("Server", pl.url) {
+                    edit("Server address", pl.url, uri = true) { v ->
+                        val url = normalized(v)
+                        // A name made from the old address follows the new one; a name the viewer chose stays.
+                        val name = if (pl.name == hostName(pl.url)) hostName(url) else pl.name
+                        save(pl.copy(url = url, name = name))
+                    }
                 }
-            }
-            row("Username", pl.username) { edit("Username", pl.username) { v -> save(pl.copy(username = v.trim())) } }
-            // As the sign-in rows in Accounts & services: a badge saying whether one is saved, never the password.
-            badgeRow("Password", if (pl.password.isNotEmpty()) "Set" else "Not set", if (pl.password.isNotEmpty()) Rows.Badge.ACTIVE else Rows.Badge.INACTIVE) {
-                SidePanel.prompt(activity, "Password", "", password = true) { v -> if (v.isNotEmpty()) save(pl.copy(password = v)) }
-            }
-            choice("Output format", listOf("MPEG-TS (.ts)", "HLS (.m3u8)"), if (pl.output == "m3u8") 1 else 0) { i ->
-                save(pl.copy(output = if (i == 1) "m3u8" else "ts"))
-            }
-            row("Include TV channels", SettingsPanels.onOff(pl.includeLive)) { save(pl.copy(includeLive = !pl.includeLive)) }
-            includeVod(this)
+                row("Username", pl.username) { edit("Username", pl.username) { v -> save(pl.copy(username = v.trim())) } }
+                // As the sign-in rows in Accounts & services: a badge saying whether one is saved, never the password.
+                badgeRow("Password", if (pl.password.isNotEmpty()) "Set" else "Not set", if (pl.password.isNotEmpty()) Rows.Badge.ACTIVE else Rows.Badge.INACTIVE) {
+                    SidePanel.prompt(activity, "Password", "", password = true) { v -> if (v.isNotEmpty()) save(pl.copy(password = v)) }
+                }
+                choice("Output format", listOf("MPEG-TS (.ts)", "HLS (.m3u8)"), if (pl.output == "m3u8") 1 else 0) { i ->
+                    save(pl.copy(output = if (i == 1) "m3u8" else "ts"))
+                }
+                row("Include TV channels", SettingsPanels.onOff(pl.includeLive)) { save(pl.copy(includeLive = !pl.includeLive)) }
+                includeVod(this)
 
-            // Read-only, as the provider reports them.
-            header("Account")
-            row("Account expires", if (pl.expiresAt > 0) DateFormat.getMediumDateFormat(activity).format(Date(pl.expiresAt)) else "Not reported") {}
-            row("Connection allowance", if (pl.maxConnections > 0) "${pl.maxConnections}" else "Not reported") {}
-            // While the provider is asked, dimmed and doing nothing, as the other rows that check something.
-            val asked = connections[pl.id] == CHECKING
-            val active = row("Active connections", connections[pl.id] ?: "—") {
-                if (connections[pl.id] == CHECKING) return@row
-                askConnections(pl, session)
-                refresh()
-            }
-            if (asked) dim(active)
-        } else {
-            header("M3U playlist")
-            // The link often carries the sign-in: only where it points is shown, and its box starts empty.
-            row("Playlist link", hostName(pl.url)) {
-                SidePanel.prompt(activity, "Playlist link", "", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                    hint = "Saved · type a new one to replace it") { v ->
-                    if (v.isBlank()) return@prompt
-                    val url = normalized(v)
-                    val name = if (pl.name == hostName(pl.url)) hostName(url) else pl.name
-                    save(pl.copy(url = url, name = name))
+                // Read-only, as the provider reports them.
+                header("Account")
+                row("Account expires", if (pl.expiresAt > 0) DateFormat.getMediumDateFormat(activity).format(Date(pl.expiresAt)) else "Not reported") {}
+                row("Connection allowance", if (pl.maxConnections > 0) "${pl.maxConnections}" else "Not reported") {}
+                // While the provider is asked, dimmed and doing nothing, as the other rows that check something.
+                val asked = connections[pl.id] == CHECKING
+                val active = row("Active connections", connections[pl.id] ?: "—") {
+                    if (connections[pl.id] == CHECKING) return@row
+                    askConnections(pl, session)
+                    refresh()
                 }
+                if (asked) dim(active)
             }
-            row("Include TV channels", SettingsPanels.onOff(pl.includeLive)) { save(pl.copy(includeLive = !pl.includeLive)) }
-            includeVod(this)
+            // Its own section: a portal never falls into the M3U one.
+            PlaylistKind.STALKER -> stalkerRows(this, pl)
+            PlaylistKind.M3U -> {
+                header("M3U playlist")
+                // The link often carries the sign-in: only where it points is shown, and its box starts empty.
+                row("Playlist link", hostName(pl.url)) {
+                    SidePanel.prompt(activity, "Playlist link", "", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                        hint = "Saved · type a new one to replace it") { v ->
+                        if (v.isBlank()) return@prompt
+                        val url = normalized(v)
+                        val name = if (pl.name == hostName(pl.url)) hostName(url) else pl.name
+                        save(pl.copy(url = url, name = name))
+                    }
+                }
+                row("Include TV channels", SettingsPanels.onOff(pl.includeLive)) { save(pl.copy(includeLive = !pl.includeLive)) }
+                includeVod(this)
+            }
         }
 
         header("Groups")
@@ -400,9 +419,12 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
                     if (prefs.lastChannel?.playlistId == pl.id) prefs.lastChannel = null
                     io.execute {
                         db.deletePlaylist(pl.id)
+                        // A portal's sign-in goes with it (nothing for other kinds).
+                        if (pl.kind == PlaylistKind.STALKER) StalkerPortals.forget(pl.id)
                         val list = db.playlists()
                         main.post {
                             playlists = list
+                            extras -= pl.id
                             sync.changed(pl.id)
                             // Back to the list it was opened from (it no longer lists this one), if still on this window.
                             if (panel.isOpen && panel.session == window) { if (panel.hasParent) panel.back() else panel.close() }
@@ -412,6 +434,138 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
                 },
                 "Keep it" to {},
             ), focus = 1, fromPanel = true)
+        }
+    }
+
+    /**
+     * A Stalker portal's own sections: where it is, the MAC (masked) and stream format; then the optional sign-in and
+     * identity values (badges only, never the values but the login); then the account, whose connection allowance
+     * the viewer sets (portals don't report one).
+     */
+    private fun stalkerRows(p: SidePanel, pl: Playlist) = with(p) {
+        val extra = extras[pl.id] ?: StalkerExtra()
+        header("Stalker portal")
+        // As the M3U link: only where it points is shown, and its box starts empty.
+        row("Portal", hostName(pl.url)) {
+            SidePanel.prompt(activity, "Portal address", "", inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                hint = SAVED_HINT) { v ->
+                if (v.isBlank()) return@prompt
+                val url = normalized(v)
+                val name = if (pl.name == hostName(pl.url)) hostName(url) else pl.name
+                save(pl.copy(url = url, name = name))
+            }
+        }
+        // Never in full: the maker's part and the last pair.
+        row("MAC address", StalkerProtocol.maskMac(pl.username).replace('*', '•').ifEmpty { NOT_SET }) {
+            askMac(MAC_HINT) { mac -> if (mac != pl.username) save(pl.copy(username = mac)) }
+        }
+        val formats = listOf("auto", "ts", "m3u8")
+        choice("Stream format", listOf("Automatic", "MPEG-TS (.ts)", "HLS (.m3u8)"), formats.indexOf(pl.output).coerceAtLeast(0)) { i ->
+            save(pl.copy(output = formats[i]))
+        }
+        row("Include TV channels", SettingsPanels.onOff(pl.includeLive)) { save(pl.copy(includeLive = !pl.includeLive)) }
+        includeVod(this)
+
+        header("Sign-in")
+        row("Login", extra.login.ifBlank { NOT_SET }) {
+            edit("Login", extra.login) { v ->
+                val now = extraOf(pl.id)
+                if (v.trim() != now.login) saveExtra(pl, now.copy(login = v.trim()))
+            }
+        }
+        // The same badge and box as Xtream's; a blank entry clears a saved one, once asked (it's optional here).
+        badgeRow("Password", if (pl.password.isNotEmpty()) "Set" else "Not set", if (pl.password.isNotEmpty()) Rows.Badge.ACTIVE else Rows.Badge.INACTIVE) {
+            SidePanel.prompt(activity, "Password", "", password = true) { v ->
+                if (v.isNotEmpty()) save(pl.copy(password = v))
+                else if (pl.password.isNotEmpty()) askClear("password") { save(pl.copy(password = "")) }
+            }
+        }
+        message("Only if your provider gave you a login for this portal.")
+
+        header("Device identity")
+        identityRow(this, pl, "Serial number", extra.serial) { e, v -> e.copy(serial = v) }
+        identityRow(this, pl, "Device ID", extra.deviceId) { e, v -> e.copy(deviceId = v) }
+        identityRow(this, pl, "Device ID 2", extra.deviceId2) { e, v -> e.copy(deviceId2 = v) }
+        identityRow(this, pl, "Signature", extra.signature) { e, v -> e.copy(signature = v) }
+        message("Only if your provider asks for them. Leave them empty otherwise.")
+
+        header("Account")
+        row("Account expires", if (pl.expiresAt > 0) DateFormat.getMediumDateFormat(activity).format(Date(pl.expiresAt)) else "Not reported") {}
+        // The viewer's own (0 means 1); no Active connections row: portals can't be asked.
+        choice("Connection allowance", listOf("1 (usual)", "2", "3", "4"), pl.maxConnections.coerceIn(1, 4) - 1) { i ->
+            setAllowance(pl.id, i + 1)
+        }
+        message("Portals don't say how many channels can play at once. Raise this only if your provider allows more.")
+    }
+
+    /**
+     * One optional identity value: a badge saying whether one is saved, never the value. Its box starts empty and the
+     * keyboard doesn't learn it; a blank entry clears a saved one, once asked.
+     */
+    private fun identityRow(p: SidePanel, pl: Playlist, label: String, saved: String, put: (StalkerExtra, String) -> StalkerExtra) {
+        val set = saved.isNotEmpty()
+        p.badgeRow(label, if (set) "Set" else "Not set", if (set) Rows.Badge.ACTIVE else Rows.Badge.INACTIVE) {
+            SidePanel.prompt(activity, label, "", hint = if (set) SAVED_HINT else null, unlearned = true) { v ->
+                val value = v.trim()
+                when {
+                    value.isNotEmpty() -> if (value != saved) saveExtra(pl, put(extraOf(pl.id), value))
+                    set -> askClear(label.replaceFirstChar { it.lowercase() }) { saveExtra(pl, put(extraOf(pl.id), "")) }
+                }
+            }
+        }
+    }
+
+    /** "Clear the saved [what]?": focus starts on the safe answer, as Delete and Clear EPG do. */
+    private fun askClear(what: String, clear: () -> Unit) {
+        FireDialog.ask(activity, "Clear the saved $what? It's used only if your provider asks for it.", listOf<Pair<String, () -> Unit>>(
+            "Clear" to clear,
+            "Keep it" to {},
+        ), focus = 1, fromPanel = true)
+    }
+
+    /** A portal's identity values as last read or saved here. */
+    private fun extraOf(playlistId: String) = extras[playlistId] ?: StalkerExtra()
+
+    /** Saves a portal's sign-in or identity values, then signs in afresh with them at an update. */
+    private fun saveExtra(pl: Playlist, e: StalkerExtra) {
+        io.execute {
+            db.saveStalkerExtra(pl.id, e)
+            StalkerPortals.forget(pl.id)
+            main.post {
+                // Here, after any read queued before the save (one posted later would bring back the old values).
+                extras[pl.id] = e
+                sync.update(pl.id)
+                panel.refresh()
+            }
+        }
+    }
+
+    /**
+     * A portal's connection allowance, set by the viewer: shown at once, stored behind it, then the playlists as
+     * stored (a read queued before it can't bring back the old value). Live TV is told, so tuning and Multiview use it.
+     */
+    private fun setAllowance(id: String, n: Int) {
+        playlists = playlists.map { if (it.id == id) it.copy(maxConnections = n) else it }
+        io.execute {
+            db.setMaxConnections(id, n)
+            val list = db.playlists()
+            main.post {
+                playlists = list
+                changed(id)
+                panel.refresh()
+            }
+        }
+    }
+
+    /**
+     * Asks for a MAC address: colons, dashes, spaces or none, any case. One that isn't is asked for again, saying
+     * why; blank (or Cancel) stops. [onMac] gets it as stored (`AA:BB:CC:DD:EE:FF`).
+     */
+    private fun askMac(hint: String, onMac: (String) -> Unit) {
+        SidePanel.prompt(activity, "MAC address", "", hint = hint, unlearned = true) { v ->
+            if (v.isBlank()) return@prompt
+            val mac = StalkerProtocol.normalizeMac(v.filterNot { it.isWhitespace() })
+            if (mac == null) askMac(NOT_A_MAC, onMac) else onMac(mac)
         }
     }
 
@@ -437,7 +591,13 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
                 // The update starts first, so the window redraws with its Update buttons already dimmed.
                 if (before == null || before.url != p.url || before.username != p.username || before.password != p.password ||
                     before.output != p.output || before.includeLive != p.includeLive || before.epgUrl != p.epgUrl
-                ) sync.update(p.id) else if (before.name != p.name) changed(p.id)
+                ) {
+                    // A portal signs in afresh with what changed (only a portal has a session to drop).
+                    if (p.kind == PlaylistKind.STALKER && before != null && (before.url != p.url || before.username != p.username ||
+                            before.password != p.password || before.output != p.output)
+                    ) StalkerPortals.forget(p.id)
+                    sync.update(p.id)
+                } else if (before.name != p.name) changed(p.id)
                 panel.refresh()
             }
         }
@@ -447,6 +607,7 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         FireDialog.ask(activity, "Add playlist", listOf(
             "Xtream Codes" to { addXtream() },
             "M3U playlist link" to { addM3u() },
+            "Stalker portal (MAG)" to { addStalker() },
         ), fromPanel = true)
     }
 
@@ -467,6 +628,16 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             if (link.isBlank()) return@edit
             val url = normalized(link)
             create(Playlist(UUID.randomUUID().toString(), hostName(url), PlaylistKind.M3U, url, position = playlists.size))
+        }
+    }
+
+    private fun addStalker() {
+        edit("Portal address (for example http://example.com/c/)", "", uri = true) { address ->
+            if (address.isBlank()) return@edit
+            askMac(MAC_HINT) { mac ->
+                val url = normalized(address)
+                create(Playlist(UUID.randomUUID().toString(), hostName(url), PlaylistKind.STALKER, url, mac, "", output = "auto", position = playlists.size))
+            }
         }
     }
 
@@ -932,6 +1103,11 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         const val CHECKING = "Checking…"
         const val NEVER_UPDATED = "Never updated"
         const val NOT_LOADED = "Not loaded"
+        const val NOT_SET = "Not set"
+        /** A box for a saved secret (a link, an identity value): it starts empty, and what's typed replaces it. */
+        const val SAVED_HINT = "Saved · type a new one to replace it"
+        const val MAC_HINT = "For example 00:1A:79:12:34:56"
+        const val NOT_A_MAC = "That isn't a MAC address: 12 letters and digits, like 00:1A:79:12:34:56"
         /** Where a playlist's listings come from: said the same way in its window and in Manage EPG sources. */
         const val FALLBACK_NOTE = "Each playlist's guide comes from its own EPG. A playlist without listings of its own " +
             "borrows other playlists' listings, only for channels with exactly the same EPG id."
