@@ -95,8 +95,11 @@ class DefaultVodRepository(
     @Volatile var profile: String = startProfile
         private set
 
-    /** Each profile's library loaded so far, with its store; guarded by itself. */
-    private val libraries = HashMap<String, Pair<VodLibrary, LibraryStore>>()
+    /** Each profile's library loaded so far, with its store, in the order they were loaded; guarded by itself. */
+    private val libraries = LinkedHashMap<String, Pair<VodLibrary, LibraryStore>>()
+
+    /** The profiles whose library is loaded ([libraryOf]), the oldest first. Any thread. */
+    fun loadedProfiles(): List<String> = synchronized(libraries) { libraries.keys.toList() }
 
     init {
         // As before profiles: the library in use is made with the repository, its first read queued on io at once.

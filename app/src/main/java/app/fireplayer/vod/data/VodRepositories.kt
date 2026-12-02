@@ -68,18 +68,11 @@ object VodRepositories {
             // every change (a play's saves, a Remove here or there, a mark, a film or episode finished), once per burst
             // and per profile. The first profile's at "items", as before profiles (an older Glass Home is woken by those
             // only); another's at "profiles/<id>". Main thread.
-            val notices = HashMap<String, ContinueNotice>()
-            repo.addAnyLibraryListener { id ->
-                notices.getOrPut(id) {
-                    val uri = if (id == ProfileRules.FIRST) ContinueWatching.ITEMS else profileUri(id)
-                    ContinueNotice({ handler.post(it) }) { app.contentResolver.notifyChange(uri, null) }
-                }.changed()
+            ContinueNotice.attachAll(repo, { handler.post(it) }) { path ->
+                app.contentResolver.notifyChange(Uri.parse("content://${ContinueWatching.AUTHORITY}/$path"), null)
             }
         }
     }
-
-    /** Where Glass Home hears of profile [id]'s Continue Watching (not the first's, which is [ContinueWatching.ITEMS]). */
-    private fun profileUri(id: String): Uri = Uri.parse("content://${ContinueWatching.AUTHORITY}/profiles/$id")
 
     /**
      * Settings › Rows' choices in the app's settings file, a key per page (shared by every profile); Home's services order

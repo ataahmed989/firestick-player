@@ -2,9 +2,12 @@ package app.fireplayer.profiles
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import app.fireplayer.data.Settings
+import app.fireplayer.history.ContinueNotice
+import app.fireplayer.history.ContinueWatching
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -140,7 +143,13 @@ class Profiles(
                     Settings.of(app),
                     leftover = { id -> ProfileData.hasLeftovers(app, id) },
                     onMain = { run -> if (Looper.myLooper() == Looper.getMainLooper()) run() else main.post(run) },
-                ).also { instance = it }
+                ).also { profiles ->
+                    // Glass Home's choice of profile hears of an added, edited or deleted one (history/ContinueProvider).
+                    ContinueNotice.attachProfiles(profiles) { path ->
+                        app.contentResolver.notifyChange(Uri.parse("content://${ContinueWatching.AUTHORITY}/$path"), null)
+                    }
+                    instance = profiles
+                }
             }
         }
     }

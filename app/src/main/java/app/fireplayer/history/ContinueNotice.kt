@@ -1,6 +1,10 @@
 package app.fireplayer.history
 
+import app.fireplayer.profiles.ProfileChange
+import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import app.fireplayer.vod.VodRepository
+import app.fireplayer.vod.data.DefaultVodRepository
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -31,5 +35,30 @@ class ContinueNotice(private val post: (Runnable) -> Unit, private val notify: (
          */
         fun attach(repo: VodRepository, post: (Runnable) -> Unit, notify: () -> Unit): ContinueNotice =
             ContinueNotice(post, notify).also { notice -> repo.addLibraryListener { notice.changed() } }
+
+        /** The address of the profiles ([ContinueWatching.PROFILES]): told when one is added, edited or deleted. */
+        const val PROFILES_PATH = "profiles"
+
+        /**
+         * Where Glass Home hears of profile [id]'s Continue Watching: "items" for the first profile, as before profiles
+         * (an older Glass Home is woken by it alone), "profiles/<id>" for another.
+         */
+        fun pathOf(id: String): String = if (id == ProfileRules.FIRST) "items" else "$PROFILES_PATH/$id"
+
+        /**
+         * Glass Home told of every change of each profile's library ([DefaultVodRepository.addAnyLibraryListener]: on the
+         * main thread), once per burst and per profile, at that profile's address ([pathOf]) only.
+         */
+        fun attachAll(repo: DefaultVodRepository, post: (Runnable) -> Unit, notify: (path: String) -> Unit) {
+            val notices = HashMap<String, ContinueNotice>()
+            repo.addAnyLibraryListener { id ->
+                notices.getOrPut(id) { ContinueNotice(post) { notify(pathOf(id)) } }.changed()
+            }
+        }
+
+        /** Glass Home told when a profile is added, renamed, given another colour or picture, or deleted ([PROFILES_PATH]). */
+        fun attachProfiles(profiles: Profiles, notify: (path: String) -> Unit) {
+            profiles.addListener { change -> if (change.what == ProfileChange.What.LIST) notify(PROFILES_PATH) }
+        }
     }
 }

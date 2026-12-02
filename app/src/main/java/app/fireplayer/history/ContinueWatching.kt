@@ -49,11 +49,26 @@ object ContinueWatching {
     /** "app.fireplayer.continue" in the release (Glass Home's address); the test build has its own. */
     const val AUTHORITY = "${BuildConfig.APPLICATION_ID}.continue"
     val ITEMS: Uri = Uri.parse("content://$AUTHORITY/items")
+    /**
+     * The profiles, for Glass Home's choice of whose Continue Watching it shows ([ContinueProvider]); also where it hears
+     * that the list changed.
+     */
+    val PROFILES: Uri = Uri.parse("content://$AUTHORITY/${ContinueNotice.PROFILES_PATH}")
+    /** The items, an item's Remove and a show's episodes asked with this query parameter: that profile's (else the first's). */
+    const val PARAM_PROFILE = "profile"
+    /** Glass Home's RESUME and PLAY_EPISODE of a FirePlayer title: the profile its row came from (none: the first). */
+    const val EXTRA_PROFILE = "app.fireplayer.extra.PROFILE"
     const val ACTION_RESUME = "app.fireplayer.action.RESUME"
     /** Another episode of a row's show, by the provider's id for it ([EXTRA_EPISODE_ID], from [episodes]). */
     const val ACTION_PLAY_EPISODE = "app.fireplayer.action.PLAY_EPISODE"
     const val EXTRA_ID = "app.fireplayer.extra.CONTINUE_ID"
     const val EXTRA_EPISODE_ID = "app.fireplayer.extra.EPISODE_ID"
+
+    /**
+     * Where Glass Home hears that profile [id]'s Continue Watching changed: [ITEMS] for the first profile (as before
+     * profiles, so an older Glass Home is woken by it alone), "profiles/<id>" for another.
+     */
+    fun profileUri(id: String): Uri = Uri.parse("content://$AUTHORITY/${ContinueNotice.pathOf(id)}")
 
     /** One video as the player saw it, taken on the main thread; [watched] works out the rest. */
     class Played(

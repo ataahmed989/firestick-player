@@ -779,7 +779,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             val chosen = intent.action == ContinueWatching.ACTION_PLAY_EPISODE
             val now = SystemClock.elapsedRealtime()
             val request = try {
-                VodContinue.request(this, rowId, if (chosen) intent.getStringExtra(ContinueWatching.EXTRA_EPISODE_ID) else null)
+                // The profile the row came from (an older Glass Home names none: the first) is FirePlayer's from now on,
+                // and the play records into it. A TiviMate or other app's row (below) never changes it.
+                val profiles = app.fireplayer.profiles.Profiles.of(this)
+                val profile = app.fireplayer.profiles.ProfileRules.resolve(intent.getStringExtra(ContinueWatching.EXTRA_PROFILE), profiles.list())
+                profiles.setCurrent(profile)
+                app.fireplayer.vod.data.VodRepositories.repository(this).useProfile(profile)
+                VodContinue.request(this, rowId, if (chosen) intent.getStringExtra(ContinueWatching.EXTRA_EPISODE_ID) else null, profile)
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "Couldn't resume from Glass Home: ${e.javaClass.simpleName}")
                 null

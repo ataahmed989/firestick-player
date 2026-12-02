@@ -1,13 +1,18 @@
 package app.fireplayer.history
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import app.fireplayer.profiles.Profile
+import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Episode
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.PlayRequest
 import app.fireplayer.vod.Sources
+import app.fireplayer.vod.sources.DefaultSourcesRepository
 import app.fireplayer.vod.TitleDetails
 import app.fireplayer.vod.data.DefaultVodRepository
 import app.fireplayer.vod.data.Progress
@@ -36,20 +41,45 @@ object VodContinue {
     const val SHOWS = "shows"
     /** The provider's items asked with this query parameter (any value): Glass Home's three lists ([items]). */
     const val LISTS = "lists"
-    /** The columns of the provider's items rows, as the Glass Homes on the TVs (1.0.43, 1.0.45) read them. */
+    /**
+     * The columns of the provider's items rows, as the Glass Homes on the TVs (1.0.43, 1.0.45) read them (by name), then
+     * "profile": the profile whose rows they are (a profile asked for and not listed answers with the first).
+     */
     val COLUMNS = arrayOf(
         "id", "kind", "title", "year", "season", "episode", "episode_title", "tmdb_id", "position_ms", "duration_ms",
-        "last_watched", "source", "has_episodes",
+        "last_watched", "source", "has_episodes", "profile",
     )
+
+    /**
+     * The columns of the provider's profiles rows, in FirePlayer's order: "color" is the circle's colour (ARGB),
+     * "initials" the letters drawn on it ("" when hidden), "first" 1 for the first profile, "has_picture" 1 when its own
+     * picture is on this TV.
+     */
+    val PROFILE_COLUMNS = arrayOf("id", "name", "color", "initials", "first", "has_picture")
+
+    /** The provider's profiles answer: each profile's values of [columns], in [list]'s order. */
+    fun profileRows(list: List<Profile>, columns: Array<String>, hasPicture: (Profile) -> Boolean): List<Array<Any?>> =
+        list.map { p ->
+            val values = mapOf(
+                "id" to p.id,
+                "name" to p.name,
+                "color" to ProfileRules.colorValue(p.color),
+                "initials" to if (p.initials) ProfileRules.initialsOf(p.name) else "",
+                "first" to if (p.id == ProfileRules.FIRST) 1 else 0,
+                "has_picture" to if (hasPicture(p)) 1 else 0,
+            )
+            Array(columns.size) { values[columns[it]] }
+        }
     /** items?lists' columns: [COLUMNS], then "list", naming the row's list ([HOME], [MOVIES], [SHOWS]). */
     val LIST_COLUMNS = COLUMNS + "list"
 
     /** The columns of the provider's items answer: [LIST_COLUMNS] asked with ?lists, else [COLUMNS]. */
     fun columns(lists: Boolean): Array<String> = if (lists) LIST_COLUMNS else COLUMNS
 
-    /** The provider's items answer ([items]), read from the library; empty when it can't be read. */
-    fun items(context: Context, lists: Boolean, columns: Array<String>): List<Array<Any?>> = try {
-        items(VodRepositories.repository(context), lists, columns)
+    /** The provider's items answer ([items]), read from [profile]'s library; empty when it can't be read. */
+    fun items(context: Context, lists: Boolean, columns: Array<String>, profile: String): List<Array<Any?>> = try {
+        val repo = VodRepositories.repository(context)
+        items(repo, lists, columns, profile, libraryFor(repo, profile))
     } catch (e: Exception) {
         Log.w(TAG, "Couldn't read Films & Shows' Continue Watching: ${e.javaClass.simpleName}")
         emptyList()
@@ -58,14 +88,21 @@ object VodContinue {
     /**
      * The provider's answer to items: Home's row ([rows]); asked with ?lists ([lists] true), Glass Home's three lists
      * ([lists]), Home's first, each row naming its list. Each row holds the values of [columns] (of [columns] ([lists])),
-     * in that order.
+     * in that order. Read from [profile]'s library ([library]), whatever profile is in use, which it never changes.
      */
-    internal fun items(repo: DefaultVodRepository, lists: Boolean, columns: Array<String>): List<Array<Any?>> {
-        val answer = if (lists) lists(repo) else listOf(HOME to rows(repo))
+    internal fun items(
+        repo: DefaultVodRepository,
+        lists: Boolean,
+        columns: Array<String>,
+        profile: String = ProfileRules.FIRST,
+        library: VodLibrary = repo.libraryOf(profile),
+    ): List<Array<Any?>> {
+        val answer = if (lists) lists(repo, library) else listOf(HOME to rows(repo, library))
         return answer.flatMap { (list, rows) ->
             rows.map { r ->
                 val values = mapOf(
                     "list" to list,
+                    "profile" to profile,
                     "id" to r.id,
                     "kind" to r.kind.code,
                     "title" to r.title,
@@ -91,20 +128,25 @@ object VodContinue {
      * and series (Source.ContinueWatching(null), [app.fireplayer.vod.data.VodLibrary.continueEntries]: taken out,
      * marked watched, a show gone on to its next episode, a caught-up show's new episode while Home's Next Episodes row
      * is off), the cards that row shows of it ([RowRules.shown]: the first 15). The same titles in the same order, at
-     * the same episode and place; read from the library each time, never a copy kept.
+     * the same episode and place; read from the library each time, never a copy kept. The first profile's unless
+     * [library] is another's.
      */
-    internal fun rows(repo: DefaultVodRepository): List<WatchHistory.Row> =
-        shown(repo.library.continueEntries(null, withNew = repo.newInContinue(Page.HOME)))
+    internal fun rows(repo: DefaultVodRepository, library: VodLibrary = repo.libraryOf(ProfileRules.FIRST)): List<WatchHistory.Row> =
+        shown(library.continueEntries(null, withNew = repo.newInContinue(Page.HOME)))
 
     /**
      * Glass Home's three lists ([ContinueProvider]'s items?lists), by name: Home's row ([rows]), then the Movies page's
      * and the TV Shows page's Continue Watching rows (movies.continue, shows.continue), each made as its row is: the
      * library's Continue Watching of that kind (Source.ContinueWatching(Kind.MOVIE), (Kind.SERIES)), with the
      * caught-up shows' new episodes where that page's Next Episodes row is off ([DefaultVodRepository.newInContinue]),
-     * the cards the row shows of it ([RowRules.shown]). Read from the library each time.
+     * the cards the row shows of it ([RowRules.shown]). Read from the library each time (the first profile's unless
+     * [library] is another's).
      */
-    internal fun lists(repo: DefaultVodRepository): List<Pair<String, List<WatchHistory.Row>>> =
-        lists(repo.library, homeNew = repo.newInContinue(Page.HOME), showsNew = repo.newInContinue(Page.SHOWS))
+    internal fun lists(
+        repo: DefaultVodRepository,
+        library: VodLibrary = repo.libraryOf(ProfileRules.FIRST),
+    ): List<Pair<String, List<WatchHistory.Row>>> =
+        lists(library, homeNew = repo.newInContinue(Page.HOME), showsNew = repo.newInContinue(Page.SHOWS))
 
     /**
      * [lists] from [library]: Home's with the caught-up shows' new episodes when [homeNew], the TV Shows page's when
@@ -129,35 +171,45 @@ object VodContinue {
     private fun shown(entries: List<Progress>): List<WatchHistory.Row> =
         RowRules.shown(entries).mapNotNull { LibraryContinue.row(it) }
 
-    /** Takes a library row's title out of Continue Watching (its resume point stays); false for no such row. */
-    fun remove(context: Context, id: String): Boolean = remove(VodRepositories.repository(context), id)
+    /**
+     * Takes a library row's title out of [profile]'s Continue Watching (its resume point stays); false for no such row.
+     */
+    fun remove(context: Context, id: String, profile: String): Boolean {
+        val repo = VodRepositories.repository(context)
+        return remove(libraryFor(repo, profile), id)
+    }
+
+    /** [remove] from the first profile's library. */
+    internal fun remove(repo: DefaultVodRepository, id: String): Boolean = remove(repo.libraryOf(ProfileRules.FIRST), id)
 
     /**
-     * Glass Home's Remove on library row [id]: the title leaves Continue Watching here as Remove on its card does (a
-     * show's row takes the show out, Next Episodes too), until it's played again; FirePlayer's pages and Glass Home are
-     * told (the library's listeners). False for no such row.
+     * Glass Home's Remove on library row [id]: the title leaves [library]'s Continue Watching as Remove on its card does
+     * (a show's row takes the show out, Next Episodes too), until it's played again; FirePlayer's pages and Glass Home are
+     * told (the library's listeners). Another profile's library is left as it is. False for no such row.
      */
-    internal fun remove(repo: DefaultVodRepository, id: String): Boolean {
+    internal fun remove(library: VodLibrary, id: String): Boolean {
         val (_, titleId) = LibraryContinue.parse(id) ?: return false
-        if (!repo.inContinueWatching(titleId)) return false
-        repo.removeFromContinueWatching(titleId)
+        if (!library.inContinueWatching(titleId)) return false
+        library.removeFromContinueWatching(titleId)
         return true
     }
 
     /**
-     * The play of library row [id]: where it stopped, or with [episodeId] another episode of its show (from where that
-     * one stopped, else its start). Null when there's no such row, or the episode can't be named. Main thread.
+     * The play of library row [id] of [profile]'s Continue Watching: where it stopped, or with [episodeId] another
+     * episode of its show (from where that one stopped, else its start). Null when there's no such row, or the episode
+     * can't be named. [profile] must be the one in use ([DefaultVodRepository.useProfile]), as the play records into
+     * it. Main thread.
      */
-    fun request(context: Context, id: String?, episodeId: String? = null): PlayRequest? {
+    fun request(context: Context, id: String?, episodeId: String? = null, profile: String = ProfileRules.FIRST): PlayRequest? {
         val (kind, titleId) = LibraryContinue.parse(id) ?: return null
         val repo = VodRepositories.repository(context)
-        val entry = repo.library.continueEntry(kind, titleId) ?: return null
+        val entry = repo.libraryOf(profile).continueEntry(kind, titleId) ?: return null
         val episode = if (episodeId == null) entry.episode else {
             if (kind != Kind.SERIES) return null
             LibraryContinue.parseEpisodeId(episodeId) ?: return null
         }
         val library = try {
-            Sources.get(context).library
+            Sources.get(context).let { (it as? DefaultSourcesRepository)?.libraryFor(profile) ?: it.library }
         } catch (e: RuntimeException) {
             null
         }
@@ -166,15 +218,17 @@ object VodContinue {
     }
 
     /**
-     * Every aired episode of library row [id]'s show, from its details (stored ones at once, else Cinemeta's, waited
-     * for up to [DETAILS_WAIT_S]); empty for no such row or none to be had. Blocks: never on the main thread.
+     * Every aired episode of library row [id]'s show in [profile]'s Continue Watching, from its details (stored ones at
+     * once, else Cinemeta's, waited for up to [DETAILS_WAIT_S]), each where [profile] left it; empty for no such row or
+     * none to be had. Blocks: never on the main thread.
      */
-    fun episodes(context: Context, id: String): List<ShowEpisodes.Row> {
+    fun episodes(context: Context, id: String, profile: String): List<ShowEpisodes.Row> {
         return try {
             val (kind, titleId) = LibraryContinue.parse(id) ?: return emptyList()
             if (kind != Kind.SERIES) return emptyList()
             val repo = VodRepositories.repository(context)
-            val entry = repo.library.continueEntry(kind, titleId) ?: return emptyList()
+            val library = libraryFor(repo, profile)
+            val entry = library.continueEntry(kind, titleId) ?: return emptyList()
             val got = CountDownLatch(1)
             var details: TitleDetails? = null
             val cancel = repo.details(entry.title) { d, _ ->
@@ -189,12 +243,54 @@ object VodContinue {
                 cancel.cancel()
             }
             val episodes = details?.episodes ?: return emptyList()
-            LibraryContinue.episodeRows(episodes, entry.episode, System.currentTimeMillis()) { e: Episode ->
-                repo.positionOf(e)?.positionMs ?: 0L
-            }
+            episodeRows(library, episodes, entry.episode, System.currentTimeMillis())
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't list the show's episodes: ${e.javaClass.simpleName}")
             emptyList()
         }
+    }
+
+    /** [episodes]' rows of a show's [episodes], each at [library]'s place in it, [own] being the row's episode. */
+    internal fun episodeRows(library: VodLibrary, episodes: List<Episode>, own: app.fireplayer.vod.EpisodeRef?, now: Long): List<ShowEpisodes.Row> =
+        LibraryContinue.episodeRows(episodes, own, now) { e: Episode -> library.positionOf(e)?.positionMs ?: 0L }
+
+    /** How many profiles' libraries a read here keeps loaded, at most, when it loads another's ([forgetUnused]). */
+    private const val KEEP_LOADED = 2
+
+    /** The main thread, where a library no longer needed is let go of ([libraryFor]). */
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+
+    /**
+     * [profile]'s library for one of Glass Home's reads. Loading one that isn't loaded yet (Glass Home showing a profile
+     * other than the one in use) lets go of the oldest one neither in use nor just asked for ([forgetUnused]), so no more
+     * than a few stay open. The profile in use never changes here.
+     */
+    private fun libraryFor(repo: DefaultVodRepository, profile: String): VodLibrary {
+        val fresh = profile !in repo.loadedProfiles()
+        val library = repo.libraryOf(profile)
+        if (fresh) {
+            main.post {
+                for (id in forgetUnused(repo.loadedProfiles(), repo.profile, profile)) repo.forgetProfile(id)
+            }
+        }
+        return library
+    }
+
+    /**
+     * The profiles whose library to let go of after Glass Home's read of [asked] ([loaded]: the oldest first): the oldest
+     * while more than [KEEP_LOADED] are loaded, never the one in use ([active]), the one just asked for, nor the first
+     * profile (its database also holds the ids, and stays open).
+     */
+    internal fun forgetUnused(loaded: List<String>, active: String, asked: String, keep: Int = KEEP_LOADED): List<String> {
+        var over = loaded.size - keep
+        if (over <= 0) return emptyList()
+        val out = ArrayList<String>()
+        for (id in loaded) {
+            if (over <= 0) break
+            if (id == active || id == asked || id == ProfileRules.FIRST) continue
+            out += id
+            over--
+        }
+        return out
     }
 }
