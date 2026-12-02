@@ -1,0 +1,8 @@
+{"js":{"total_items":6,"max_page_items":6,"data":[
+ {"id":"101","number":"5","name":" News One ","logo":"101.png","tv_genre_id":"1","xmltv_id":"news.one","cmd":"ffrt http://localhost/ch/101_","use_http_tmp_link":"0","use_load_balancing":"0","enable_tv_archive":1,"tv_archive_duration":"72","epg":[{"name":"big","descr":"blob"}],"cmds":[{"id":"9","ch_id":"101","priority":"1","url":"ffrt http://localhost/ch/109_","use_http_tmp_link":"1"},{"id":"3","ch_id":"101","priority":"1","url":"ffrt http://localhost/ch/103_","use_http_tmp_link":"1"},{"id":"1","ch_id":"101","priority":"2","url":"ffrt http://localhost/ch/100_"}]},
+ {"id":"102","number":7,"name":"Sports HD","logo":"http://img.portal.test/s.png","tv_genre_id":"2","xmltv_id":"","cmd":"ffmpeg http://stream.portal.test:8000/live/102.m3u8","use_http_tmp_link":"0","use_load_balancing":"0"},
+ {"id":"103","name":"Locked","cmd":"udp://wtf","tv_genre_id":"1"},
+ {"id":"101","name":"Duplicate","cmd":"ffmpeg http://stream.portal.test/dup"},
+ {"name":"No id","cmd":"ffmpeg http://stream.portal.test/noid"},
+ {"id":"104","name":"Odd genre","tv_genre_id":"99","cmd":"auto http://stream.portal.test/play?id=104&extension=ts","use_http_tmp_link":"0","use_load_balancing":"0","logo":"/stalker_portal/misc/logos/320/104.png"}
+]}}

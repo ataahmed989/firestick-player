@@ -235,6 +235,17 @@ object SyncPlan {
         return grown.coerceAtMost(maxOf(intervalMs, RETRY_AFTER_MS))
     }
 
+    /** A portal's own guide is refreshed at least this often: it lists 24 hours ahead. */
+    const val PORTAL_EPG_EVERY_MS = 12L * 60 * 60 * 1000
+
+    /**
+     * How often [p]'s EPG is updated, the viewer's EPG update interval being [epgEveryMs]: a Stalker portal's own
+     * guide (no EPG link of the viewer's) at least every [PORTAL_EPG_EVERY_MS], so its 24 hours never run dry; any
+     * other EPG at the viewer's interval.
+     */
+    fun epgEveryFor(p: Playlist, epgEveryMs: Long): Long =
+        if (p.kind == PlaylistKind.STALKER && p.epgUrl.isBlank()) minOf(epgEveryMs, PORTAL_EPG_EVERY_MS) else epgEveryMs
+
     /** Past this many doublings the wait is longer than any update interval anyway (30 min x 2^8 = 128 h). */
     private const val MAX_DOUBLINGS = 8
 

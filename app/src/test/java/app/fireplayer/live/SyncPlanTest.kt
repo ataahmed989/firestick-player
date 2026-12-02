@@ -313,4 +313,18 @@ class SyncPlanTest {
         assertEquals(0, parsed.entries.size)
         assertFalse(M3uParser.parse(sequenceOf("<html>nope</html>")).header)
     }
+
+    // ---- EPG interval (Stalker portal guides) ----
+
+    @Test fun `a portal's own guide is refreshed at least every 12 hours`() {
+        val h = 60L * 60 * 1000
+        val portal = Playlist("p", "Portal", PlaylistKind.STALKER, "http://portal.test/c/", username = "00:1A:79:00:00:01")
+        assertEquals(12 * h, SyncPlan.epgEveryFor(portal, 24 * h))
+        assertEquals(6 * h, SyncPlan.epgEveryFor(portal, 6 * h))
+        // The viewer's own XMLTV link: their interval, as for any XMLTV guide.
+        assertEquals(24 * h, SyncPlan.epgEveryFor(portal.copy(epgUrl = "http://epg.test/guide.xml"), 24 * h))
+        // M3U and Xtream unchanged.
+        assertEquals(24 * h, SyncPlan.epgEveryFor(Playlist("m", "M3U", PlaylistKind.M3U, "http://x.test/a.m3u"), 24 * h))
+        assertEquals(48 * h, SyncPlan.epgEveryFor(Playlist("x", "Xtream", PlaylistKind.XTREAM, "http://x.test", "u", "p"), 48 * h))
+    }
 }

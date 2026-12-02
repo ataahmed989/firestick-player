@@ -1,5 +1,6 @@
 package app.fireplayer.live.ui
 
+import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.profiles.Profiles
 import android.app.Activity
 import android.content.Context
@@ -2682,6 +2683,13 @@ class ProgressLine(context: Context, private val t: Tokens) : View(context) {
 /** The Live TV tab's own remembered state and its provisional settings (separate file: nothing existing changes). */
 class LivePrefs(context: Context) {
     private val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+
+    /**
+     * [lastChannel] and [focus] are each profile's own (the first profile keeps today's keys, [ProfileRules.key]): a
+     * profile never opens on, or plays and records in its recents, the channel another profile was watching.
+     */
+    private fun own(base: String): String = ProfileRules.key(base, Profiles.of(appContext).current().id)
 
     companion object {
         /** The file these are kept in (LiveSync keeps its update tries here too, under keys of their own). */
@@ -2696,12 +2704,20 @@ class LivePrefs(context: Context) {
         set(v) = sp.edit().putString("scope", v?.encode()).apply()
 
     var focus: ChannelKey?
-        get() = ChannelKey.parse(sp.getString("focus", null))
-        set(v) = sp.edit().putString("focus", v?.toString()).apply()
+        get() = ChannelKey.parse(sp.getString(own("focus"), null))
+        set(v) = sp.edit().putString(own("focus"), v?.toString()).apply()
 
     var lastChannel: ChannelKey?
-        get() = ChannelKey.parse(sp.getString("last_channel", null))
-        set(v) = sp.edit().putString("last_channel", v?.toString()).apply()
+        get() = ChannelKey.parse(sp.getString(own("last_channel"), null))
+        set(v) = sp.edit().putString(own("last_channel"), v?.toString()).apply()
+
+    /** Forgets every profile's last channel when it's one of playlist [playlistId]'s (the playlist is deleted). */
+    fun forgetLastChannelsOf(playlistId: String) {
+        val gone = sp.all.filter { (k, v) ->
+            (k == "last_channel" || k.startsWith("last_channel@")) && ChannelKey.parse(v as? String)?.playlistId == playlistId
+        }.keys
+        if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
+    }
 
     /**
      * The list (group) [key] was last played from, for Channel ▲ / ▼: kept per channel, so the last channel's group

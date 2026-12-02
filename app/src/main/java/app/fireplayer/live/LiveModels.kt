@@ -7,17 +7,33 @@ package app.fireplayer.live
  */
 
 enum class PlaylistKind(val code: String) {
-    XTREAM("xtream"), M3U("m3u");
+    XTREAM("xtream"), M3U("m3u"), STALKER("stalker");
 
     companion object {
+        /** A MAC as a Stalker playlist stores it in [Playlist.username]: upper case, colon separated. */
+        val MAC_RE = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+
+        /** The kind a code names; an unknown code (or none) is M3U, as older versions read it. */
         fun of(code: String?): PlaylistKind = values().firstOrNull { it.code == code } ?: M3U
+
+        /**
+         * The kind of a stored playlist. An older version reads "stalker" as M3U and writes "m3u" back at its next
+         * save of the playlist; no M3U playlist ever has a username, so "m3u" with a MAC as username is a Stalker
+         * playlist again (the next save writes "stalker" back). Only "m3u" heals: any other code is read by [of].
+         */
+        fun read(code: String?, username: String?): PlaylistKind =
+            if (code == M3U.code && username != null && MAC_RE.matches(username)) STALKER else of(code)
     }
 }
 
 /**
  * One playlist the viewer added. For Xtream Codes, [url] is the server address and [username]/[password] the
- * account; for M3U, [url] is the playlist link and the account fields are empty. Saved in the app's private
- * database (ordinary private storage, not encrypted) and never written to logs.
+ * account; for M3U, [url] is the playlist link and the account fields are empty. For a Stalker portal, [url] is the
+ * portal address as typed, [username] the MAC (upper case, `AA:BB:CC:DD:EE:FF`, also what tells a Stalker playlist
+ * from M3U after an older version saved it: [PlaylistKind.read]), [password] the optional portal password, [output]
+ * "auto", "ts" or "m3u8", [epgUrl] the viewer's own XMLTV link (blank: the portal's guide), and [maxConnections] the
+ * viewer's own allowance (portals don't report one; 0 means 1). Its optional identity values are in [StalkerExtra].
+ * Saved in the app's private database (ordinary private storage, not encrypted) and never written to logs.
  */
 data class Playlist(
     val id: String,
@@ -28,7 +44,7 @@ data class Playlist(
     val password: String = "",
     /** The playlist's own EPG link; blank means the default (Xtream: the server's xmltv.php; M3U: its url-tvg). */
     val epgUrl: String = "",
-    /** Xtream stream format: "ts" or "m3u8". */
+    /** Stream format. Xtream: "ts" or "m3u8"; Stalker: "auto", "ts" or "m3u8". */
     val output: String = "ts",
     val includeLive: Boolean = true,
     val includeVod: Boolean = true,
@@ -36,12 +52,29 @@ data class Playlist(
     val updateHours: Int = 24,
     val lastSync: Long = 0,
     val lastStatus: String = "",
-    /** Provider-reported account details (read-only): when it expires, how many streams it allows. */
+    /**
+     * Account details: when it expires, how many streams it allows. Provider-reported (read-only), except a Stalker
+     * playlist's [maxConnections], which the viewer sets.
+     */
     val expiresAt: Long = 0,
     val maxConnections: Int = 0,
     /** Manage groups: groups a later update adds start hidden. */
     val hideNewGroups: Boolean = false,
 )
+
+/**
+ * A Stalker playlist's optional identity values, as the provider issued them (blank when not). Never derived from the
+ * MAC. Kept apart from the playlist row (table `stalker_portal`, made on the first save of one); never logged.
+ */
+data class StalkerExtra(
+    val login: String = "",
+    val serial: String = "",
+    val deviceId: String = "",
+    val deviceId2: String = "",
+    val signature: String = "",
+) {
+    val isBlank get() = login.isBlank() && serial.isBlank() && deviceId.isBlank() && deviceId2.isBlank() && signature.isBlank()
+}
 
 data class ChannelKey(val playlistId: String, val channelId: String) {
     override fun toString() = "$playlistId/$channelId"

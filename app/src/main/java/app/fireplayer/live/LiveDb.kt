@@ -153,6 +153,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         try {
             for (t in listOf("channel", "channel_group", "group_pref", "favorite", "recent")) db.delete(t, "playlist_id = ?", arrayOf(id))
             if (hasRecentProfile(db)) db.delete(RECENT_PROFILE, "playlist_id = ?", arrayOf(id))
+            if (hasStalker(db)) db.delete(STALKER_PORTAL, "playlist_id = ?", arrayOf(id))
             // Every generation of its listings (and an interrupted import's).
             db.delete("program", "source = ? OR source = ? OR (source >= ? AND source < ?)", arrayOf(id, id + STAGING, "$id@", "${id}A"))
             db.delete("epg_status", "source = ?", arrayOf(id))
@@ -163,6 +164,12 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         }
         listChanges.incrementAndGet()
         epgChanges.incrementAndGet()
+    }
+
+    /** Sets the viewer's own connection allowance (a Stalker playlist's; 0 means 1). */
+    fun setMaxConnections(id: String, n: Int) {
+        writableDatabase.execSQL("UPDATE playlist SET max_connections = ? WHERE id = ?", arrayOf<Any>(n.coerceAtLeast(0), id))
+        listChanges.incrementAndGet()
     }
 
     fun setPlaylistStatus(id: String, status: String, syncedAt: Long?, expiresAt: Long? = null, maxConnections: Int? = null, playlistEpgUrl: String? = null) {
@@ -629,6 +636,18 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         readableDatabase.rawQuery(CHANNEL_SELECT + "WHERE c.playlist_id = ? AND c.id = ?", arrayOf(key.playlistId, key.channelId))
             .use { c -> if (c.moveToFirst()) channelAt(c) else null }
 
+    /** A playlist's channel ids with the EPG ref each one's programmes are stored under (channels without one left out). */
+    fun channelEpgRefs(playlistId: String): Map<String, String> =
+        readableDatabase.rawQuery("SELECT id, epg_ref FROM channel WHERE playlist_id = ? AND epg_ref IS NOT NULL", arrayOf(playlistId)).use { c ->
+            HashMap<String, String>().apply { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
+        }
+
+    /** The stored addresses of [playlistId]'s portal channels (their placeholders); read by a portal update only. */
+    fun channelUrls(playlistId: String): List<String> =
+        readableDatabase.rawQuery("SELECT url FROM channel WHERE playlist_id = ? AND url LIKE 'stalker://%'", arrayOf(playlistId)).use { c ->
+            ArrayList<String>(c.count.coerceAtLeast(0)).apply { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
     fun channelCount(playlistId: String): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM channel WHERE playlist_id = ?", arrayOf(playlistId)).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
@@ -762,12 +781,74 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             .also { recentProfileMade = it }
     }
 
+    // ---- Stalker portal identity values ([StalkerExtra]) -----------------------------------------------------------
+
+    /** Whether [STALKER_PORTAL] is there: null until made here or looked up ([hasStalker]). */
+    @Volatile private var stalkerMade: Boolean? = null
+    /** Whether [sweepStalker] ran in this process. */
+    @Volatile private var stalkerSwept = false
+
+    /** A Stalker playlist's identity values; all blank when none were saved. Never makes the table. */
+    fun stalkerExtra(playlistId: String): StalkerExtra {
+        val db = readableDatabase
+        if (!hasStalker(db)) return StalkerExtra()
+        return db.rawQuery(
+            "SELECT login, serial, device_id, device_id2, signature FROM $STALKER_PORTAL WHERE playlist_id = ?", arrayOf(playlistId),
+        ).use { c ->
+            if (c.moveToFirst()) StalkerExtra(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4)) else StalkerExtra()
+        }
+    }
+
+    /** Saves a Stalker playlist's identity values; all blank deletes its row (the table is made only to hold one). */
+    fun saveStalkerExtra(playlistId: String, e: StalkerExtra) {
+        val db = writableDatabase
+        if (e.isBlank) {
+            if (hasStalker(db)) db.delete(STALKER_PORTAL, "playlist_id = ?", arrayOf(playlistId))
+            return
+        }
+        ensureStalker(db)
+        val v = ContentValues().apply {
+            put("playlist_id", playlistId); put("login", e.login); put("serial", e.serial)
+            put("device_id", e.deviceId); put("device_id2", e.deviceId2); put("signature", e.signature)
+        }
+        db.insertWithOnConflict(STALKER_PORTAL, null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /**
+     * Deletes identity values whose playlist is gone (an older version deleted it, never knowing the table). Once a
+     * process, and only when the table is there.
+     */
+    fun sweepStalker() {
+        if (stalkerSwept) return
+        stalkerSwept = true
+        val db = writableDatabase
+        if (hasStalker(db)) db.execSQL("DELETE FROM $STALKER_PORTAL WHERE playlist_id NOT IN (SELECT id FROM playlist)")
+    }
+
+    private fun ensureStalker(db: SQLiteDatabase) {
+        if (stalkerMade == true) return
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $STALKER_PORTAL(playlist_id TEXT PRIMARY KEY, login TEXT NOT NULL DEFAULT '', " +
+                "serial TEXT NOT NULL DEFAULT '', device_id TEXT NOT NULL DEFAULT '', device_id2 TEXT NOT NULL DEFAULT '', " +
+                "signature TEXT NOT NULL DEFAULT '') WITHOUT ROWID",
+        )
+        stalkerMade = true
+    }
+
+    /** Whether [STALKER_PORTAL] was made: looked up once a process. */
+    private fun hasStalker(db: SQLiteDatabase): Boolean {
+        stalkerMade?.let { return it }
+        return db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(STALKER_PORTAL))
+            .use { it.moveToFirst() }
+            .also { stalkerMade = it }
+    }
+
     private fun bindOrNull(s: android.database.sqlite.SQLiteStatement, i: Int, v: String?) {
         if (v == null) s.bindNull(i) else s.bindString(i, v)
     }
 
     private fun playlistAt(c: Cursor) = Playlist(
-        id = c.getString(0), name = c.getString(1), kind = PlaylistKind.of(c.getString(2)), url = c.getString(3),
+        id = c.getString(0), name = c.getString(1), kind = PlaylistKind.read(c.getString(2), c.getString(4)), url = c.getString(3),
         username = c.getString(4), password = c.getString(5), epgUrl = c.getString(6), output = c.getString(7),
         includeLive = c.getInt(8) != 0, includeVod = c.getInt(9) != 0, position = c.getInt(10), updateHours = c.getInt(11),
         lastSync = c.getLong(12), lastStatus = c.getString(13), expiresAt = c.getLong(14), maxConnections = c.getInt(15),
@@ -787,6 +868,8 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         const val RECENT_KEEP = 11
         /** Live TV recents of the profiles other than the first ([noteRecent]); older versions never read it. */
         private const val RECENT_PROFILE = "recent_profile"
+        /** Stalker playlists' optional identity values ([StalkerExtra]); made on the first save of one, older versions never read it. */
+        private const val STALKER_PORTAL = "stalker_portal"
         private const val STAGING = "#new"
         private const val BATCH = 2_000
         private const val CHANNEL_COLS = "c.playlist_id, c.id, c.number, c.name, c.logo, c.group_id, c.url, c.epg_ref, c.archive_days, c.position"

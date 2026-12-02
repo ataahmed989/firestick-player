@@ -38,8 +38,9 @@ class WhatsNewTest {
         assertFalse(text.contains("http"))
         assertFalse(text.contains("1.0."))
         val newest = WhatsNew.parse(text).first()
-        assertEquals("Profiles", newest.heading)
-        assertEquals(5, newest.lines.size)
+        // A few plain lines under a heading (each release adds its own entry at the top).
+        assertTrue(newest.heading.isNotBlank())
+        assertTrue(newest.lines.size in 1..6)
         assertTrue(newest.lines.all { it.isNotBlank() && !it.startsWith("-") })
     }
 }
