@@ -238,6 +238,11 @@ class LiveSync private constructor(context: Context) {
                     Log.i(TAG, "Playlist ${p.id}: ${result.channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")
                     return true
                 }
+                PlaylistKind.STALKER -> {
+                    // Stand-in until the portal sync is built: nothing is fetched, nothing stored is changed.
+                    db.setPlaylistStatus(p.id, "Couldn't update: this playlist type isn't supported yet", syncedAt = null)
+                    return false
+                }
                 PlaylistKind.M3U -> {
                     if (!p.includeLive) {
                         db.applySync(p.id, ParsedPlaylist(emptyList(), emptyList()))
