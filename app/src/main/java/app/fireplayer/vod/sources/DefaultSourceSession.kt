@@ -53,6 +53,13 @@ internal class DefaultSourceSession(
     private val target: SourceTarget = request.target
     private val episode = target.episode != null
 
+    /**
+     * The profile this play began in, taken once: the copy last played is kept in its library ([library]) even when the
+     * profile is switched while it plays.
+     */
+    val profile: String = repo.profile()
+    private val library = repo.libraryFor(profile)
+
     override var list: SourceList? = request.list
         private set
 
@@ -280,7 +287,7 @@ internal class DefaultSourceSession(
         starts += source to offer
         if (kindLost) {
             kindLost = false
-            runCatching { repo.library.forgetReleases(target.title) }
+            runCatching { library.forgetReleases(target.title) }
         }
         // The copy that played, kept as the one the title was left on in place of what was kept before: its file (a
         // merged row's offer can be another re-upload than the row's first), or a copy of no release known by its key
@@ -289,10 +296,10 @@ internal class DefaultSourceSession(
             // What was kept before this copy (not this copy itself), put back if it isn't the whole film ([putBack]).
             if (last.key != keptFor) {
                 keptFor = last.key
-                releaseBefore = runCatching { repo.library.lastRelease(target.title, target.episode) }.getOrNull()
+                releaseBefore = runCatching { library.lastRelease(target.title, target.episode) }.getOrNull()
                     ?.takeIf { it.key != last.key }
             }
-            runCatching { repo.library.recordRelease(target.title, target.episode, last) }
+            runCatching { library.recordRelease(target.title, target.episode, last) }
         }
         // A copy found not to be the whole film is no Last used, as it isn't kept above ([notWhole]).
         repo.usedNow(target, source.key, releaseOf(source, offer), copyOf(source, offer)?.takeIf { source.key !in notWholeKeys })
@@ -505,8 +512,8 @@ internal class DefaultSourceSession(
         keptFor = null
         releaseBefore = null
         runCatching {
-            if (before != null) repo.library.recordRelease(target.title, target.episode, before)
-            else repo.library.forgetRelease(target.title, target.episode)
+            if (before != null) library.recordRelease(target.title, target.episode, before)
+            else library.forgetRelease(target.title, target.episode)
         }
     }
 

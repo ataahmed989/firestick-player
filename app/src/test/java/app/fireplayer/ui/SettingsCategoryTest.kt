@@ -10,7 +10,7 @@ class SettingsCategoryTest {
         assertEquals(
             listOf(
                 "Playlists & EPG", "Live TV", "Picture-in-picture", "Playback", "Remote & skipping", "Subtitles & audio", "Look",
-                "Accounts & services", "Rows", "Home Header", "Add-ons", "This TV", "TiviMate titles", "App",
+                "Accounts & services", "Rows", "Home Header", "Add-ons", "This TV", "TiviMate titles", "Profiles", "App",
             ),
             SettingsCategory.entries.map { it.title },
         )
@@ -84,6 +84,10 @@ class SettingsCategoryTest {
             // Look: the three glasses, each a dropdown of its Tint and Dimness, the row that keeps their changes, and
             // the row that puts them back.
             "App glass", "Rail, cards & header", "Playback glass", "Save", "Reset to defaults",
+            // Profiles: the profile to start with, and the profiles themselves.
+            "Start with", "Manage profiles",
+            // App: what the update installed brought.
+            "What's new",
         )
         val kept = before.map { renamed[it] ?: it }
         val now = SettingsCategory.entries.flatMap { it.settings }.toSet()
@@ -119,11 +123,20 @@ class SettingsCategoryTest {
     private fun columns(rows: Int, screenDp: Int) =
         SettingsCategory.columnsFor(rows, screenDp, rowDp = 44, gapDp = 8, titleDp = 50, edgeDp = 27)
 
-    @Test fun theSettingsTabStillTakesTwoColumnsWithPictureInPicture() {
-        // Fourteen categories and Open a link: two columns, eight and seven, eight to a column at most on the Fire TV.
-        assertEquals(15, SettingsCategory.entries.size + 1)
-        assertEquals(2, columns(15, 540))
-        assertEquals(listOf(8, 7), SettingsCategory.inColumns((1..15).toList(), 2).map { it.size })
+    @Test fun theSettingsTabStillTakesTwoColumnsWithProfiles() {
+        // Fifteen categories and Open a link: two full columns of eight, eight to a column at most on the Fire TV.
+        assertEquals(16, SettingsCategory.entries.size + 1)
+        assertEquals(2, columns(16, 540))
+        assertEquals(listOf(8, 8), SettingsCategory.inColumns((1..16).toList(), 2).map { it.size })
+    }
+
+    @Test fun profilesSitJustBeforeAppWithTheirOwnIcon() {
+        val all = SettingsCategory.entries
+        assertEquals(all.indexOf(SettingsCategory.APP) - 1, all.indexOf(SettingsCategory.PROFILES))
+        assertEquals(listOf("Start with", "Manage profiles"), SettingsCategory.PROFILES.settings)
+        assertEquals(listOf("Check for updates", "What's new"), SettingsCategory.APP.settings)
+        assertEquals(1, all.count { it.icon == SettingsCategory.PROFILES.icon })
+        assertEquals(all.size, all.map { it.title }.toSet().size)
     }
 
     @Test fun tenRowsTakeTwoColumnsOnTheFireTv() {

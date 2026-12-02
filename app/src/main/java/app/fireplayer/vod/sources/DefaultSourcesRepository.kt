@@ -37,6 +37,7 @@ import app.fireplayer.vod.ThisTv
 import app.fireplayer.vod.TitleDetails
 import app.fireplayer.vod.TvPlan
 import app.fireplayer.vod.data.VodRepositories
+import app.fireplayer.profiles.ProfileRules
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -97,7 +98,17 @@ class DefaultSourcesRepository(
     private val log: (String) -> Unit = { android.util.Log.i(SourceLog.TAG, it) },
     /** A film's player is up ([app.fireplayer.player.FilmRoom.film]): no link is checked ahead then ([prepare]). */
     private val filmPlays: () -> Boolean = { false },
+    /** The profile in use ([app.fireplayer.vod.data.DefaultVodRepository.profile]): a session keeps the one it began in. */
+    private val activeProfile: () -> String = { ProfileRules.FIRST },
+    /** What a play records into, for each profile ([libraryFor]); [library] for every one where there are no profiles. */
+    private val profileLibrary: ((String) -> PlaybackLibrary)? = null,
 ) : SourcesRepository {
+
+    /** The profile in use now: a session ([DefaultSourceSession.profile]) takes it once, when it's made. */
+    fun profile(): String = activeProfile()
+
+    /** Where a play begun in [profile] records, whatever profile is in use by the time it does. */
+    fun libraryFor(profile: String): PlaybackLibrary = profileLibrary?.invoke(profile) ?: library
 
     private class Answer(val parsed: ParsedAnswer, val keepUntil: Long)
 
@@ -718,7 +729,8 @@ class DefaultSourcesRepository(
                 addons = vault,
                 links = vault::link,
                 thisTv = tv,
-                library = RecordedLibrary(vod.library),
+                // The profile in use's library, whichever it is at the time of each call (Continue cards, title pages).
+                library = ActiveRecordedLibrary(vod),
                 http = StreamsHttp.URL_STREAMS,
                 linkCheck = LinkCheck(LinkCheck.URL_HOP, online, SystemClock::elapsedRealtime),
                 budget = Budget(object : Budget.Store {
@@ -747,6 +759,8 @@ class DefaultSourcesRepository(
                 preferredMbps = { viewer.preferredMbps.toDouble() },
                 checks = checks,
                 filmPlays = { FilmRoom.film != null },
+                activeProfile = { vod.profile },
+                profileLibrary = { id -> RecordedLibrary(vod.libraryOf(id)) },
             )
             engine = made
             // A new plan for this TV (Settings › This TV): the lists kept in memory rank again; and as a title's own
@@ -787,4 +801,34 @@ class DefaultSourcesRepository(
             }
         }
     }
+}
+
+/**
+ * What the pages read of the copies last played (Continue cards, title pages): the library of the profile in use at the
+ * time of each call ([app.fireplayer.vod.data.DefaultVodRepository.library]). A play records through the library of the
+ * profile it began in instead ([DefaultSourcesRepository.libraryFor]).
+ */
+internal class ActiveRecordedLibrary(private val vod: app.fireplayer.vod.data.DefaultVodRepository) : PlaybackLibrary {
+    /** The recorder of the library last asked for, kept while that library is the one in use. */
+    @Volatile private var last: Pair<app.fireplayer.vod.data.VodLibrary, RecordedLibrary>? = null
+
+    private fun now(): RecordedLibrary {
+        val lib = vod.library
+        last?.takeIf { it.first === lib }?.let { return it.second }
+        return RecordedLibrary(lib).also { last = lib to it }
+    }
+
+    override fun lastRelease(title: app.fireplayer.vod.Title, episode: app.fireplayer.vod.EpisodeRef?) = now().lastRelease(title, episode)
+
+    override fun recordRelease(title: app.fireplayer.vod.Title, episode: app.fireplayer.vod.EpisodeRef?, release: app.fireplayer.vod.LastRelease) =
+        now().recordRelease(title, episode, release)
+
+    override fun forgetReleases(title: app.fireplayer.vod.Title) = now().forgetReleases(title)
+
+    override fun forgetRelease(title: app.fireplayer.vod.Title, episode: app.fireplayer.vod.EpisodeRef?) = now().forgetRelease(title, episode)
+
+    override fun recordPlayback(
+        title: app.fireplayer.vod.Title, episode: app.fireplayer.vod.EpisodeRef?, positionMs: Long, durationMs: Long,
+        creditsAtMs: Long?, sceneAtMs: Long?,
+    ) = now().recordPlayback(title, episode, positionMs, durationMs, creditsAtMs, sceneAtMs)
 }

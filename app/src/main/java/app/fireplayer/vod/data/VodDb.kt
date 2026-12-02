@@ -22,8 +22,11 @@ import org.json.JSONObject
  * (the title left Continue Watching): what a resume plays, not a list to sync. A copy whose add-on gave no info hash is
  * kept in the same columns, its key ([app.fireplayer.vod.sources.CopyKey]) as the hash and -1 as the file index: no
  * schema change, and a version that knows no such key reads no release from it ([app.fireplayer.vod.ReleaseKey.of]).
+ *
+ * A profile other than the first has its own file of the same schema ([app.fireplayer.profiles.ProfileRules.vodDbName]):
+ * only the name differs.
  */
-class VodDb(context: Context) : SQLiteOpenHelper(context, "vod.db", null, VERSION), LibraryStore, IdStore {
+class VodDb(context: Context, name: String = "vod.db") : SQLiteOpenHelper(context, name, null, VERSION), LibraryStore, IdStore {
 
     init {
         setWriteAheadLoggingEnabled(true)

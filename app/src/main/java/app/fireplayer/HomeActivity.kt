@@ -35,9 +35,13 @@ import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.LivePicture
 import app.fireplayer.live.ui.LiveSettings
 import app.fireplayer.playback.PlayerHost
+import app.fireplayer.profiles.ProfileChange
+import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import app.fireplayer.player.PausedRoom
 import app.fireplayer.player.PictureFit
 import app.fireplayer.shell.NavRail
+import app.fireplayer.shell.ProfilePicker
 import app.fireplayer.shell.Tokens
 import app.fireplayer.shell.WallpaperView
 import app.fireplayer.subs.SubtitlePresets
@@ -46,6 +50,8 @@ import app.fireplayer.titles.TitleService
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.PageRow
+import app.fireplayer.ui.ProfileCircle
+import app.fireplayer.ui.ProfileWindows
 import app.fireplayer.ui.GlassBackdrop
 import app.fireplayer.ui.GlassBakes
 import app.fireplayer.ui.GlassSource
@@ -62,6 +68,7 @@ import app.fireplayer.vod.play.FilmMode
 import app.fireplayer.vod.play.VodLaunch
 import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
+import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.data.Services
 import app.fireplayer.vod.ui.VodPage
 import app.fireplayer.vod.ui.VodPages
@@ -183,6 +190,23 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             if (Glass.on) applyLook()
         }
 
+        // Who's watching: asked only at a cold start, with two or more profiles and none chosen to start with. The
+        // player's Search bubble starting this screen (after a Glass Home resume chose the profile) neither asks nor
+        // applies the profile to start with. Otherwise the profile is settled now, before anything reads it (the rail's
+        // shortcuts, Live TV's recents, the library made with the first page). One profile: one cached read, no write.
+        val profiles = Profiles.of(this)
+        val cold = savedInstanceState == null && !intent.getBooleanExtra(EXTRA_SEARCH, false)
+        val profileList = profiles.list()
+        val ask = ProfileRules.asksAtStart(cold, profileList.size, profiles.start(), profileList)
+        if (!ask) {
+            if (cold) profiles.setCurrent(profiles.start() ?: profiles.current().id)
+            val id = profiles.current().id
+            appliedProfile = id
+            // A library made earlier in this process (Glass Home's reads) may be on another profile.
+            if (profiles.everAdded()) runCatching { VodRepositories.repository(this) }.getOrNull()?.let { if (it.profile != id) it.useProfile(id) }
+        }
+        profiles.addListener(profileListener)
+
         rail = NavRail(this, tokens)
         // Always as wide as the widened rail: it draws its window inside that, so widening lays nothing out.
         findViewById<FrameLayout>(R.id.rail_host).addView(rail, FrameLayout.LayoutParams(rail.viewWidth, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -192,8 +216,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             val picked = railServices.getOrNull(NavRail.SERVICE_TABS.indexOf(tab))
             if (picked != null) showService(picked) else showTab(tab)
         }
-        showRailServices()
+        if (!ask) showRailServices()
         rail.onEnterPage = { focusPage() }
+        rail.onProfile = { openPicker(atStart = false) }
+        showRailProfile()
         root.viewTreeObserver.addOnGlobalFocusChangeListener(focusWatcher)
 
         live = LivePage(this, this)
@@ -251,9 +277,20 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 android.util.Log.i("FirePlayerFilmMode", "Film mode: $pages hidden pages and $glass glass drawings let go")
             }
         })
-        // Home is the start page; Live TV is one press away on the rail.
-        showTab(NavRail.Tab.HOME)
-        root.post { focusPage() }
+        if (ask) {
+            // Home stays unmade until a profile is picked; selected meanwhile, so the start doesn't play Live TV.
+            rail.setSelected(NavRail.Tab.HOME)
+            setRailShown(false, 0L)
+            // Under it, Home's state (as showTab leaves it): Live TV's page and the Settings tab's hidden, so nothing
+            // there can take the focus the picker hands back when it goes (Live TV's guide, focused, slid the rail away).
+            live.root.visibility = View.GONE
+            settingsPage.visibility = View.GONE
+            openPicker(atStart = true)
+        } else {
+            // Home is the start page; Live TV is one press away on the rail.
+            showTab(NavRail.Tab.HOME)
+            root.post { focusPage() }
+        }
 
         // A test build is signed differently from the releases, so a release can't install over it: don't offer one.
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -275,7 +312,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         launchedAt = Long.MIN_VALUE / 2
         // This screen's surface shows live again (another instance may have taken it meanwhile).
         player.attach(surface)
-        if (rail.selected == NavRail.Tab.LIVE) live.start()
+        if (rail.selected == NavRail.Tab.LIVE && picker == null) live.start()
         // The live picture on Home or Search when the screen stopped comes back with it, its sound as it was.
         if (pipResume) {
             pipResume = false
@@ -395,6 +432,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     override fun onDestroy() {
+        Profiles.of(this).removeListener(profileListener)
+        picker?.release()
         root.viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatcher)
         root.removeCallbacks(liveRowDwell)
         root.removeCallbacks(busyCheck)
@@ -452,7 +491,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The player's Search and App Settings window chose Search: the film has ended, Search opens here. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_SEARCH, false)) openSearch(SearchKind.VOD)
+        if (intent.getBooleanExtra(EXTRA_SEARCH, false)) {
+            // Back from a film the player played for a profile (Glass Home's resume chose it): that one, no picker.
+            if (picker != null) takeCurrentProfile()
+            openSearch(SearchKind.VOD)
+        }
     }
 
     /** Live TV search: the channel plays full screen ([at] null), or the guide shows it (a later programme). */
@@ -777,6 +820,183 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (panel.isOpen) {
             Glass.overlay(panel.root, Glass.Kind.PANEL)
             panel.refresh()
+        }
+    }
+
+    // ---- Profiles ---------------------------------------------------------------------------------------------------
+
+    /** "Who's watching?" while it shows. */
+    private var picker: ProfilePicker? = null
+    /** It was shown at the start (Back leaves the app), not from the rail (Back closes it). */
+    private var pickerAtStart = false
+    /** The captions were showing when the picker covered them. */
+    private var captionsUnderPicker = false
+    /** The live picture was on Home or Search when the rail's picker stopped it, and its sound was off. */
+    private var pipUnderPicker = false
+    private var pipUnderPickerMuted = false
+    /** The profile this screen shows ([applyProfile]); null while the picker at the start waits for one. */
+    private var appliedProfile: String? = null
+    /** The rail's circle: the picture decoded for it, and for which profile and picture stamp. */
+    private var railPicture: android.graphics.Bitmap? = null
+    private var railPictureKey: String? = null
+
+    /** Profiles changed, here or elsewhere (a Glass Home resume in the player, a profile deleted in a settings window). */
+    private val profileListener: (ProfileChange) -> Unit = { change ->
+        val profiles = Profiles.of(this)
+        when (change.what) {
+            // With the picker up, it's the one to choose; otherwise the screen follows at once.
+            ProfileChange.What.CURRENT -> if (picker != null) refreshPicker() else applyProfile(profiles.current().id)
+            ProfileChange.What.LIST -> {
+                showRailProfile()
+                refreshPicker()
+            }
+            ProfileChange.What.START -> Unit
+        }
+    }
+
+    /**
+     * The picker. From the rail ([atStart] false), the playing channel stops first, as when Live TV is left for another
+     * tab. The pages under it are hidden while it covers them.
+     */
+    private fun openPicker(atStart: Boolean) {
+        if (picker != null) return
+        if (!atStart) {
+            if (rail.selected == NavRail.Tab.LIVE) {
+                live.endMultiview()
+                live.leave(keepPlaying = false)
+                placeVideo(null, 0f, false)
+            } else {
+                // The live picture on Home or Search stops as the screen stopping stops it: a picker closed without a
+                // switch brings it back ([closePicker]).
+                pipUnderPicker = pipOn
+                pipUnderPickerMuted = pipMuted
+                stopPip(closed = false)
+            }
+        }
+        pickerAtStart = atStart
+        val p = ProfilePicker(
+            this, tokens,
+            onPick = { id -> pickProfile(id) },
+            onAdd = { settingsPanels.profileWindows.add { made -> openPickerWindow(ProfileWindows.EDIT, made.id) } },
+            onManage = { openPickerWindow(ProfileWindows.MANAGE, null) },
+        )
+        // Under the settings window and the small windows, over everything else.
+        root.addView(p, root.indexOfChild(panel.root), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        picker = p
+        val profiles = Profiles.of(this)
+        p.show(profiles.list(), focus = profiles.current().id)
+        // At the start the screen isn't shown yet: the selection is put on the circle again once it is.
+        root.post { if (picker === p && !p.hasFocus() && !panel.isOpen) p.focusProfile(Profiles.of(this).current().id) }
+        pages.visibility = View.INVISIBLE
+        captionsUnderPicker = captions.visibility == View.VISIBLE
+        if (captionsUnderPicker) captions.visibility = View.INVISIBLE
+    }
+
+    /** Manage profiles, or a new profile's Edit profile, over the picker; the selection comes back to the picker after. */
+    private fun openPickerWindow(title: String, id: String?) {
+        panel.open(title, onClose = { if (id != null) picker?.focusProfile(id) else picker?.focusManage() }, wide = id != null) {
+            if (id != null) settingsPanels.profileWindows.renderEdit(this, id) else settingsPanels.profileWindows.renderManage(this)
+        }
+    }
+
+    private fun refreshPicker() {
+        val p = picker ?: return
+        p.show(Profiles.of(this).list())
+    }
+
+    /** OK on a profile in the picker. */
+    private fun pickProfile(id: String) {
+        // Saved first; with the picker up, its listener only redraws the picker.
+        Profiles.of(this).setCurrent(id)
+        closePicker()
+    }
+
+    /**
+     * The picker goes (Back from the rail's, or a profile picked). The current profile is applied when the screen or the
+     * library isn't on it (a pick of another, or a switch made while the picker showed: a Glass Home resume, the profile
+     * in use deleted); otherwise back where it was.
+     */
+    private fun closePicker() {
+        val now = Profiles.of(this).current().id
+        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) {
+            applyProfile(now)
+            return
+        }
+        val pipBack = pipUnderPicker
+        removePicker()
+        // Live TV starts again as when its tab is shown; the live picture comes back as with the screen (onStart).
+        if (rail.selected == NavRail.Tab.LIVE) {
+            showTab(NavRail.Tab.LIVE)
+        } else if (pipBack) {
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
+            if (back) showPip(fresh = false, muted = pipUnderPickerMuted) else placeVideo(null, 0f, false)
+        }
+        rail.focusProfile()
+    }
+
+    /** The picker goes, the current profile shown (a film's return to Search while it waited). */
+    private fun takeCurrentProfile() {
+        val now = Profiles.of(this).current().id
+        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) applyProfile(now) else removePicker()
+    }
+
+    private fun removePicker() {
+        val p = picker ?: return
+        picker = null
+        pipUnderPicker = false
+        p.release()
+        // The start's picker hid the rail: it shows again first, so the focus the picker held passes to it (as from the
+        // rail's picker) and not to whatever the page under the picker has.
+        if (pickerAtStart) setRailShown(true, 0L)
+        root.removeView(p)
+        pages.visibility = View.VISIBLE
+        if (captionsUnderPicker) captions.visibility = View.VISIBLE
+        captionsUnderPicker = false
+    }
+
+    /**
+     * Profile [id] is now the one shown: its library, Home's services order and the rail's shortcuts, its pages made again
+     * (the snapshot kept for a film's return is of the last one's Home), and the rail's circle. From the picker, or while
+     * a film page shows, Home opens on it. Once per switch: nothing happens for the profile applied last while the library
+     * is on it too.
+     */
+    private fun applyProfile(id: String) {
+        if (!ProfileRules.needsApply(id, appliedProfile, VodRepositories.existing()?.profile)) return
+        appliedProfile = id
+        val fromPicker = picker != null
+        removePicker()
+        runCatching { VodRepositories.repository(this) }.getOrNull()?.let {
+            it.useProfile(id)
+            it.rowSettings.servicesReloaded()
+        }
+        showRailServices()
+        vodPages.releaseAll()
+        filmMode.forgetSnapshot()
+        val home = fromPicker || vodPages.isVodTab(rail.selected)
+        if (home) {
+            serviceFrom = null
+            studio = null
+            showTab(NavRail.Tab.HOME)
+        }
+        showRailProfile()
+        if (home && !panel.isOpen) focusPage()
+    }
+
+    /** The rail's profile row: the current profile, its picture decoded (small, off the main thread) when it has one. */
+    private fun showRailProfile() {
+        val p = Profiles.of(this).current()
+        val key = if (p.pic != 0L) "${p.id}:${p.pic}" else null
+        if (key == null || key != railPictureKey) railPicture = null
+        rail.setProfile(p, railPicture)
+        if (key == null || key == railPictureKey) {
+            railPictureKey = key
+            return
+        }
+        railPictureKey = key
+        ProfileCircle.load(this, p, RAIL_PICTURE_SAMPLE) { bmp ->
+            if (isDestroyed || railPictureKey != key) return@load
+            railPicture = bmp
+            rail.setProfile(Profiles.of(this).current(), bmp)
         }
     }
 
@@ -1587,6 +1807,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             if (event.action == KeyEvent.ACTION_UP) consumeBackUp = false
             return true
         }
+        // The picker takes every key (its windows theirs): Back closes it, or leaves the app at the start.
+        if (picker != null) return pickerKey(event, isBack)
         if (event.action == KeyEvent.ACTION_DOWN && rail.selected == NavRail.Tab.LIVE) live.noteKey()
         // Channel ▲ / ▼ change the playing channel wherever it plays ("Channel buttons only"; a dialog keeps them): on
         // Live TV, and in the live picture on Home and Search.
@@ -1629,6 +1851,43 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             }
         }
         if (!panel.isOpen) return super.dispatchKeyEvent(event)
+        return windowKey(event)
+    }
+
+    /** Keys while the picker shows: a window over it has them first; otherwise the picker, Back and nothing else. */
+    private fun pickerKey(event: KeyEvent, isBack: Boolean): Boolean {
+        if (panel.isOpen) {
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) panel.close()
+                return true
+            }
+            if (isBack) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    consumeBackUp = true
+                    panel.back()
+                }
+                return true
+            }
+            return windowKey(event)
+        }
+        if (isBack) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (pickerAtStart) finish() else closePicker()
+            }
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode in MEDIA_KEYS) return true
+        // The selection is the picker's: brought back to it if it went anywhere else.
+        val p = picker
+        if (p != null && !p.hasFocus()) {
+            if (event.action == KeyEvent.ACTION_DOWN) p.focusProfile(Profiles.of(this).current().id)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Keys while the settings window is open: its rows', focus kept inside it. */
+    private fun windowKey(event: KeyEvent): Boolean {
         val before = currentFocus
         val handled = super.dispatchKeyEvent(event)
         // Keep focus inside the window while it's open.
@@ -1662,6 +1921,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     companion object {
+        /** The rail's circle: the saved 320 px picture at a quarter, about 80 px. */
+        private const val RAIL_PICTURE_SAMPLE = 4
+
         /** How long focus rests on the rail's Live TV before the live picture's video is brought back (longer than a pass). */
         private const val LIVE_ROW_DWELL_MS = 500L
 

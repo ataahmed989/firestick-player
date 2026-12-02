@@ -40,6 +40,7 @@ import app.fireplayer.ui.GlassSource
 import app.fireplayer.ui.GlassStyle
 import app.fireplayer.ui.ListMath
 import app.fireplayer.ui.PageGlass
+import android.widget.FrameLayout.LayoutParams as FrameParams
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -89,11 +90,15 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     var onTab: ((Tab) -> Unit)? = null
     /** Right from the rail: into the page. */
     var onEnterPage: (() -> Unit)? = null
+    /** OK on the profile's row: the picker, to switch profile. */
+    var onProfile: (() -> Unit)? = null
 
     private val brandMark: ImageView
     private val items = LinkedHashMap<Tab, TabRow>()
-    /** The tabs from the top down, for drawing the chosen one's white. */
-    private val rows = ArrayList<TabRow>()
+    /** The profile's row and the tabs, from the top down, for drawing the chosen one's white. */
+    private val rows = ArrayList<View>()
+    /** The profile's row under the brand: its circle and name, and "Switch profile" under the name while it's selected. */
+    private val profileRow: ProfileRow
     /** The brand's name and the tabs' labels: seen only while the rail is wider than its icons. */
     private val words = ArrayList<TextView>()
     var selected: Tab = Tab.LIVE
@@ -191,6 +196,11 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         brand.addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = t.dp(12) })
         addView(brand, LayoutParams(LayoutParams.MATCH_PARENT, t.dp(RailShape.BRAND_DP)).apply { bottomMargin = t.dp(RailShape.BRAND_GAP_DP) })
 
+        profileRow = ProfileRow(context)
+        rows += profileRow
+        words += profileRow.name
+        addView(profileRow, LayoutParams(LayoutParams.MATCH_PARENT, t.dp(RailShape.PROFILE_DP)).apply { bottomMargin = t.dp(RailShape.PROFILE_GAP_DP) })
+
         for (tab in Tab.values()) {
             if (tab == Tab.SETTINGS) addView(View(context), LayoutParams(1, 0, 1f)) // Settings at the bottom
             val row = item(tab)
@@ -206,11 +216,14 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         setSelected(Tab.LIVE)
     }
 
+    /** A tab's words and icon: blue while focused or chosen. */
+    private fun rowColors() = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
+        intArrayOf(t.accent, t.accent, t.text),
+    )
+
     private fun item(tab: Tab): TabRow {
-        val colors = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-            intArrayOf(t.accent, t.accent, t.text),
-        )
+        val colors = rowColors()
         val label = t.label(context, 16f, t.semibold).apply {
             text = tab.label
             setTextColor(colors)
@@ -286,6 +299,77 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         }
     }
 
+    /**
+     * The profile's row: a 28 dp circle where the tabs' icons are and the name where their labels are, as tall as a tab
+     * and lit the same way. While it's selected the name moves up a little and "Switch profile" shows under it; nothing
+     * is laid out again or moves on its own for that. Its keys: OK the picker, Right into the page, Down the first tab,
+     * Up round to the last (Settings; held, it stays).
+     */
+    private inner class ProfileRow(context: Context) : android.widget.FrameLayout(context) {
+        val circle = app.fireplayer.ui.ProfileCircle(context)
+        val name: TextView = t.label(context, 16f, t.semibold).apply {
+            setTextColor(rowColors())
+            isDuplicateParentStateEnabled = true
+        }
+        val sub: TextView = t.label(context, Tokens.HOLD_DETAIL_SP, t.regular, SUB_INK).apply {
+            text = "Switch profile"
+            visibility = INVISIBLE
+            translationY = t.dpf(SUB_DROP_DP)
+        }
+
+        init {
+            isFocusable = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
+            addView(circle, FrameParams(t.dp(CIRCLE_DP), t.dp(CIRCLE_DP), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = t.dp(8) })
+            // Where the tabs' labels are, cut short at the widened rail's edge.
+            fun wordsAt() = FrameParams(FrameParams.MATCH_PARENT, FrameParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.START).apply {
+                leftMargin = t.dp(47)
+                rightMargin = t.dp(12)
+            }
+            addView(name, wordsAt())
+            addView(sub, wordsAt())
+            setOnClickListener { onProfile?.invoke() }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener isRailKey(keyCode)
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { onEnterPage?.invoke(); true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { visibleTabs().firstOrNull()?.let { items[it]?.requestFocus() }; true }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (event.repeatCount == 0) visibleTabs().lastOrNull()?.let { items[it]?.requestFocus() }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> true
+                    else -> false
+                }
+            }
+        }
+
+        override fun getFocusedRect(r: Rect) = r.set(0, 0, tabWidth, height)
+
+        override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+            super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+            name.translationY = if (gainFocus) -t.dpf(NAME_LIFT_DP) else 0f
+            sub.visibility = if (gainFocus) VISIBLE else INVISIBLE
+            wake()
+        }
+    }
+
+    private fun visibleTabs(): List<Tab> = items.filter { it.value.visibility == VISIBLE }.keys.toList()
+
+    /** The profile in use on the profile's row: its name, and its circle ([picture] null: its colour and initials). */
+    fun setProfile(p: app.fireplayer.profiles.Profile, picture: Bitmap?) {
+        profileRow.circle.set(p, picture)
+        if (profileRow.name.text.toString() != p.name) {
+            profileRow.name.text = p.name
+            profileRow.contentDescription = p.name
+        }
+    }
+
+    /** Focus on the profile's row (back from the picker). */
+    fun focusProfile() {
+        profileRow.requestFocus()
+    }
+
     private fun isRailKey(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
         keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
 
@@ -296,12 +380,19 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     }
 
     /**
-     * Up/Down: the previous or next tab. Down from the last tab goes round to the first and Up from the first to the
-     * last; [held], it stops there instead (holding the D-pad doesn't go round and round).
+     * Up/Down: the previous or next tab. Up from the first tab is the profile's row (held too: it's the end), and Down
+     * from the last (Settings) goes round to it, so the loop is the same both ways; [held], Down stops at Settings
+     * instead (holding the D-pad doesn't go round and round).
      */
     private fun step(from: Tab, down: Boolean, held: Boolean) {
-        val tabs = items.filter { it.value.visibility == VISIBLE }.keys.toList()
-        val to = ListMath.step(tabs.indexOf(from), tabs.size, down, held) { true }
+        val tabs = visibleTabs()
+        val i = tabs.indexOf(from)
+        if (!down && i == 0) return focusProfile()
+        if (down && i == tabs.size - 1) {
+            if (!held) focusProfile()
+            return
+        }
+        val to = ListMath.step(i, tabs.size, down, held) { true }
         if (to >= 0) items[tabs[to]]?.requestFocus()
     }
 
@@ -495,6 +586,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                 word.alpha = alpha
                 word.translationX = slide
             }
+            // "Switch profile" fades and slides with the name above it (it shows only while its row is selected).
+            profileRow.sub.alpha = alpha
+            profileRow.sub.translationX = slide
             // Not there at all while nothing of them shows (never GONE: that would lay the rail out again).
             val show = alpha > 0f
             if (show != wordsShown) {
@@ -986,6 +1080,13 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         const val SIDE_DP = 7
         /** Widened as a floating window: the tabs (and the white of the chosen one) keep this much clear of its edges. */
         const val WINDOW_PAD_DP = 10
+
+        /** The profile's row: its circle, how far its name moves up while it's selected, and the line under it then. */
+        private const val CIRCLE_DP = 28
+        private const val NAME_LIFT_DP = 7f
+        private const val SUB_DROP_DP = 9f
+        /** "Switch profile": on the selected row's white, the dark words' colour at the strength a held row's detail line has. */
+        private val SUB_INK = ((Tokens.HOLD_DETAIL_ALPHA * 255).toInt() shl 24) or 0x111315
     }
 }
 
@@ -1008,11 +1109,14 @@ object RailShape {
     // The column, from the top: the brand's row, the gap under it, then each tab and the gap under it, Settings' at
     // the bottom. With every tab there (both service shortcuts too) it fills the screen's height to the dp, Settings'
     // white [settingsClearanceDp] clear of the floating window's bottom edge.
-    const val TOP_DP = 22
+    const val TOP_DP = 16
     const val BRAND_DP = 44
-    const val BRAND_GAP_DP = 8
-    const val TAB_DP = 44
-    const val TAB_GAP_DP = 6
+    const val BRAND_GAP_DP = 4
+    /** The profile's row under the brand (its circle and name), and the gap under it. */
+    const val PROFILE_DP = 42
+    const val PROFILE_GAP_DP = 4
+    const val TAB_DP = 42
+    const val TAB_GAP_DP = 4
     const val BOTTOM_DP = 16
 
     /** The tabs there are at most: Search to Live TV, the two service shortcuts and Settings. */
@@ -1025,7 +1129,7 @@ object RailShape {
      */
     fun settingsClearanceDp(heightDp: Float, tabs: Int): Float {
         val atBottom = heightDp - BOTTOM_DP - TAB_GAP_DP
-        val underTabs = (TOP_DP + BRAND_DP + BRAND_GAP_DP + (tabs - 1) * (TAB_DP + TAB_GAP_DP) + TAB_DP).toFloat()
+        val underTabs = (TOP_DP + BRAND_DP + BRAND_GAP_DP + PROFILE_DP + PROFILE_GAP_DP + (tabs - 1) * (TAB_DP + TAB_GAP_DP) + TAB_DP).toFloat()
         return heightDp - FLOAT_END_DP - max(atBottom, underTabs)
     }
 

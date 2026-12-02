@@ -586,6 +586,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // ---- A film or episode from the add-ons (Films & Shows step 3; design-brief.md §6.5) ----
     /** The play from the add-ons this player runs (stages 2-4), or null for any other video. */
     private var source: SourcePlayback? = null
+
+    /** The profile the film or episode began in ([startSourcePlay]): what it records and keeps goes there. */
+    private var playProfile: String = app.fireplayer.profiles.ProfileRules.FIRST
     private var sourceToken: String? = null
     private var sourcesPanel: SourcesPanel? = null
     private var nextLookup: app.fireplayer.vod.Cancel? = null
@@ -776,7 +779,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             val chosen = intent.action == ContinueWatching.ACTION_PLAY_EPISODE
             val now = SystemClock.elapsedRealtime()
             val request = try {
-                VodContinue.request(this, rowId, if (chosen) intent.getStringExtra(ContinueWatching.EXTRA_EPISODE_ID) else null)
+                // The profile the row came from (an older Glass Home names none: the first) is FirePlayer's from now on,
+                // and the play records into it. A TiviMate or other app's row (below) never changes it.
+                val profiles = app.fireplayer.profiles.Profiles.of(this)
+                val profile = app.fireplayer.profiles.ProfileRules.resolve(intent.getStringExtra(ContinueWatching.EXTRA_PROFILE), profiles.list())
+                profiles.setCurrent(profile)
+                app.fireplayer.vod.data.VodRepositories.repository(this).useProfile(profile)
+                VodContinue.request(this, rowId, if (chosen) intent.getStringExtra(ContinueWatching.EXTRA_EPISODE_ID) else null, profile)
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "Couldn't resume from Glass Home: ${e.javaClass.simpleName}")
                 null
@@ -5168,7 +5177,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         chosenSubs = false
         if (!ResumeTracks.applies(s.request)) return
         val target = s.request.target
-        val store = KeptTracks.of(this)
+        val store = KeptTracks.of(this, playProfile)
         val read = FutureTask { runCatching { store.read(target.title.kind, target.streamId) }.getOrNull() }
         resumeRead = read
         runCatching {
@@ -5219,7 +5228,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val target = source?.request?.target ?: return
         if (currentEntry()?.storeKey == null || (audio == null && subs == null)) return
         val now = System.currentTimeMillis()
-        runCatching { KeptTracks.of(this).chose(target.title.kind, target.streamId, audio, subs, now) }
+        runCatching { KeptTracks.of(this, playProfile).chose(target.title.kind, target.streamId, audio, subs, now) }
     }
 
     /** What a resume is still to put back of a kind chosen by hand in this play isn't any more. */
@@ -6702,7 +6711,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // The link check begun at OK, while this screen came up; none after a restart of the screen (a fresh one then).
         val early = PlayHandoff.takeEarly(sourceToken)
         launchNote = if (early != null) "link check began ${now - early.startedAt} ms before the screen" else ""
-        val s = SourcePlayback(request, early?.session ?: repo.session(request), repo.library, MainTicker, sourceHost, early)
+        val session = early?.session ?: repo.session(request)
+        // The profile the session began in (taken at OK on the page, or now): the play records into its library only.
+        playProfile = (session as? app.fireplayer.vod.sources.DefaultSourceSession)?.profile ?: app.fireplayer.profiles.ProfileRules.FIRST
+        val library = (repo as? app.fireplayer.vod.sources.DefaultSourcesRepository)?.libraryFor(playProfile) ?: repo.library
+        val s = SourcePlayback(request, session, library, MainTicker, sourceHost, early)
         source = s
         vodFix = matchFixes.vodTitle(request.target.title.id)
         buffering.visibility = View.VISIBLE

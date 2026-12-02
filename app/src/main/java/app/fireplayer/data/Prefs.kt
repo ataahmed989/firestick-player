@@ -2,6 +2,7 @@ package app.fireplayer.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.fireplayer.profiles.Profiles
 
 /**
  * All user settings, stored in one SharedPreferences file ([Settings]: each change is on the disk at once); the keys and
@@ -35,20 +36,23 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("pip_sound", app.fireplayer.live.ui.PipRules.SOUND_DEFAULT)
         set(v) = sp.edit().putBoolean("pip_sound", v).apply()
 
+    /** Whose rail shortcuts these are: the current profile's ([Profiles.key]; the first profile's keys are today's). */
+    private val profiles = Profiles.of(context)
+
     /** The streaming-service pages visited last, newest first ([app.fireplayer.vod.data.Services.encode]): the rail's two. */
     var recentServices: String
-        get() = sp.getString("recent_services", "") ?: ""
-        set(v) = sp.edit().putString("recent_services", v).apply()
+        get() = sp.getString(profiles.key("recent_services"), "") ?: ""
+        set(v) = sp.edit().putString(profiles.key("recent_services"), v).apply()
 
     /** Settings › Rows › Service shortcuts: whether the rail shows its service shortcuts (on unless switched off). */
     var serviceShortcuts: Boolean
-        get() = sp.getBoolean("service_shortcuts", true)
-        set(v) = sp.edit().putBoolean("service_shortcuts", v).apply()
+        get() = sp.getBoolean(profiles.key("service_shortcuts"), true)
+        set(v) = sp.edit().putBoolean(profiles.key("service_shortcuts"), v).apply()
 
     /** The services pinned to the rail's shortcuts, top first ([app.fireplayer.vod.data.Services.pin]). */
     var pinnedServices: String
-        get() = sp.getString("pinned_services", "") ?: ""
-        set(v) = sp.edit().putString("pinned_services", v).apply()
+        get() = sp.getString(profiles.key("pinned_services"), "") ?: ""
+        set(v) = sp.edit().putString(profiles.key("pinned_services"), v).apply()
 
     var dpadStepSec: Int
         get() = sp.getInt("dpad_step", 10)

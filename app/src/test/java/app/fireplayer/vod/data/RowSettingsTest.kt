@@ -209,4 +209,34 @@ class RowSettingsTest {
         mix.update(Kind.MOVIE, cards("m", 6), fresh = true)
         assertEquals(2, sent.size)
     }
+
+    @Test
+    fun servicesOrderIsPerProfileAndReloadsOnSwitch() {
+        val sp = app.fireplayer.data.MemoryPrefs()
+        var profile = "1"
+        val s = RowSettings(VodRepositories.PrefsRowStore(sp) { profile }, year)
+        var told = 0
+        s.addListener { told++ }
+        val mine = listOf(Service.NETFLIX) + Service.entries.filter { it != Service.NETFLIX }
+        s.setServiceOrder(mine)
+        // The first profile's is today's key.
+        assertEquals(setOf("vod_services_order"), sp.values.keys)
+        // Another profile: its own order, from its own key, once reloaded.
+        profile = "2"
+        s.servicesReloaded()
+        assertEquals(2, told)
+        assertEquals(Service.entries.toList(), s.serviceOrder())
+        val theirs = listOf(Service.HULU) + Service.entries.filter { it != Service.HULU }
+        s.setServiceOrder(theirs)
+        assertEquals(setOf("vod_services_order", "vod_services_order@2"), sp.values.keys)
+        profile = "1"
+        s.servicesReloaded()
+        assertEquals(mine, s.serviceOrder())
+        // Page rows stay shared.
+        s.setOn(Page.HOME, "home.my_list", false)
+        profile = "2"
+        s.servicesReloaded()
+        assertEquals(theirs, s.serviceOrder())
+        assertFalse(s.entries(Page.HOME).single { it.spec.key == "home.my_list" }.on)
+    }
 }

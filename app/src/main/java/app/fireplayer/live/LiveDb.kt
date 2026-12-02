@@ -11,6 +11,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
 import android.util.Log
+import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -25,6 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * keyed by playlist + channel id, so they survive refreshes and come back if a removed channel returns.
  */
 class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "live.db", null, VERSION) {
+
+    /** Whether a profile was ever added here: only then can [RECENT_PROFILE] have rows to delete with a channel. */
+    private val profilesAdded: () -> Boolean = context.applicationContext.let { app -> { Profiles.of(app).everAdded() } }
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -147,6 +152,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         db.beginTransaction()
         try {
             for (t in listOf("channel", "channel_group", "group_pref", "favorite", "recent")) db.delete(t, "playlist_id = ?", arrayOf(id))
+            if (hasRecentProfile(db)) db.delete(RECENT_PROFILE, "playlist_id = ?", arrayOf(id))
             // Every generation of its listings (and an interrupted import's).
             db.delete("program", "source = ? OR source = ? OR (source >= ? AND source < ?)", arrayOf(id, id + STAGING, "$id@", "${id}A"))
             db.delete("epg_status", "source = ?", arrayOf(id))
@@ -251,6 +257,9 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             val removed = db.delete("channel", "playlist_id = ? AND id NOT IN (SELECT id FROM seen_channel)", arrayOf(playlistId))
             db.delete("channel_group", "playlist_id = ? AND id NOT IN (SELECT id FROM seen_group)", arrayOf(playlistId))
             db.delete("recent", "playlist_id = ? AND channel_id NOT IN (SELECT id FROM seen_channel)", arrayOf(playlistId))
+            if (hasRecentProfile(db)) {
+                db.delete(RECENT_PROFILE, "playlist_id = ? AND channel_id NOT IN (SELECT id FROM seen_channel)", arrayOf(playlistId))
+            }
             db.setTransactionSuccessful()
             return removed
         } finally {
@@ -685,23 +694,72 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             arrayOf(playlistId),
         ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
 
-    /** Notes a channel as watched; only the last [RECENT_KEEP] are kept. */
-    fun noteRecent(key: ChannelKey, now: Long) {
+    /**
+     * Notes a channel as watched by [profile]; only the last [RECENT_KEEP] are kept for each. The first profile's are in
+     * `recent`, as before profiles; another's in [RECENT_PROFILE], made the first time one is noted.
+     */
+    fun noteRecent(key: ChannelKey, now: Long, profile: String = ProfileRules.FIRST) {
         val db = writableDatabase
         val v = ContentValues().apply { put("playlist_id", key.playlistId); put("channel_id", key.channelId); put("at", now) }
-        db.insertWithOnConflict("recent", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        if (profile == ProfileRules.FIRST) {
+            db.insertWithOnConflict("recent", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+            db.execSQL(
+                "DELETE FROM recent WHERE (playlist_id || '/' || channel_id) NOT IN " +
+                    "(SELECT playlist_id || '/' || channel_id FROM recent ORDER BY at DESC LIMIT $RECENT_KEEP)",
+            )
+            return
+        }
+        ensureRecentProfile(db)
+        v.put("profile", profile)
+        db.insertWithOnConflict(RECENT_PROFILE, null, v, SQLiteDatabase.CONFLICT_REPLACE)
         db.execSQL(
-            "DELETE FROM recent WHERE (playlist_id || '/' || channel_id) NOT IN " +
-                "(SELECT playlist_id || '/' || channel_id FROM recent ORDER BY at DESC LIMIT $RECENT_KEEP)",
+            "DELETE FROM $RECENT_PROFILE WHERE profile = ? AND (playlist_id || '/' || channel_id) NOT IN " +
+                "(SELECT playlist_id || '/' || channel_id FROM $RECENT_PROFILE WHERE profile = ? ORDER BY at DESC LIMIT $RECENT_KEEP)",
+            arrayOf<Any>(profile, profile),
         )
     }
 
-    /** The most recently watched channels, newest first. */
-    fun recent(): List<Channel> {
-        val keys = readableDatabase.rawQuery("SELECT playlist_id, channel_id FROM recent ORDER BY at DESC LIMIT $RECENT_KEEP", null).use { c ->
-            buildList { while (c.moveToNext()) add(ChannelKey(c.getString(0), c.getString(1))) }
-        }
+    /** The channels [profile] watched most recently, newest first. */
+    fun recent(profile: String = ProfileRules.FIRST): List<Channel> {
+        val db = readableDatabase
+        val keys = if (profile == ProfileRules.FIRST) {
+            db.rawQuery("SELECT playlist_id, channel_id FROM recent ORDER BY at DESC LIMIT $RECENT_KEEP", null)
+        } else {
+            if (!hasRecentProfile(db, always = true)) return emptyList()
+            db.rawQuery(
+                "SELECT playlist_id, channel_id FROM $RECENT_PROFILE WHERE profile = ? ORDER BY at DESC LIMIT $RECENT_KEEP",
+                arrayOf(profile),
+            )
+        }.use { c -> buildList { while (c.moveToNext()) add(ChannelKey(c.getString(0), c.getString(1))) } }
         return keys.mapNotNull { channel(it) }
+    }
+
+    /** Forgets [profile]'s recents (a deleted profile; never the first's). */
+    fun deleteRecents(profile: String) {
+        if (profile == ProfileRules.FIRST) return
+        val db = writableDatabase
+        if (hasRecentProfile(db, always = true)) db.delete(RECENT_PROFILE, "profile = ?", arrayOf(profile))
+    }
+
+    /** Whether [RECENT_PROFILE] is there: null until made here or looked up ([hasRecentProfile]). */
+    @Volatile private var recentProfileMade: Boolean? = null
+
+    private fun ensureRecentProfile(db: SQLiteDatabase) {
+        if (recentProfileMade == true) return
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $RECENT_PROFILE(profile TEXT NOT NULL, playlist_id TEXT NOT NULL, " +
+                "channel_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(profile, playlist_id, channel_id)) WITHOUT ROWID",
+        )
+        recentProfileMade = true
+    }
+
+    /** Whether [RECENT_PROFILE] was made: looked up once, and only once a profile was ever added (or [always]). */
+    private fun hasRecentProfile(db: SQLiteDatabase, always: Boolean = false): Boolean {
+        recentProfileMade?.let { return it }
+        if (!always && !profilesAdded()) return false
+        return db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(RECENT_PROFILE))
+            .use { it.moveToFirst() }
+            .also { recentProfileMade = it }
     }
 
     private fun bindOrNull(s: android.database.sqlite.SQLiteStatement, i: Int, v: String?) {
@@ -727,6 +785,8 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         private const val TAG = "FirePlayerLive"
         /** Channel History lists the last ten besides the one playing, which is the newest here. */
         const val RECENT_KEEP = 11
+        /** Live TV recents of the profiles other than the first ([noteRecent]); older versions never read it. */
+        private const val RECENT_PROFILE = "recent_profile"
         private const val STAGING = "#new"
         private const val BATCH = 2_000
         private const val CHANNEL_COLS = "c.playlist_id, c.id, c.number, c.name, c.logo, c.group_id, c.url, c.epg_ref, c.archive_days, c.position"

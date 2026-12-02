@@ -1,5 +1,6 @@
 package app.fireplayer.live.ui
 
+import app.fireplayer.profiles.Profiles
 import android.app.Activity
 import android.content.Context
 import android.graphics.RectF
@@ -1492,7 +1493,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         noteZapGroup(channel, from)
         // A channel change from elsewhere closes a small window still open.
         popup.close()
-        bg { db.noteRecent(channel.key, System.currentTimeMillis()) }
+        val profile = Profiles.of(ctx).current().id
+        bg { db.noteRecent(channel.key, System.currentTimeMillis(), profile) }
         if (started && !fullScreen) placeMini() else if (keeping && !started) host.keptChanged()
         return true
     }
@@ -2064,8 +2066,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * picture ([LiveControls.showHistory]). OK opens one, Back leaves; either way the plain picture is back.
      */
     private fun showHistory() {
+        val profile = Profiles.of(ctx).current().id
         bg {
-            val recent = db.recent().filter { it.key.toString() != player.currentKey }.take(HISTORY_SIZE)
+            val recent = db.recent(profile).filter { it.key.toString() != player.currentKey }.take(HISTORY_SIZE)
             main.post {
                 // Left meanwhile (Back, the guide, the controls' time up): nothing to show it over.
                 if (released || !fullScreen || !controls.controlsShown || multiview.active) return@post

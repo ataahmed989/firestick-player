@@ -426,6 +426,9 @@ class Rows(private val context: Context) {
             else -> Badge.LIGHT
         }
 
+        /** Where Up and Down land in [pair] (a row with buttons beside it, a line of colours): its first, or the one set. */
+        fun pairEntry(pair: ViewGroup): View? = (pair.getTag(R.id.row_pair_entry) as? View) ?: pair.getChildAt(0)
+
         /**
          * Up / down move between the focusable rows of [list] and wrap around at either end.
          * Returns true when the key was handled.
@@ -433,9 +436,9 @@ class Rows(private val context: Context) {
         fun verticalNav(list: ViewGroup, row: View, keyCode: Int, event: KeyEvent): Boolean {
             if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false
             if (event.action != KeyEvent.ACTION_DOWN) return true
-            // A row paired with a small button counts once, as its row.
+            // A row paired with a small button counts once, as its row (a line's chosen button, [pairEntry]).
             val rows = (0 until list.childCount).map { list.getChildAt(it) }
-                .mapNotNull { if (it.tag == ROW_PAIR) (it as? ViewGroup)?.getChildAt(0) else it }
+                .mapNotNull { if (it.tag == ROW_PAIR) (it as? ViewGroup)?.let(::pairEntry) else it }
                 .filter { it.isFocusable && it.isShown }
             val index = rows.indexOf(row)
             if (index < 0 || rows.size < 2) return true

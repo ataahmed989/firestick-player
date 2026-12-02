@@ -2,186 +2,33 @@ package app.fireplayer.subs
 
 import android.app.Activity
 import android.graphics.Typeface
-import android.os.Handler
-import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
-import app.fireplayer.R
 import app.fireplayer.data.Prefs
-import app.fireplayer.ui.FireDialog
-import app.fireplayer.ui.QrCode
-import app.fireplayer.ui.Rows
+import app.fireplayer.ui.PhoneUpload
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.InputStream
-import java.net.Inet4Address
-import java.net.NetworkInterface
-import java.net.ServerSocket
-import java.net.Socket
 import java.util.zip.ZipInputStream
 
 /**
- * Lets the user send a font file from their phone to the Fire TV over Wi-Fi.
+ * Lets the user send a font file from their phone to the Fire TV over Wi-Fi ([PhoneUpload]).
  * The TV shows an address; the phone opens it, picks a .ttf/.otf/.zip, and uploads it.
  * The font is kept only in the app's private storage.
  */
 class FontImport(private val activity: Activity, private val prefs: Prefs, private val onImported: () -> Unit) {
 
-    private val handler = Handler(Looper.getMainLooper())
-    @Volatile private var stopped = false
-
     fun show() {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val rows = Rows(activity)
-        // Set once the window is shown; Done closes it.
-        var dialog: FireDialog.Popup? = null
-        val text = ContextCompat.getColor(activity, R.color.text)
-        val muted = ContextCompat.getColor(activity, R.color.text_muted)
-        val accent = ContextCompat.getColor(activity, R.color.accent)
-        fun label(value: String, size: Float, color: Int, font: Int) = TextView(activity).apply {
-            this.text = value
-            setTextColor(color)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            typeface = ResourcesCompat.getFont(activity, font)
-            gravity = Gravity.CENTER_HORIZONTAL
-            setLineSpacing(3f * rows.density, 1f)
-        }
-
-        val address = localAddress()
-        val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_popup)
-            setPadding(rows.dp(26), rows.dp(22), rows.dp(26), rows.dp(20))
-        }
-        val status = label("Waiting for your phone…", 12f, muted, R.font.figtree_500)
-        box.addView(label("Send a font from your phone", 16f, text, R.font.figtree_700), rows.listParams(0, 6))
-        val link = address?.let { "http://$it:$PORT" }
-        box.addView(
-            label(
-                if (link != null) "On your phone, connected to the same Wi-Fi, scan the code with the camera or open this address, then choose the font file or zip."
-                else "On your phone, connected to the same Wi-Fi, open this address and choose the font file or zip.",
-                12f, muted, R.font.figtree_500,
-            ),
-            rows.listParams(0, 14),
-        )
-        // Beside the address, so the window gets wider instead of taller than a TV screen.
-        val linkRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        if (link != null) {
-            val qr = runCatching { QrCode.bitmap(link, rows.dp(150)) }.getOrNull()
-            if (qr != null) linkRow.addView(
-                ImageView(activity).apply { setImageBitmap(qr) },
-                LinearLayout.LayoutParams(qr.width, qr.height).apply { rightMargin = rows.dp(20) },
-            )
-        }
-        linkRow.addView(label(link ?: "Connect the Fire TV to Wi-Fi first", 22f, accent, R.font.figtree_700))
-        box.addView(linkRow, rows.listParams(0, 14))
-        box.addView(status, rows.listParams(0, 12))
-        val done = rows.base().apply {
-            gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_pill)
-            addView(rows.text("Done"))
-            setOnClickListener { dialog?.dismiss() }
-        }
-        box.addView(done, LinearLayout.LayoutParams(rows.dp(140), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
-
-        // Opened from Settings: the menu button closes it and the settings window.
-        dialog = FireDialog.custom(activity, box, rows.dp(if (address != null) 560 else 420), menuPassesOn = true)
-            ?.also { it.onDismiss = { stop() } }
-        done.requestFocus()
-
-        if (address != null) start { message, ok ->
-            status.text = message
-            status.setTextColor(if (ok) accent else muted)
-            if (ok) onImported()
-        }
-    }
-
-    private fun start(report: (String, Boolean) -> Unit) {
-        Thread {
-            // Only one upload page at a time; close any left over from a window that didn't close cleanly.
-            synchronized(FontImport) {
-                runCatching { running?.close() }
-                running = null
-            }
-            val socket = runCatching {
-                ServerSocket().apply {
-                    reuseAddress = true
-                    bind(java.net.InetSocketAddress(PORT))
-                }
-            }.getOrElse {
-                handler.post { report("Couldn't open the address. Close other apps and try again.", false) }
-                return@Thread
-            }
-            synchronized(FontImport) {
-                if (stopped) {
-                    runCatching { socket.close() }
-                    return@Thread
-                }
-                running = socket
-            }
-            while (!socket.isClosed) {
-                val client = runCatching { socket.accept() }.getOrNull() ?: break
-                runCatching { handle(client, report) }
-                runCatching { client.close() }
-            }
-        }.start()
-    }
-
-    private fun stop() {
-        synchronized(FontImport) {
-            stopped = true
-            runCatching { running?.close() }
-            running = null
-        }
-    }
-
-    private fun handle(client: Socket, report: (String, Boolean) -> Unit) {
-        client.soTimeout = 30_000
-        val input = client.getInputStream().buffered()
-        val requestLine = readLine(input) ?: return
-        var length = 0
-        while (true) {
-            val line = readLine(input) ?: break
-            if (line.isEmpty()) break
-            if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(':').trim().toIntOrNull() ?: 0
-        }
-        val (method, path) = requestLine.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "/") }
-
-        if (method == "POST" && path.startsWith("/upload")) {
-            if (length <= 0 || length > MAX_BYTES) {
-                respond(client, 413, "Too big")
-                return
-            }
-            val body = ByteArray(length)
-            var read = 0
-            while (read < length) {
-                val n = input.read(body, read, length - read)
-                if (n < 0) break
-                read += n
-            }
-            val name = java.net.URLDecoder.decode(path.substringAfter("name=", ""), "UTF-8")
-            handler.post { report("Receiving $name…", false) }
-            val result = runCatching { save(name, body) }
-            result.onSuccess { fontName ->
-                handler.post { report("$fontName is ready for your subtitles.", true) }
-                runCatching { respond(client, 200, "ok") }
-            }.onFailure {
-                respond(client, 400, it.message ?: "That file isn't a font.")
-                handler.post { report(it.message ?: "That file isn't a font.", false) }
-            }
-        } else {
-            respond(client, 200, PAGE, "text/html; charset=utf-8")
-        }
+        PhoneUpload(
+            activity,
+            title = "Send a font from your phone",
+            intro = "On your phone, connected to the same Wi-Fi, scan the code with the camera or open this address, then choose the font file or zip.",
+            introNoLink = "On your phone, connected to the same Wi-Fi, open this address and choose the font file or zip.",
+            note = null,
+            page = PAGE,
+            maxBytes = MAX_BYTES,
+            receiving = { name -> "Receiving $name…" },
+            failed = "That file isn't a font.",
+            save = { name, body -> "${save(name, body)} is ready for your subtitles." },
+            onSaved = onImported,
+        ).show()
     }
 
     /** Stores the font (or the best weight from a zip) and returns its display name. */
@@ -263,52 +110,13 @@ class FontImport(private val activity: Activity, private val prefs: Prefs, priva
         return fonts.getValue(best) to best
     }
 
-    private fun respond(client: Socket, code: Int, body: String, type: String = "text/plain; charset=utf-8") {
-        val bytes = body.toByteArray()
-        val status = when (code) { 200 -> "OK"; 413 -> "Payload Too Large"; else -> "Bad Request" }
-        val head = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
-        client.getOutputStream().apply {
-            write(head.toByteArray())
-            write(bytes)
-            flush()
-        }
-    }
-
-    private fun readLine(input: InputStream): String? {
-        val sb = StringBuilder()
-        while (true) {
-            val c = input.read()
-            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
-            if (c == '\n'.code) return sb.toString().trimEnd('\r')
-            sb.append(c.toChar())
-            if (sb.length > 8192) return sb.toString()
-        }
-    }
-
-    private fun localAddress(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
-            ?.hostAddress
-    }.getOrNull()
-
     companion object {
-        const val PORT = 8765
         private const val MAX_BYTES = 20 * 1024 * 1024
-
-        /** The upload page currently listening, if any. */
-        private var running: ServerSocket? = null
 
         fun customFontFile(activity: android.content.Context) = File(File(activity.filesDir, "fonts"), "subtitle_font")
 
         /** Closes the upload page, e.g. when the player closes while its window is still up. */
-        fun stopAll() {
-            synchronized(FontImport) {
-                runCatching { running?.close() }
-                running = null
-            }
-        }
+        fun stopAll() = PhoneUpload.stopAll()
 
         private val PAGE = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">

@@ -527,7 +527,7 @@ class ContinueSyncTest {
         runMain()
         val columns = listOf(
             "id", "kind", "title", "year", "season", "episode", "episode_title", "tmdb_id", "position_ms", "duration_ms",
-            "last_watched", "source", "has_episodes",
+            "last_watched", "source", "has_episodes", "profile",
         )
         assertEquals("lists", VodContinue.LISTS)
         assertEquals(columns, VodContinue.columns(false).toList())
@@ -539,11 +539,11 @@ class ContinueSyncTest {
         assertTrue(plain.all { it.size == columns.size })
         val last = films.last()
         assertEquals(
-            listOf<Any?>(id(shows.last()), "episode", "Show 9", 2002, 2, 9, null, 7109, 13 * min, 45 * min, now, null, 1),
+            listOf<Any?>(id(shows.last()), "episode", "Show 9", 2002, 2, 9, null, 7109, 13 * min, 45 * min, now, null, 1, "1"),
             plain[0].toList(),
         )
         assertEquals(
-            listOf<Any?>(id(last), "movie", "Film 9", 2001, 0, 0, null, 6109, 18 * min, 120 * min, now - min, null, 0),
+            listOf<Any?>(id(last), "movie", "Film 9", 2001, 0, 0, null, 6109, 18 * min, 120 * min, now - min, null, 0, "1"),
             plain[1].toList(),
         )
 

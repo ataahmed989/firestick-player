@@ -407,10 +407,10 @@ class RailShapeTest {
 
     @Test fun settingsShowsWholeWithRoomBelowWhenTheRailIsTallest() {
         val screen = 540f
-        // Search to Live TV, both service shortcuts and Settings: every tab fits on the screen.
-        val column = RailShape.TOP_DP + RailShape.BRAND_DP + RailShape.BRAND_GAP_DP +
+        // Search to Live TV, both service shortcuts and Settings, under the brand and the profile's row: exactly full.
+        val column = RailShape.TOP_DP + RailShape.BRAND_DP + RailShape.BRAND_GAP_DP + RailShape.PROFILE_DP + RailShape.PROFILE_GAP_DP +
             RailShape.MOST_TABS * (RailShape.TAB_DP + RailShape.TAB_GAP_DP) + RailShape.BOTTOM_DP
-        assertTrue(column <= screen)
+        assertEquals(540, column)
         // Settings' white ends well inside the floating window, never at its edge (it did, cut off, before).
         val tallest = RailShape.settingsClearanceDp(screen, RailShape.MOST_TABS)
         assertTrue("$tallest", tallest >= 12f)
@@ -418,5 +418,21 @@ class RailShapeTest {
         assertEquals(tallest, RailShape.settingsClearanceDp(screen, RailShape.MOST_TABS - 2), 0.001f)
         // The tabs moved up to the brand: closer than they were, and still apart from it.
         assertTrue(RailShape.BRAND_GAP_DP in 4 until 22)
+    }
+
+    @Test fun tabPitchShrinksByFourOnly() {
+        // Each tab 4 dp closer to the next (50 to 46), to make room for the profile's row; the row as tall as a tab.
+        assertEquals(46, RailShape.TAB_DP + RailShape.TAB_GAP_DP)
+        assertEquals(RailShape.TAB_DP, RailShape.PROFILE_DP)
+        // Nothing else of the rail's look moved: its widths, the brand, the mark and the name.
+        assertEquals(58, NavRail.WIDTH_DP)
+        assertEquals(212, NavRail.EXPANDED_DP)
+        assertEquals(7, NavRail.SIDE_DP)
+        assertEquals(44, RailShape.BRAND_DP)
+        assertEquals(30, RailShape.MARK_DP)
+        assertEquals(38, RailShape.MARK_WIDE_DP)
+        assertEquals(24f, RailShape.NAME_SP, 0f)
+        assertEquals(12f, RailShape.TAB_RADIUS_DP, 0f)
+        assertEquals(16, RailShape.BOTTOM_DP)
     }
 }
