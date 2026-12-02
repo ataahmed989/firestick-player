@@ -231,6 +231,14 @@ class OverlayRulesTest {
         assertEquals(OverlayRules.PLAYLISTS, OverlayRules.groupsHeader(emptyList()))
     }
 
+    @Test fun anEmptyListSaysWhichFavoritesItIs() {
+        assertEquals(OverlayRules.NO_FAVORITES, OverlayRules.emptyText(GuideScope.Favorites("p")))
+        assertEquals(OverlayRules.NO_FAVORITES_ANYWHERE, OverlayRules.emptyText(GuideScope.AllFavorites))
+        assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.AllPlaylists))
+        assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.AllChannels("p")))
+        assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.Group("p", "g")))
+    }
+
     @Test fun aListOpensOnTheWantedChannelElseTheFirst() {
         val list = listOf("a", "b", "c")
         assertEquals(1, OverlayRules.focusIn(list, "b") { it })

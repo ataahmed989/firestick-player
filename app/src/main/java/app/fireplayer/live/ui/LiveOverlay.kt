@@ -598,7 +598,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         if (marqueeCol === channelsCol) stopMarquee()
         shownScope = scope
         channelsCol.setHeader(headerOf(scope))
-        channelsCol.setEmptyText(if (scope.isFavorites) NO_FAVORITES else NO_CHANNELS)
+        channelsCol.setEmptyText(OverlayRules.emptyText(scope))
         channelsCol.setChannels(list, OverlayRules.focusIn(list, focus) { it.key })
         markGroups(scope)
         askNow()
@@ -784,8 +784,6 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         /** The progress line's place among the details' fading views. */
         const val DETAIL_BAR = 2
         const val LOADING = "Loading…"
-        const val NO_CHANNELS = "No channels"
-        const val NO_FAVORITES = "No favorites in this playlist"
         const val NO_INFO = "No information"
     }
 }

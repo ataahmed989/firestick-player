@@ -150,6 +150,16 @@ object OverlayRules {
     /** The groups column's heading: an only playlist's name, else "Playlists" (it lists them all). */
     fun groupsHeader(names: List<String>): String = names.singleOrNull() ?: PLAYLISTS
 
+    /**
+     * What the channels column says when [scope] has no channels: a playlist's Favorites names that playlist, All
+     * playlists' Favorites covers every playlist, anything else has no channels.
+     */
+    fun emptyText(scope: GuideScope): String = when {
+        scope == GuideScope.AllFavorites -> NO_FAVORITES_ANYWHERE
+        scope.isFavorites -> NO_FAVORITES
+        else -> NO_CHANNELS
+    }
+
     /** The channel row a list opens on: [wanted]'s, else the first; -1 for an empty list. */
     fun <T, K> focusIn(list: List<T>, wanted: K?, keyOf: (T) -> K): Int {
         if (list.isEmpty()) return -1
@@ -229,4 +239,7 @@ object OverlayRules {
 
     const val SEARCH = "Search"
     const val PLAYLISTS = "Playlists"
+    const val NO_CHANNELS = "No channels"
+    const val NO_FAVORITES = "No favorites in this playlist"
+    const val NO_FAVORITES_ANYWHERE = "No favorites in any playlist"
 }
