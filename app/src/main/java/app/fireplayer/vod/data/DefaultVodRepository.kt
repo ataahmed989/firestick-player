@@ -1,6 +1,7 @@
 package app.fireplayer.vod.data
 
 import android.util.Log
+import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.subs.Tmdb
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.Card
@@ -60,9 +61,22 @@ class DefaultVodRepository(
     rowStore: RowLayoutStore = RowLayoutStore.Memory(),
     /** Kept for each film or episode beside the copy it was left on, and forgotten with it ([VodLibrary]). */
     keptWithCopy: KeptWithCopy? = null,
+    /**
+     * Each profile's library store and what's kept with its copies ([libraryOf]); [libraryStore] and [keptWithCopy] are
+     * the first profile's.
+     */
+    private val stores: (id: String) -> Pair<LibraryStore, KeptWithCopy?> = { libraryStore to keptWithCopy },
+    /** The profile in use at first ([useProfile]). */
+    startProfile: String = ProfileRules.FIRST,
 ) : VodRepository {
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    /** Told of a change of any profile's library, with its id ([addAnyLibraryListener]); main thread. */
+    private val anyLibraryListeners = CopyOnWriteArrayList<(String) -> Unit>()
+
+    /** The first profile's store: never closed here (it also keeps the ids, [IdMap]). */
+    private val firstStore = libraryStore
 
     /** [libraryVersion]: one up per library change. */
     private val libraryVersion = AtomicLong()
@@ -75,7 +89,66 @@ class DefaultVodRepository(
      * place in Continue Watching follows its stored episodes ([showEpisodes]); a caught-up show's new episode is in it
      * on a page whose Next Episodes row is off ([newInContinue]; any page's, for questions about a title alone).
      */
-    val library = VodLibrary(libraryStore, clock, io, { showEpisodes(it) }, keptWithCopy, { anyNewInContinue() }) { libraryChanged() }
+    val library: VodLibrary get() = libraryOf(profile)
+
+    /** The profile whose library [library] is, and the pages show ([useProfile]). */
+    @Volatile var profile: String = startProfile
+        private set
+
+    /** Each profile's library loaded so far, with its store; guarded by itself. */
+    private val libraries = HashMap<String, Pair<VodLibrary, LibraryStore>>()
+
+    init {
+        // As before profiles: the library in use is made with the repository, its first read queued on io at once.
+        libraryOf(startProfile)
+    }
+
+    /**
+     * Profile [id]'s library: made the first time it's asked for (its stored rows read on [io] then), the same one after.
+     * Any thread. Reading it never changes the profile in use.
+     */
+    fun libraryOf(id: String): VodLibrary = synchronized(libraries) {
+        libraries[id]?.first ?: run {
+            val (store, kept) = stores(id)
+            val made = VodLibrary(store, clock, io, { showEpisodes(it) }, kept, { anyNewInContinue() }) { libraryChanged(id) }
+            libraries[id] = made to store
+            made
+        }
+    }
+
+    /**
+     * The pages show profile [id]'s library from now on: it's loaded if it isn't (one read on [io]) and the library's
+     * listeners told once, as for a change. Nothing when it's the one in use. Main thread.
+     */
+    fun useProfile(id: String) {
+        if (id == profile) return
+        profile = id
+        libraryOf(id)
+        libraryChanged(id)
+    }
+
+    /**
+     * Lets go of profile [id]'s library (a deleted profile; never the first): its database is closed on [io] after its
+     * writes still queued there, then [then] runs on [io]. The profile in use goes back to the first if it was [id].
+     */
+    fun forgetProfile(id: String, then: (() -> Unit)? = null) {
+        if (id == ProfileRules.FIRST) return
+        if (profile == id) useProfile(ProfileRules.FIRST)
+        val gone = synchronized(libraries) { libraries.remove(id) }
+        io.execute {
+            gone?.second?.takeIf { it !== firstStore }?.let { store -> runCatching { (store as? AutoCloseable)?.close() } }
+            then?.invoke()
+        }
+    }
+
+    /** [listener] is told of a change of any profile's library, with the profile's id (main thread). */
+    fun addAnyLibraryListener(listener: (String) -> Unit) {
+        anyLibraryListeners.addIfAbsent(listener)
+    }
+
+    fun removeAnyLibraryListener(listener: (String) -> Unit) {
+        anyLibraryListeners.remove(listener)
+    }
 
     /** Settings › Rows: each page's rows as the viewer set them (main thread); a change is also [rowsChanged]'s. */
     val rowSettings = RowSettings(rowStore) { newYear(it) }.also { it.addListener { rowsChanged() } }
@@ -269,7 +342,7 @@ class DefaultVodRepository(
         val now = Page.entries.map { newInContinue(it) }
         val seen = newInContinueSeen
         newInContinueSeen = now
-        if (seen != now) libraryChanged()
+        if (seen != now) sharedChanged()
     }
 
     // ---- Title page (step 2) ----
@@ -555,15 +628,36 @@ class DefaultVodRepository(
     private fun showEpisodes(title: Title): List<Episode>? {
         storedMeta(Kind.SERIES, title.id)?.let { return it.value.episodes }
         if (title.hasImdbId && metaAsked.add(title.id)) {
-            net.execute { if (fetchMeta(Kind.SERIES, title.id) != null) libraryChanged() }
+            net.execute { if (fetchMeta(Kind.SERIES, title.id) != null) sharedChanged() }
         }
         return null
     }
 
-    /** The version goes up at once, on the changing thread; the listeners are told on the main thread. */
-    private fun libraryChanged() {
+    /**
+     * Profile [id]'s library changed. The profile in use's: the version goes up at once, on the changing thread, and the
+     * listeners are told on the main thread. Any profile's: [anyLibraryListeners] are told, on the main thread.
+     */
+    private fun libraryChanged(id: String) {
+        val active = id == profile
+        if (active) libraryVersion.incrementAndGet()
+        if (!active && anyLibraryListeners.isEmpty()) return
+        main.execute {
+            if (active) listeners.forEach { it() }
+            anyLibraryListeners.forEach { it(id) }
+        }
+    }
+
+    /**
+     * What every library's rows depend on changed (Settings › Rows, a show's episodes learnt): as a change of the library
+     * in use, and [anyLibraryListeners] told of each library loaded.
+     */
+    private fun sharedChanged() {
         libraryVersion.incrementAndGet()
-        main.execute { listeners.forEach { it() } }
+        val loaded = synchronized(libraries) { libraries.keys.toList() }
+        main.execute {
+            listeners.forEach { it() }
+            for (id in loaded) anyLibraryListeners.forEach { it(id) }
+        }
     }
 
     // ---- Details: Cinemeta's meta and TMDB's details, stored and fetched ----

@@ -313,9 +313,9 @@ class KeptTracks(private val store: Store) : KeptWithCopy {
         return key == own || (kind == Kind.SERIES && key.startsWith("$own:"))
     }
 
-    /** The settings file, opened the first time it's used (never at the app's start). */
-    private class PrefsStore(private val app: Context) : Store {
-        private val sp: SharedPreferences by lazy { app.getSharedPreferences(FILE, Context.MODE_PRIVATE) }
+    /** The settings file [file], opened the first time it's used (never at the app's start). */
+    private class PrefsStore(private val app: Context, private val file: String) : Store {
+        private val sp: SharedPreferences by lazy { app.getSharedPreferences(file, Context.MODE_PRIVATE) }
 
         override fun get(key: String): String? = runCatching { sp.getString(key, null) }.getOrNull()
 
@@ -336,9 +336,30 @@ class KeptTracks(private val store: Store) : KeptWithCopy {
 
         @Volatile private var shared: KeptTracks? = null
 
-        /** The app's, in its settings file. */
+        /** Other profiles' ([of] with a profile), each in its own file. */
+        private val others = HashMap<String, KeptTracks>()
+
+        /** The app's, in its settings file: the first profile's. */
         fun of(context: Context): KeptTracks = shared ?: synchronized(this) {
-            shared ?: KeptTracks(PrefsStore(context.applicationContext)).also { shared = it }
+            shared ?: KeptTracks(PrefsStore(context.applicationContext, FILE)).also { shared = it }
+        }
+
+        /**
+         * [profile]'s: the first profile's is [of]'s; another's is a file of its own
+         * ([app.fireplayer.profiles.ProfileRules.keptFile]), so an older version's trim of [FILE] never touches it.
+         */
+        fun of(context: Context, profile: String): KeptTracks {
+            if (profile == app.fireplayer.profiles.ProfileRules.FIRST) return of(context)
+            return synchronized(others) {
+                others.getOrPut(profile) {
+                    KeptTracks(PrefsStore(context.applicationContext, app.fireplayer.profiles.ProfileRules.keptFile(profile)))
+                }
+            }
+        }
+
+        /** Lets go of a deleted profile's ([app.fireplayer.profiles.ProfileData.delete]). */
+        fun drop(profile: String) {
+            synchronized(others) { others.remove(profile) }
         }
     }
 }

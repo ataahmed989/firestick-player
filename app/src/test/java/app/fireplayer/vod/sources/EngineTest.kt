@@ -400,6 +400,41 @@ class EngineTest {
     }
 
     @Test
+    fun aSessionRecordsIntoTheProfileItBeganIn() {
+        answers[Addon.TORRENTIO] = { answer(torrentio(H1)) }
+        links.remove(Addon.MEDIAFUSION)
+        var profile = "2"
+        val theirs = ArrayList<LastRelease>()
+        val second = object : PlaybackLibrary {
+            override fun lastRelease(title: Title, episode: EpisodeRef?): LastRelease? = null
+            override fun recordRelease(title: Title, episode: EpisodeRef?, release: LastRelease) {
+                theirs += release
+            }
+            override fun recordPlayback(title: Title, episode: EpisodeRef?, positionMs: Long, durationMs: Long, creditsAtMs: Long?, sceneAtMs: Long?) = Unit
+        }
+        val e = DefaultSourcesRepository(
+            settings, { links[it] }, tv, library,
+            StreamsHttp { _, _, _, _ -> answers[Addon.TORRENTIO]!!.invoke() },
+            LinkCheck({ _, _, _ -> LinkCheck.Answer(302, "https://cdn.invalid/d/x/f.mkv", null) }, { true }, { loop.now }),
+            Budget(budgetStore) { wall }, { null }, { "en" }, loop, direct, direct, { loop.now }, { wall }, { true },
+            activeProfile = { profile },
+            profileLibrary = { id -> if (id == "2") second else library },
+        )
+        val session = e.session(PlayRequest(filmTarget, StartAt.Beginning, PlayOrigin.TITLE_PAGE)) as DefaultSourceSession
+        // Switched to the first profile while it plays.
+        profile = "1"
+        assertEquals("2", session.profile)
+        val ready = open(session).last() as Opened.Ready
+        session.started(ready.source, ready.offer)
+        assertEquals(ReleaseKey(H1, 0), theirs.single().release)
+        assertTrue(recorded.isEmpty())
+        assertEquals("1", e.profile())
+        assertTrue(e.libraryFor("2") === second)
+        // Without profiles every play records into the one library.
+        assertTrue(engine.libraryFor("2") === library)
+    }
+
+    @Test
     fun playWaitsForBothAddonsThenChecksTheBestAndRecordsTheRelease() {
         answers[Addon.TORRENTIO] = { answer(torrentio(H1, quality = "1080p", name = "Film.1080p.WEB-DL.x264-A", size = "8 GB")) }
         answers[Addon.MEDIAFUSION] = { answer(mediaFusion(H2)) }

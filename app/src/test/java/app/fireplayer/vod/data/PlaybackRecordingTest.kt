@@ -137,4 +137,39 @@ class PlaybackRecordingTest {
         // Stored episodes aren't fetched again.
         assertEquals(1, http.count(metaUrl))
     }
+
+    @Test
+    fun aPlayRecordsIntoTheProfileItStartedWith() {
+        val stores = HashMap<String, MemoryLibraryStore>()
+        val first = MemoryLibraryStore().also { stores["1"] = it }
+        val repo = DefaultVodRepository(
+            http = FakeHttp(), tmdb = FakeTmdb(), tmdbKey = { "" }, cache = JsonCache(File(dir, "vod")) { now },
+            idStore = MemoryIdStore(), libraryStore = first, main = direct, io = direct, net = direct, lookups = direct,
+            clock = { now }, stores = { id -> stores.getOrPut(id) { MemoryLibraryStore() } to null },
+        )
+        repo.useProfile("2")
+        val kept = LastRelease(Addon.TORRENTIO, ReleaseKey(hash, 1), now)
+        RecordedLibrary(repo.library).recordRelease(film, null, kept)
+        // A play begins in profile 2 (the session takes its library then: DefaultSourcesRepository.libraryFor)...
+        val play = RecordedLibrary(repo.libraryOf(repo.profile))
+        val before = play.lastRelease(film, null)
+        play.recordRelease(film, null, LastRelease(Addon.MEDIAFUSION, ReleaseKey("c".repeat(40), 0), now))
+        // ...and the profile is switched while it plays.
+        repo.useProfile("1")
+        now += 1000
+        play.recordPlayback(film, null, 30 * 60_000L, 120 * 60_000L, creditsAtMs = null)
+        // The copy turned out not to be the whole film: the one kept before is put back, in the same profile.
+        play.recordRelease(film, null, before!!)
+        now += 1000
+        val other = Title("tt0000009", Kind.MOVIE, "Other")
+        play.recordPlayback(other, null, 119 * 60_000L, 120 * 60_000L, creditsAtMs = null)
+        val two = stores.getValue("2")
+        assertEquals(setOf("movie|${film.id}", "movie|${other.id}"), two.progress.keys)
+        assertEquals(listOf(hash), two.releases.values.map { it.hash })
+        assertTrue(repo.libraryOf("2").isWatched(other.id))
+        // Nothing of it in the profile in use.
+        assertTrue(first.progress.isEmpty() && first.releases.isEmpty() && first.watched.isEmpty())
+        assertFalse(repo.inContinueWatching(film.id))
+        assertFalse(repo.isWatched(other.id))
+    }
 }

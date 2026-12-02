@@ -295,6 +295,12 @@ class RowSettings(private val store: RowLayoutStore, private val newYear: (Kind)
         changed()
     }
 
+    /** The services' order is read again (another profile's, [app.fireplayer.profiles.Profiles]); Home's row follows. */
+    fun servicesReloaded() {
+        services = null
+        changed()
+    }
+
     fun choices(page: Page, hasTmdbKey: Boolean): List<RowChoice> =
         RowLayouts.choices(page, entries(page), hasTmdbKey, newYear)
 

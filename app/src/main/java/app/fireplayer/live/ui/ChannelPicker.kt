@@ -1,5 +1,6 @@
 package app.fireplayer.live.ui
 
+import app.fireplayer.profiles.Profiles
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
@@ -101,9 +102,10 @@ class ChannelPicker(context: Context, private val t: Tokens) : FrameLayout(conte
         bar.focusBar()
         if (OverlayRules.KEYBOARD_ON_OPEN) post { if (isOpen && bar.hasFocusHere()) bar.showKeyboard() }
         val s = ++serial
+        val profile = Profiles.of(context).current().id
         LiveSearch.worker.execute {
             val recent = try {
-                OverlayRules.history(db.recent(), shown, LivePage.HISTORY_SIZE) { it.key }
+                OverlayRules.history(db.recent(profile), shown, LivePage.HISTORY_SIZE) { it.key }
             } catch (e: RuntimeException) {
                 emptyList()
             }

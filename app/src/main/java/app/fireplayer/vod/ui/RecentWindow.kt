@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.profiles.Profiles
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -330,10 +331,11 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
         if (released) return
         val gen = ++generation
         val ctx = context.applicationContext
+        val profile = Profiles.of(ctx).current().id
         pool.execute {
             val result = try {
                 val db = LiveDb.get(ctx)
-                val channels = db.recent().filter { !it.blocked }.take(VodSizes.RECENT_MAX)
+                val channels = db.recent(profile).filter { !it.blocked }.take(VodSizes.RECENT_MAX)
                 val now = System.currentTimeMillis()
                 val progs = db.programmes(channels, now, now + 1)
                 channels to progs
