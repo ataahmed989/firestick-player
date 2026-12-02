@@ -1,0 +1,1 @@
+{"js":{"total_items":0,"max_page_items":2,"data":[{"id":"1","name":"A","number":"1","cmd":"ffrt http://localhost/ch/1_"},{"id":"2","name":"B","number":"2","cmd":"ffrt http://localhost/ch/2_"}]}}

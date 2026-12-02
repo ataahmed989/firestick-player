@@ -416,23 +416,43 @@ object Http {
 
     fun failure(): Throwable? = lastFailure.get()
 
-    /** Opens [url] for reading; throws ([SyncPlan.HttpStatus] for an answer other than 200 OK). */
-    fun open(url: String): Pair<HttpURLConnection, InputStream> {
+    /**
+     * Opens [url] for reading; throws ([SyncPlan.HttpStatus] for an answer other than 200 OK). [headers] are sent
+     * after the usual ones (a `User-Agent` there replaces ours); with any, every redirect is followed here, and
+     * `Cookie` and `Authorization` go on only to the first request's own host. With the defaults, the request is
+     * exactly what it always was (M3U and Xtream).
+     */
+    fun open(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        connectMs: Int = 10_000,
+        readMs: Int = 30_000,
+    ): Pair<HttpURLConnection, InputStream> {
         var conn = URL(url).openConnection() as HttpURLConnection
+        var at = url
         var hops = 0
         try {
             while (true) {
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 30_000
-                conn.instanceFollowRedirects = true
+                conn.connectTimeout = connectMs
+                conn.readTimeout = readMs
+                // The platform would follow a same-scheme redirect itself, with every header: so not with ours.
+                conn.instanceFollowRedirects = headers.isEmpty()
                 conn.setRequestProperty("User-Agent", UA)
                 conn.setRequestProperty("Accept-Encoding", "gzip")
+                if (headers.isNotEmpty()) {
+                    val sameHost = hops == 0 || SyncPlan.sameHost(url, at)
+                    for ((k, v) in headers) {
+                        if (!sameHost && (k.equals("Cookie", true) || k.equals("Authorization", true))) continue
+                        conn.setRequestProperty(k, v)
+                    }
+                }
                 val code = conn.responseCode
                 // HttpURLConnection won't follow http <-> https redirects itself.
                 if (code in 301..308 && hops < 5) {
                     val next = conn.getHeaderField("Location") ?: throw SyncPlan.HttpStatus(code)
                     conn.disconnect()
-                    conn = URL(URL(url), next).openConnection() as HttpURLConnection
+                    at = URL(URL(if (headers.isEmpty()) url else at), next).toString()
+                    conn = URL(at).openConnection() as HttpURLConnection
                     hops++
                     continue
                 }
@@ -452,9 +472,16 @@ object Http {
      * The whole answer as text, or null (why: [failure]); one longer than [maxChars] is a failure, never cut off.
      * [check] runs before each read; a [SyncPlan.PutOff] it throws goes on to the caller.
      */
-    fun text(url: String, maxChars: Int, check: (() -> Unit)? = null): String? {
+    fun text(
+        url: String,
+        maxChars: Int,
+        check: (() -> Unit)? = null,
+        headers: Map<String, String> = emptyMap(),
+        connectMs: Int = 10_000,
+        readMs: Int = 30_000,
+    ): String? {
         lastFailure.set(null)
-        val (conn, input) = try { open(url) } catch (t: Throwable) { lastFailure.set(t); return null }
+        val (conn, input) = try { open(url, headers, connectMs, readMs) } catch (t: Throwable) { lastFailure.set(t); return null }
         return try {
             input.bufferedReader().use { r ->
                 val out = StringBuilder()
@@ -482,8 +509,16 @@ object Http {
      * Reads [url] line by line into [read], as it arrives; throws on any failure, or past [maxBytes]. [check] runs
      * before each read (it may throw [SyncPlan.PutOff]).
      */
-    fun <T> lines(url: String, maxBytes: Long, check: (() -> Unit)? = null, read: (Sequence<String>) -> T): T {
-        val (conn, input) = open(url)
+    fun <T> lines(
+        url: String,
+        maxBytes: Long,
+        check: (() -> Unit)? = null,
+        headers: Map<String, String> = emptyMap(),
+        connectMs: Int = 10_000,
+        readMs: Int = 30_000,
+        read: (Sequence<String>) -> T,
+    ): T {
+        val (conn, input) = open(url, headers, connectMs, readMs)
         val counted = CountingInputStream(input, check)
         try {
             return counted.bufferedReader().useLines { lines ->
