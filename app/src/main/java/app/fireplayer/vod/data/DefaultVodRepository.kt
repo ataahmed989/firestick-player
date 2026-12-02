@@ -127,6 +127,8 @@ class DefaultVodRepository(
         if (id == profile) return
         profile = id
         libraryOf(id)
+        // Home's services order is the profile's own: read again however the switch came (Home, a Glass Home resume).
+        rowSettings.forgetServices()
         libraryChanged(id)
     }
 

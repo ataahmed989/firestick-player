@@ -30,6 +30,9 @@ object VodRepositories {
 
     fun get(context: Context): VodRepository = repository(context)
 
+    /** The repository when it has been made, without making it. */
+    fun existing(): DefaultVodRepository? = instance
+
     /** The same, as its class: for later steps that need [DefaultVodRepository.library] (playback progress). */
     fun repository(context: Context): DefaultVodRepository =
         instance ?: synchronized(this) { instance ?: create(context.applicationContext).also { instance = it } }

@@ -68,6 +68,16 @@ class ProfileRulesTest {
     }
 
     @Test
+    fun removalNeverFallsBackToAnotherProfile() {
+        val list = listOf(first, Profile("2", "Bo"))
+        assertEquals("an older Glass Home names none: the first", "1", ProfileRules.removalProfile(null, list))
+        assertEquals("2", ProfileRules.removalProfile("2", list))
+        assertEquals("1", ProfileRules.removalProfile("1", list))
+        assertEquals("a deleted profile: nothing removed", null, ProfileRules.removalProfile("3", list))
+        assertEquals(null, ProfileRules.removalProfile("", list))
+    }
+
+    @Test
     fun unknownIdResolvesToFirst() {
         val list = listOf(first, Profile("2", "Bo"))
         assertEquals("2", ProfileRules.resolve("2", list))

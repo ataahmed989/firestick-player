@@ -6,6 +6,8 @@
     <item name="sub_row" type="id" />
     <!-- A dropdown row's badge, and how it's drawn (SidePanel.setBadge). -->
     <item name="row_badge" type="id" />
+    <!-- Where Up and Down land in a line of buttons side by side, when not its first (SidePanel.inLine). -->
+    <item name="row_pair_entry" type="id" />
     <!-- The picture an image view waits for, and its loader target (ImageLoader). -->
     <item name="image_key" type="id" />
     <item name="image_target" type="id" />

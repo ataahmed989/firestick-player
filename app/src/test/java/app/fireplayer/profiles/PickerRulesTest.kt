@@ -35,6 +35,20 @@ class PickerRulesTest {
     }
 
     @Test
+    fun applyWhenScreenOrLibraryIsOnAnotherProfile() {
+        // A pick of another profile, or the first pick at the start.
+        assertTrue(ProfileRules.needsApply("2", "1", "1"))
+        assertTrue(ProfileRules.needsApply("1", null, null))
+        // The same profile everywhere: back where it was.
+        assertFalse(ProfileRules.needsApply("1", "1", "1"))
+        assertFalse("no library made yet: it is made on the current one", ProfileRules.needsApply("1", "1", null))
+        // A Glass Home resume moved the library to 2 while the picker showed, then 1 is picked again.
+        assertTrue(ProfileRules.needsApply("1", "1", "2"))
+        // The profile in use deleted while the picker showed: the library already fell back to the first.
+        assertTrue(ProfileRules.needsApply("1", "2", "1"))
+    }
+
+    @Test
     fun eightDistinctOpaqueColours() {
         assertEquals(ProfileRules.COLORS, ProfileRules.COLOR_VALUES.size)
         assertEquals(ProfileRules.COLORS, ProfileRules.COLOR_VALUES.toSet().size)

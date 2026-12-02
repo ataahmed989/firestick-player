@@ -95,7 +95,13 @@ class ContinueProvider : ContentProvider() {
         if (!allowed() || MATCHER.match(uri) != ITEM) return 0
         val id = uri.lastPathSegment ?: return 0
         return try {
-            val removed = if (LibraryContinue.isLibraryId(id)) VodContinue.remove(context, id, profileOf(uri)) else ContinueWatching.remove(context, id)
+            val removed = if (LibraryContinue.isLibraryId(id)) {
+                // Never another profile's: a profile no longer listed (deleted while Glass Home showed it) removes nothing.
+                val profile = ProfileRules.removalProfile(uri.getQueryParameter(ContinueWatching.PARAM_PROFILE), Profiles.of(context).list())
+                profile != null && VodContinue.remove(context, id, profile)
+            } else {
+                ContinueWatching.remove(context, id)
+            }
             if (removed) 1 else 0
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't remove from the watch history: ${e.javaClass.simpleName}")

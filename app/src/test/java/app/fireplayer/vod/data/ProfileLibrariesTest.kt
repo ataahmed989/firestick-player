@@ -42,7 +42,8 @@ class ProfileLibrariesTest {
     private fun store(id: String) = stores.getOrPut(id) { MemoryLibraryStore() }
     private fun kept(id: String) = kept.getOrPut(id) { Kept() }
 
-    private fun repo(start: String = "1") = DefaultVodRepository(
+    private fun repo(start: String = "1", rowStore: RowLayoutStore = RowLayoutStore.Memory()) = DefaultVodRepository(
+        rowStore = rowStore,
         http = FakeHttp(),
         tmdb = FakeTmdb(),
         tmdbKey = { "" },
@@ -120,6 +121,30 @@ class ProfileLibrariesTest {
         repo.useProfile("2")
         assertEquals(1, told)
         assertEquals(v2, repo.libraryVersion())
+    }
+
+    @Test
+    fun switchReadsTheProfilesOwnServicesOrder() {
+        // As the app's store: each profile's order under its own key, the one in use's read.
+        var made: DefaultVodRepository? = null
+        val orders = HashMap<String, String?>()
+        val store = object : RowLayoutStore {
+            override fun read(page: app.fireplayer.vod.Page): String? = null
+            override fun write(page: app.fireplayer.vod.Page, text: String?) = Unit
+            override fun readServices(): String? = orders[made?.profile ?: "1"]
+            override fun writeServices(text: String?) { orders[made?.profile ?: "1"] = text }
+        }
+        val repo = repo(rowStore = store).also { made = it }
+        val reversed = Service.entries.reversed()
+        orders["2"] = Services.encode(reversed)
+        assertEquals("the first's: the default order", Service.entries, repo.rowSettings.serviceOrder())
+        var rowsTold = 0
+        repo.addRowsListener { rowsTold++ }
+        repo.useProfile("2")
+        assertEquals("the second's own, whichever way the switch came", reversed, repo.rowSettings.serviceOrder())
+        assertEquals("nothing told by the switch itself", 0, rowsTold)
+        repo.useProfile("1")
+        assertEquals(Service.entries, repo.rowSettings.serviceOrder())
     }
 
     @Test

@@ -59,6 +59,13 @@ object ProfileRules {
     /** The file with the sound and subtitles kept with each title's copy. */
     fun keptFile(id: String): String = if (id == FIRST) "resume_tracks" else "resume_tracks_p$id"
 
+    /**
+     * The profile a removal from Glass Home acts on: the first when none is named (an older Glass Home), the named one
+     * when it's listed, else none, so a stale or unknown id never removes from another profile's list.
+     */
+    fun removalProfile(asked: String?, list: List<Profile>): String? =
+        if (asked == null) FIRST else asked.takeIf { a -> list.any { it.id == a } }
+
     /** [id] when it's listed, else the first profile. */
     fun resolve(id: String?, list: List<Profile>): String = if (id != null && list.any { it.id == id }) id else FIRST
 
@@ -104,4 +111,11 @@ object ProfileRules {
 
     /** A pick in the picker switches only when it is another profile than the one in use. */
     fun isSwitch(picked: String, current: String?): Boolean = picked != current
+
+    /**
+     * Whether Home has to apply profile [current]: it shows another ([applied]), or the library is on another ([library]:
+     * null when none is made yet) after a switch made elsewhere (a Glass Home resume, the profile in use deleted).
+     */
+    fun needsApply(current: String, applied: String?, library: String?): Boolean =
+        isSwitch(current, applied) || (library != null && library != current)
 }

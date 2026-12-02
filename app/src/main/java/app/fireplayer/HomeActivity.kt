@@ -827,6 +827,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private var pickerAtStart = false
     /** The captions were showing when the picker covered them. */
     private var captionsUnderPicker = false
+    /** The live picture was on Home or Search when the rail's picker stopped it, and its sound was off. */
+    private var pipUnderPicker = false
+    private var pipUnderPickerMuted = false
     /** The profile this screen shows ([applyProfile]); null while the picker at the start waits for one. */
     private var appliedProfile: String? = null
     /** The rail's circle: the picture decoded for it, and for which profile and picture stamp. */
@@ -859,6 +862,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 live.leave(keepPlaying = false)
                 placeVideo(null, 0f, false)
             } else {
+                // The live picture on Home or Search stops as the screen stopping stops it: a picker closed without a
+                // switch brings it back ([closePicker]).
+                pipUnderPicker = pipOn
+                pipUnderPickerMuted = pipMuted
                 stopPip(closed = false)
             }
         }
@@ -897,27 +904,42 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private fun pickProfile(id: String) {
         // Saved first; with the picker up, its listener only redraws the picker.
         Profiles.of(this).setCurrent(id)
-        val now = Profiles.of(this).current().id
-        if (ProfileRules.isSwitch(now, appliedProfile)) applyProfile(now) else closePicker()
+        closePicker()
     }
 
-    /** The picker goes without a switch (Back from the rail's, or the same profile picked): back where it was. */
+    /**
+     * The picker goes (Back from the rail's, or a profile picked). The current profile is applied when the screen or the
+     * library isn't on it (a pick of another, or a switch made while the picker showed: a Glass Home resume, the profile
+     * in use deleted); otherwise back where it was.
+     */
     private fun closePicker() {
+        val now = Profiles.of(this).current().id
+        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) {
+            applyProfile(now)
+            return
+        }
+        val pipBack = pipUnderPicker
         removePicker()
-        // Live TV starts again as when its tab is shown.
-        if (rail.selected == NavRail.Tab.LIVE) showTab(NavRail.Tab.LIVE)
+        // Live TV starts again as when its tab is shown; the live picture comes back as with the screen (onStart).
+        if (rail.selected == NavRail.Tab.LIVE) {
+            showTab(NavRail.Tab.LIVE)
+        } else if (pipBack) {
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
+            if (back) showPip(fresh = false, muted = pipUnderPickerMuted) else placeVideo(null, 0f, false)
+        }
         rail.focusProfile()
     }
 
     /** The picker goes, the current profile shown (a film's return to Search while it waited). */
     private fun takeCurrentProfile() {
         val now = Profiles.of(this).current().id
-        if (ProfileRules.isSwitch(now, appliedProfile)) applyProfile(now) else removePicker()
+        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) applyProfile(now) else removePicker()
     }
 
     private fun removePicker() {
         val p = picker ?: return
         picker = null
+        pipUnderPicker = false
         p.release()
         root.removeView(p)
         pages.visibility = View.VISIBLE
@@ -928,10 +950,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /**
      * Profile [id] is now the one shown: its library, Home's services order and the rail's shortcuts, its pages made again
      * (the snapshot kept for a film's return is of the last one's Home), and the rail's circle. From the picker, or while
-     * a film page shows, Home opens on it. Once per switch: nothing happens for the profile applied last.
+     * a film page shows, Home opens on it. Once per switch: nothing happens for the profile applied last while the library
+     * is on it too.
      */
     private fun applyProfile(id: String) {
-        if (!ProfileRules.isSwitch(id, appliedProfile)) return
+        if (!ProfileRules.needsApply(id, appliedProfile, VodRepositories.existing()?.profile)) return
         appliedProfile = id
         val fromPicker = picker != null
         removePicker()

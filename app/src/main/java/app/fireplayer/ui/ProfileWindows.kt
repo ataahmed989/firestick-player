@@ -81,9 +81,11 @@ class ProfileWindows(private val activity: Activity) {
         header("Picture", null)
         val hasPicture = p.pic != 0L
         val swatches = ArrayList<View>()
+        var entry: View? = null
         for (c in 0 until ProfileRules.COLORS) {
             val chosen = !hasPicture && p.color == c
             swatches += swatch(chosen).apply {
+                if (chosen) entry = this
                 set(ProfileRules.colorValue(c), "", null)
                 setOnClickListener {
                     if (!chosen) {
@@ -96,11 +98,13 @@ class ProfileWindows(private val activity: Activity) {
             }
         }
         if (hasPicture) swatches += swatch(chosen = true).also { s ->
+            entry = s
             s.set(ProfileRules.colorValue(p.color), "", null)
             ProfileCircle.load(activity, p, PICTURE_SAMPLE) { bmp -> s.set(ProfileRules.colorValue(p.color), "", bmp) }
             s.setOnClickListener { }
         }
-        inLine(swatches, SWATCH_DP, SWATCH_GAP_DP)
+        // Up and Down into the line land on the one chosen, ringed, as in the picker.
+        inLine(swatches, SWATCH_DP, SWATCH_GAP_DP, entry)
         row("Use your own picture", "From your phone") { sendPicture(this, p.id) }
         val startsWith = profiles.start() == p.id
         row("Start with this profile", if (startsWith) "On" else "Off") {

@@ -613,9 +613,10 @@ class SidePanel(private val activity: Activity) {
     /**
      * [views] side by side in one line, each [sizeDp] square and [gapDp] apart (a profile's colours): Left and Right
      * move between them, Up and Down go on from the line as from one row, OK does what each one's click does. They keep
-     * their own look (and room round them to grow when selected).
+     * their own look (and room round them to grow when selected). Up and Down into the line land on [entry] (the colour
+     * chosen), else the first.
      */
-    fun inLine(views: List<View>, sizeDp: Int, gapDp: Int): View {
+    fun inLine(views: List<View>, sizeDp: Int, gapDp: Int, entry: View? = null): View {
         val line = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -628,6 +629,7 @@ class SidePanel(private val activity: Activity) {
             v.isFocusable = true
             line.addView(v, LinearLayout.LayoutParams(rows.dp(sizeDp), rows.dp(sizeDp)).apply { if (i > 0) marginStart = rows.dp(gapDp) })
         }
+        if (entry != null && entry.parent === line) line.setTag(R.id.row_pair_entry, entry)
         sideBySide(line)
         list.addView(line, rows.listParams(top = 2, bottom = 4))
         return line
@@ -1173,7 +1175,7 @@ class SidePanel(private val activity: Activity) {
                         }
                         true
                     }
-                    else -> Rows.verticalNav(list, pair.getChildAt(0), keyCode, event)
+                    else -> Rows.verticalNav(list, Rows.pairEntry(pair) ?: b, keyCode, event)
                 }
             }
         }
