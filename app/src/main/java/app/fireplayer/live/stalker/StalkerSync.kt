@@ -107,10 +107,14 @@ object StalkerSync {
         return if (answered) paging.channels.list else null
     }
 
-    /** Page [n]: null when the portal says there is no list (`js` false: none at all, or past the end). */
+    /**
+     * Page [n]: null when the portal says there is no list (`js` false: none at all, or past the end). A failed page
+     * is asked again after [PAGE_RETRY_MS] (a portal that throttles a burst of pages gets a breath).
+     */
     private fun page(s: StalkerSession, n: Int, check: (() -> Unit)?): StalkerParser.Page? {
         var last: Exception? = null
-        repeat(2) {
+        repeat(2) { attempt ->
+            if (attempt > 0) s.pause(PAGE_RETRY_MS)
             try {
                 val ans = s.orderedPage(n, check)
                 when (ans.kind) {
@@ -127,6 +131,9 @@ object StalkerSync {
         throw last!!
     }
 
+    /** The wait before a failed page is asked again. */
+    const val PAGE_RETRY_MS = 1_000L
+
     /**
      * Failures that end the listing at once, no other way tried: a stop or a cancel, a refused device or sign-in, the
      * portal's host not there at all.
@@ -140,31 +147,68 @@ object StalkerSync {
 
     /**
      * The stream format of channels that get a fresh link at every open and whose command doesn't show one, when the
-     * playlist leaves the format to the app ([output] "auto"): one link is asked for (by [deadline], the session's
-     * clock) and its address read; `.m3u8` (or `extension=m3u8`) makes them HLS, anything else, or no link, TS. No
-     * stream is opened. Returns [channels] with those placeholders rewritten.
+     * playlist leaves the format to the app ([output] "auto"): a link is asked for (each by [deadline], on the
+     * session's clock) and its address read, no stream opened; `.m3u8` (or `extension=m3u8`) makes them HLS, any
+     * other address TS. A channel the portal gives no link for (dead, `limit`) is passed over for the next, up to
+     * [FORMAT_SAMPLES]; a portal that is slow, unreachable or refuses the sign-in isn't asked again. With no link at
+     * all the format is unknown, never "TS": each channel keeps the format it was stored with ([previous]: the
+     * playlist's stored channel addresses, read only then), a new one takes the format most stored channels of its
+     * kind have, and only a portal with none stored falls back to TS. Returns [channels] with those placeholders rewritten.
      */
-    fun autoFormat(s: StalkerSession, output: String, channels: List<Channel>, deadline: Long): List<Channel> {
+    fun autoFormat(
+        s: StalkerSession,
+        output: String,
+        channels: List<Channel>,
+        deadline: () -> Long,
+        previous: () -> Collection<String> = { emptyList() },
+    ): List<Channel> {
         if (output == "ts" || output == "m3u8") return channels
-        var first: StalkerProtocol.Placeholder? = null
+        val samples = ArrayList<StalkerProtocol.Placeholder>(FORMAT_SAMPLES)
+        val seen = HashSet<String>()
         for (c in channels) {
             val ph = StalkerProtocol.Placeholder.parse(c.url) ?: continue
-            if (ph.needsLink && StalkerProtocol.formatHint(ph.cmd) == null) { first = ph; break }
+            if (ph.needsLink && StalkerProtocol.formatHint(ph.cmd) == null && seen.add(ph.cmd)) {
+                samples += ph
+                if (samples.size == FORMAT_SAMPLES) break
+            }
         }
-        val sample = first ?: return channels
-        val ext = try {
-            if (StalkerProtocol.formatHint(s.link(sample.cmd, deadline)) == "m3u8") "m3u8" else "ts"
-        } catch (e: PortalCancelled) {
-            throw e
-        } catch (e: Exception) {
-            "ts"
+        if (samples.isEmpty()) return channels
+        var found: String? = null
+        for (sample in samples) {
+            found = try {
+                if (StalkerProtocol.formatHint(s.link(sample.cmd, deadline())) == "m3u8") "m3u8" else "ts"
+            } catch (e: PortalCancelled) {
+                throw e
+            } catch (e: StalkerFailure) {
+                // No link for this channel: another may have one. Anything else is the portal's, not the channel's.
+                if (e.outcome is Outcome.Refused || e.outcome is Outcome.PortalError) null else break
+            } catch (e: Exception) {
+                break
+            }
+            if (found != null) break
         }
+        val stored: Map<String, String> = if (found == null) storedFormats(previous()) else emptyMap()
+        val usual = found ?: stored.values.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "ts"
         return channels.map { c ->
             val ph = StalkerProtocol.Placeholder.parse(c.url)
-            if (ph == null || !ph.needsLink || ph.ext == ext || StalkerProtocol.formatHint(ph.cmd) != null) c
-            else c.copy(url = ph.copy(ext = ext).encode())
+            if (ph == null || !ph.needsLink || StalkerProtocol.formatHint(ph.cmd) != null) return@map c
+            val ext = found ?: stored[ph.channelId] ?: usual
+            if (ph.ext == ext) c else c.copy(url = ph.copy(ext = ext).encode())
         }
     }
+
+    /** Channel id → stored format, of the stored placeholders ([urls]) whose format came from a link. */
+    internal fun storedFormats(urls: Collection<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (u in urls) {
+            val ph = StalkerProtocol.Placeholder.parse(u) ?: continue
+            if (ph.needsLink && StalkerProtocol.formatHint(ph.cmd) == null) out[ph.channelId] = ph.ext
+        }
+        return out
+    }
+
+    /** Channels asked for a link at most, to learn the stream format. */
+    const val FORMAT_SAMPLES = 3
 
     /** The portal's guide (`itv.get_epg_info`, 24 hours ahead), open for streaming; [check] at every read. */
     fun epg(s: StalkerSession, check: (() -> Unit)?): PortalStream = s.epg(check)

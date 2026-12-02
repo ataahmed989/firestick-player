@@ -154,7 +154,7 @@ class StalkerMockEndToEndTest {
     private inner class Portal(private val s: StalkerSession) : PortalLinks.Portal {
         val open = AtomicInteger()
         override fun link(playlistId: String, cmd: String, deadline: Long) = s.link(cmd, deadline)
-        override fun forceLinkCheck(playlistId: String) = s.forceLinkCheck
+        override fun forceLinkCheck(playlistId: String, deadline: Long) = s.forceLinkCheck
         override fun noteOpen(playlistId: String) { open.incrementAndGet() }
         override fun noteClose(playlistId: String) { open.decrementAndGet() }
     }
@@ -203,7 +203,7 @@ class StalkerMockEndToEndTest {
 
         // Automatic format: one link minted, a .ts one, so nothing changes.
         val before = action("itv.create_link")
-        val formatted = StalkerSync.autoFormat(s, "auto", cs, deadline())
+        val formatted = StalkerSync.autoFormat(s, "auto", cs, { deadline() })
         assertEquals(before + 1, action("itv.create_link"))
         assertEquals(cs, formatted)
 
@@ -318,7 +318,7 @@ class StalkerMockEndToEndTest {
         val hls = ctl("").getJSONObject("hls")
         assertEquals(3, hls.getJSONObject(hls.keys().next()).getInt("playlist"))
         // Segments on the stream's host carry the MAG agent, with no link.
-        assertTrue(links.route(h.uri.replace("index.m3u8", "seg-1.ts")) === PortalLinks.Route.Host)
+        assertTrue(links.route(h.uri.replace("index.m3u8", "seg-1.ts")) is PortalLinks.Route.Host)
         assertEquals("each successful open holds a keep-alive note until the player closes it", 6, portal.open.get())
     }
 
@@ -361,7 +361,7 @@ class StalkerMockEndToEndTest {
         val k = hls.getJSONObject(hls.keys().next())
         assertEquals("only the first request was redirected", 1, k.getInt("redirects"))
         assertEquals(3, k.getInt("playlist"))
-        assertTrue(links.route(h.uri.replace("index.m3u8", "seg-2.ts")) === PortalLinks.Route.Host)
+        assertTrue(links.route(h.uri.replace("index.m3u8", "seg-2.ts")) is PortalLinks.Route.Host)
     }
 
     @Test fun `hls master playlist - the variants are on the stream's host`() {
@@ -371,7 +371,7 @@ class StalkerMockEndToEndTest {
         val links = PortalLinks { clock.now() }
         val h = links.openPlaceholder(placeholderOf(cs, "3"), Portal(s), Opener())
         val variant = h.uri.replace("index.m3u8", "v0/index.m3u8")
-        assertTrue(links.route(variant) === PortalLinks.Route.Host)
+        assertTrue(links.route(variant) is PortalLinks.Route.Host)
         Opener().open(variant)
         assertEquals("one link, at the open", 1, action("itv.create_link"))
     }

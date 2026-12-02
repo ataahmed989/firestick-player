@@ -99,6 +99,28 @@ class StalkerSessionTest {
         assertEquals(3, http.count("handshake"))
     }
 
+    @Test fun `a server error where the portal lives is the server's failure, not no portal`() {
+        // Its scripts are down: 502 where it lives, 404 at the addresses where it doesn't.
+        http.portalAt = null
+        http.script("handshake", Resp.Body("x", 404), Resp.Body("<html>bad gateway</html>", 502), Resp.Body("x", 404))
+        val e = failsWith<app.fireplayer.live.SyncPlan.HttpStatus> { session().signIn() }
+        assertEquals(502, e.code)
+        assertEquals(3, http.count("handshake"))
+    }
+
+    @Test fun `a server error at sign-in in playback is unreachable, not a refusal`() {
+        http.portalAt = null
+        http.script("handshake", Resp.Body("x", 503))
+        val o = outcomeOf { session().link(cmd, deadline()) }
+        assertTrue("$o", o is Outcome.Unreachable)
+    }
+
+    @Test fun `answers that aren't a portal anywhere are still NoEndpoint`() {
+        http.portalAt = null
+        http.script("handshake", Resp.Body("x", 404), Resp.Fail(java.net.SocketTimeoutException()), Resp.Body("<html></html>"))
+        assertSame(Outcome.NoEndpoint, outcomeOf { session().signIn() })
+    }
+
     // ---- Sign-in ----
 
     @Test fun `handshake then profile with the bearer`() {
@@ -276,6 +298,17 @@ class StalkerSessionTest {
         assertEquals(listOf(600L, 1_200L), clock.sleeps.filter { it == 600L || it == 1_200L })
         http.script("get_main_info", Resp.Body(""), Resp.Default)
         assertEquals(1_801_439_999_000L, s.expiry())
+    }
+
+    @Test fun `too many requests is retried and spaces later update calls`() {
+        val s = session()
+        s.signIn()
+        http.script("get_genres", Resp.Body("", code = 429), Resp.Default)
+        assertEquals(2, s.genres().size)
+        assertEquals(listOf(600L), clock.sleeps.filter { it == 600L || it == 1_200L })
+        clock.sleeps.clear()
+        s.expiry()
+        assertTrue(clock.sleeps.isNotEmpty() && clock.sleeps.all { it in 1..StalkerSession.PACE_MS })
     }
 
     @Test fun `update calls give up after two retries`() {

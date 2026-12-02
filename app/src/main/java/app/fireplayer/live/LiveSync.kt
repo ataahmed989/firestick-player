@@ -320,7 +320,11 @@ class LiveSync private constructor(context: Context) {
             return false
         }
         // One link asked for (no stream opened) when the format is left to the app and the commands don't show it.
-        val channels = StalkerSync.autoFormat(s, p.output, result.channels, SystemClock.elapsedRealtime() + StalkerSession.PLAY_DEADLINE_MS)
+        val channels = StalkerSync.autoFormat(
+            s, p.output, result.channels,
+            deadline = { SystemClock.elapsedRealtime() + StalkerSession.PLAY_DEADLINE_MS },
+            previous = { db.channelUrls(p.id) },
+        )
         if (!SyncPlan.mayReplaceChannels(channels.size, db.channelCount(p.id))) {
             db.setPlaylistStatus(p.id, "Not updated: the provider listed no channels", syncedAt = null, expiresAt = expiresAt)
             return false
@@ -517,6 +521,9 @@ class XtreamApi(private val p: Playlist, private val check: (() -> Unit)? = null
 object Http {
     private const val UA = "FirePlayer/2.0 (Linux; Android)"
 
+    /** Headers that go on only to the first request's own host (a portal's cookie with the MAC, its token, the serial). */
+    private val CREDENTIAL_HEADERS = listOf("Cookie", "Authorization", "SN")
+
     /** Why the last [text] on this thread came back null (null when the server answered fine). */
     private val lastFailure = ThreadLocal<Throwable?>()
 
@@ -525,7 +532,7 @@ object Http {
     /**
      * Opens [url] for reading; throws ([SyncPlan.HttpStatus] for an answer other than 200 OK). [headers] are sent
      * after the usual ones (a `User-Agent` there replaces ours); with any, every redirect is followed here, and
-     * `Cookie` and `Authorization` go on only to the first request's own host. With the defaults, the request is
+     * `Cookie`, `Authorization` and `SN` go on only to the first request's own host. With the defaults, the request is
      * exactly what it always was (M3U and Xtream).
      */
     fun open(
@@ -548,7 +555,7 @@ object Http {
                 if (headers.isNotEmpty()) {
                     val sameHost = hops == 0 || SyncPlan.sameHost(url, at)
                     for ((k, v) in headers) {
-                        if (!sameHost && (k.equals("Cookie", true) || k.equals("Authorization", true))) continue
+                        if (!sameHost && CREDENTIAL_HEADERS.any { k.equals(it, true) }) continue
                         conn.setRequestProperty(k, v)
                     }
                 }

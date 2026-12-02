@@ -42,15 +42,27 @@ class PortalLinkDataSource private constructor(
     private val plain: DataSource,
     private val magFactory: DataSource.Factory,
     private val portals: StalkerPortals,
+    /** Whether http(s) requests may be portal stream requests (false: every one goes to [plain]). */
+    private val portalRoutes: Boolean,
 ) : DataSource {
 
-    /** Made from the live player's HTTP source factory; the MAG source is made only when a portal stream opens. */
-    class Factory(context: Context, private val http: DefaultHttpDataSource.Factory) : DataSource.Factory {
+    /**
+     * Made from the live player's HTTP source factory; the MAG source is made only when a portal stream opens.
+     * [portalRoutes] is false for a player built with a playlist's own headers (an M3U's User-Agent, Referer...):
+     * a portal channel never plays there (its Source has no headers, and a player is reused only across equal
+     * headers), so every http(s) request of it goes to the plain source with those headers, whatever played before.
+     */
+    class Factory(
+        context: Context,
+        private val http: DefaultHttpDataSource.Factory,
+        private val portalRoutes: Boolean = true,
+    ) : DataSource.Factory {
         init {
             StalkerPortals.init(context)
         }
 
-        override fun createDataSource(): DataSource = PortalLinkDataSource(http.createDataSource(), MAG, StalkerPortals)
+        override fun createDataSource(): DataSource =
+            PortalLinkDataSource(http.createDataSource(), MAG, StalkerPortals, portalRoutes)
 
         companion object {
             /** A MAG box's player: same timeouts and redirects as the live HTTP source. */
@@ -86,7 +98,7 @@ class PortalLinkDataSource private constructor(
         val uri = dataSpec.uri
         val links = portals.links
         if (!StalkerProtocol.SCHEME.equals(uri.scheme, ignoreCase = true)) {
-            val route = links.route(uri.toString())
+            val route = if (portalRoutes) links.route(uri.toString()) else PortalLinks.Route.Plain
             if (route === PortalLinks.Route.Plain) {
                 active = plain
                 return plain.open(dataSpec)
@@ -96,7 +108,8 @@ class PortalLinkDataSource private constructor(
             return sanitized {
                 val opened = when (route) {
                     is PortalLinks.Route.Reload -> links.openReload(route.link, portals, opener(m, dataSpec))
-                    else -> links.openHost(uri.toString(), opener(m, dataSpec))
+                    is PortalLinks.Route.Host -> links.openHost(uri.toString(), route.playlistId, portals, opener(m, dataSpec))
+                    PortalLinks.Route.Plain -> throw IllegalStateException("plain")
                 }
                 noted = opened.noted
                 openLength

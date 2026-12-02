@@ -42,7 +42,11 @@ class PortalLinksTest {
             }
         }
 
-        override fun forceLinkCheck(playlistId: String) = force
+        val forceAsked = ArrayList<Long>()
+        override fun forceLinkCheck(playlistId: String, deadline: Long): Boolean {
+            forceAsked += deadline
+            return force
+        }
         override fun noteOpen(playlistId: String) { opens++ }
         override fun noteClose(playlistId: String) { closes++ }
     }
@@ -117,7 +121,7 @@ class PortalLinksTest {
         assertEquals("http://edge1.portal.test/hls/202/index.m3u8?s=1", e!!.current)
         assertEquals(hlsCmd, e.cmd)
         // Its host now carries the MAG agent; the redirecting balancer's host isn't asked again.
-        assertTrue(links.route("http://edge1.portal.test/hls/202/seg1.ts") === PortalLinks.Route.Host)
+        assertTrue(links.route("http://edge1.portal.test/hls/202/seg1.ts") is PortalLinks.Route.Host)
         // Opened again (a reconnect): minted again.
         links.openPlaceholder(ph("m3u8", true, hlsCmd, "202"), portal, opener)
         assertEquals(2, portal.minted.size)
@@ -218,12 +222,105 @@ class PortalLinksTest {
 
     @Test fun hostsAndPlain() {
         startHls()
-        assertTrue(links.route("http://edge.portal.test/hls/202/seg9.ts") === PortalLinks.Route.Host)
-        assertTrue(links.route("http://EDGE.portal.test:8080/other.m3u8") === PortalLinks.Route.Host)
+        val seg = links.route("http://edge.portal.test/hls/202/seg9.ts")
+        assertTrue(seg is PortalLinks.Route.Host)
+        assertEquals("p1", (seg as PortalLinks.Route.Host).playlistId)
+        assertTrue(links.route("http://EDGE.portal.test/hls/v1/index.m3u8") is PortalLinks.Route.Host)
+        // Another directory, another port or another host: not the portal stream's.
+        assertTrue(links.route("http://edge.portal.test:8080/hls/other.m3u8") === PortalLinks.Route.Plain)
+        assertTrue(links.route("http://edge.portal.test/live/u/p/1.ts") === PortalLinks.Route.Plain)
         assertTrue(links.route("http://xtream.example/live/u/p/1.ts") === PortalLinks.Route.Plain)
-        val o = links.openHost("http://edge.portal.test/hls/202/seg9.ts", opener)
-        assertNull(o.noted)
+        val o = links.openHost("http://edge.portal.test/hls/202/seg9.ts", "p1", portal, opener)
+        assertNull("a segment holds no keep-alive note", o.noted)
         assertEquals(1, portal.minted.size)
+    }
+
+    @Test fun anXtreamLineOnThePortalsOwnPanelStaysPlain() {
+        // XUI-style panel: the portal and the Xtream line share host and port.
+        startHls("http://panel.test:8080/play/live.php?mac=x&stream=202&extension=m3u8")
+        opener.script.clear()
+        assertTrue(links.route("http://panel.test:8080/play/seg-1.ts") is PortalLinks.Route.Host)
+        assertTrue(links.route("http://panel.test:8080/live/u/p/1.ts") === PortalLinks.Route.Plain)
+        assertTrue(links.route("http://panel.test:8080/live/u/p/1.m3u8") === PortalLinks.Route.Plain)
+        assertTrue(links.route("http://panel.test:8080/hls/tok/u/p/1/seg.ts") === PortalLinks.Route.Plain)
+        // Plain requests don't keep the portal's directory alive.
+        t += 20 * 60_000
+        links.route("http://panel.test:8080/live/u/p/1.ts")
+        t += 11 * 60_000
+        assertEquals(0 to 0, links.sizes())
+    }
+
+    @Test fun variantReloadsHoldTheKeepAliveNote() {
+        startHls("http://edge.portal.test/hls/202/index.m3u8?key=A")
+        val r = links.route("http://edge.portal.test/hls/202/tracks-v1/mono.m3u8?key=A") as PortalLinks.Route.Host
+        val o = links.openHost("http://edge.portal.test/hls/202/tracks-v1/mono.m3u8?key=A", r.playlistId, portal, opener)
+        assertEquals("p1", o.noted)
+        assertEquals(2, portal.opens) // the placeholder's and the variant's
+        opener.script["http://edge.portal.test/hls/202/tracks-v1/mono.m3u8?key=A"] = Coded(403)
+        failsWith<Coded> { links.openHost("http://edge.portal.test/hls/202/tracks-v1/mono.m3u8?key=A", "p1", portal, opener) }
+        assertEquals("a failed variant open balances its own note", 3, portal.opens)
+        assertEquals(1, portal.closes)
+    }
+
+    @Test fun directHlsVariantsKeepTheKeepAliveGoing() {
+        val counting = object : PortalLinks.Portal by portal {
+            override fun noteOpen(playlistId: String) = keep.noteOpen(playlistId)
+            override fun noteClose(playlistId: String) = keep.noteClose(playlistId)
+        }
+        val start = t
+        val o = links.openPlaceholder(ph("m3u8", false, directCmd, "303"), counting, opener)
+        counting.noteClose(o.noted!!)
+        var at = start
+        while (at < start + 120_000) {
+            at += 6_000
+            advance(at)
+            val r = links.route("http://cdn.portal.test/live/303.m3u8") as PortalLinks.Route.Host
+            val reload = links.openHost("http://cdn.portal.test/live/303.m3u8", r.playlistId, counting, opener)
+            advance(at + 200)
+            counting.noteClose(reload.noted!!)
+        }
+        assertEquals("pings go on while the direct HLS channel plays", 4, pings.size)
+    }
+
+    @Test fun refusedDirectChannelGetsOneFreshLink() {
+        opener.script["http://cdn.portal.test/live/1.ts"] = Coded(403)
+        portal.next += "http://s.portal.test/live/1.ts?key=A"
+        val o = links.openPlaceholder(ph("ts", false, "ffmpeg http://cdn.portal.test/live/1.ts"), portal, opener)
+        assertEquals("http://s.portal.test/live/1.ts?key=A", o.uri)
+        assertEquals(listOf("http://cdn.portal.test/live/1.ts", "http://s.portal.test/live/1.ts?key=A"), opener.opened)
+        assertEquals(1, portal.minted.size)
+        assertEquals(listOf(t + PortalLinks.DEADLINE_MS), portal.forceAsked)
+    }
+
+    @Test fun refusedDirectHlsChannelWithAFreshLinkIsAReloadEntry() {
+        opener.script["http://cdn.portal.test/live/303.m3u8"] = Coded(404)
+        portal.next += "http://s.portal.test/live/303.m3u8?key=A"
+        val o = links.openPlaceholder(ph("m3u8", false, directCmd, "303"), portal, opener)
+        assertNotNull(links.entry(o.uri))
+    }
+
+    @Test fun refusedDirectChannelKeepsItsOwnRefusalWhenThePortalGivesNoLink() {
+        opener.script["http://cdn.portal.test/live/1.ts"] = Coded(403)
+        portal.next += StalkerFailure(Outcome.Unreachable("ConnectException"))
+        val e = failsWith<Coded> { links.openPlaceholder(ph("ts", false, "ffmpeg http://cdn.portal.test/live/1.ts"), portal, opener) }
+        assertEquals(403, e.code)
+        assertEquals(portal.opens, portal.closes)
+        // Other failures, and a minted link's refusal, never mint (again).
+        opener.script["http://cdn.portal.test/live/1.ts"] = Coded(500)
+        failsWith<Coded> { links.openPlaceholder(ph("ts", false, "ffmpeg http://cdn.portal.test/live/1.ts"), portal, opener) }
+        opener.script["http://cdn.portal.test/live/1.ts"] = ConnectException()
+        failsWith<ConnectException> { links.openPlaceholder(ph("ts", false, "ffmpeg http://cdn.portal.test/live/1.ts"), portal, opener) }
+        assertEquals(1, portal.minted.size)
+    }
+
+    @Test fun dirOf() {
+        assertEquals("http://edge.portal.test:8080/hls/k/", PortalLinks.dirOf("HTTP://Edge.Portal.Test:8080/hls/k/index.m3u8?t=1#x"))
+        assertEquals("http://edge.portal.test/", PortalLinks.dirOf("http://edge.portal.test"))
+        assertEquals("http://edge.portal.test/", PortalLinks.dirOf("http://edge.portal.test?x=a/b"))
+        assertEquals("http://edge.portal.test/play/", PortalLinks.dirOf("http://edge.portal.test/play/live.php?s=a/b.m3u8"))
+        assertNull(PortalLinks.dirOf("edge.portal.test/x"))
+        assertTrue(PortalLinks.isPlaylist("http://e/a/mono.m3u8?token=x.ts"))
+        assertFalse(PortalLinks.isPlaylist("http://e/a/seg.ts?p=x.m3u8"))
     }
 
     @Test fun emptyTableIsPlain() {
@@ -255,7 +352,7 @@ class PortalLinksTest {
         val o = links.openPlaceholder(ph("m3u8", false, directCmd, "303"), portal, opener)
         assertEquals("http://cdn.portal.test/live/303.m3u8", o.uri)
         assertEquals(0 to 1, links.sizes())
-        assertTrue(links.route("http://cdn.portal.test/live/303.m3u8") === PortalLinks.Route.Host)
+        assertTrue(links.route("http://cdn.portal.test/live/303.m3u8") is PortalLinks.Route.Host)
         assertTrue(portal.minted.isEmpty())
     }
 

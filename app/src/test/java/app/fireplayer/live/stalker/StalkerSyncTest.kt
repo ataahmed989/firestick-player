@@ -92,6 +92,7 @@ class StalkerSyncTest {
             Resp.Body(Fixtures.text("ordered_p2.json")),
         )
         assertEquals(3, listing().parsed!!.channels.size)
+        assertTrue("a breath before the page is asked again", clock.sleeps.contains(StalkerSync.PAGE_RETRY_MS))
     }
 
     @Test fun `a page failing twice fails the whole list`() {
@@ -164,7 +165,7 @@ class StalkerSyncTest {
     @Test fun `auto format mints one link and makes hidden-format channels HLS`() {
         val list = channels()
         http.script("create_link", Resp.Body("""{"js":{"cmd":"ffrt http://stream.portal.test/live/101/index.m3u8?k=KEY1234567890123456789"}}"""))
-        val out = StalkerSync.autoFormat(session().also { it.signIn() }, "auto", list, clock.now() + 8_000)
+        val out = StalkerSync.autoFormat(session().also { it.signIn() }, "auto", list, { clock.now() + 8_000 })
         assertEquals(1, http.count("create_link"))
         val ext = out.associate { it.id to StalkerProtocol.Placeholder.parse(it.url)!!.ext }
         assertEquals("m3u8", ext["101"]) // /ch/ link: format unknown until a link shows it
@@ -178,7 +179,7 @@ class StalkerSyncTest {
 
     @Test fun `auto format with a TS link changes nothing`() {
         val list = channels()
-        val out = StalkerSync.autoFormat(session(), "auto", list, clock.now() + 8_000)
+        val out = StalkerSync.autoFormat(session(), "auto", list, { clock.now() + 8_000 })
         assertEquals(1, http.count("create_link"))
         assertEquals(list, out)
     }
@@ -186,18 +187,62 @@ class StalkerSyncTest {
     @Test fun `auto format falls back to TS when no link comes`() {
         val list = channels()
         http.script("create_link", Resp.Body(Fixtures.text("create_link_limit.json")))
-        val out = StalkerSync.autoFormat(session(), "auto", list, clock.now() + 8_000)
+        val out = StalkerSync.autoFormat(session(), "auto", list, { clock.now() + 8_000 })
         assertEquals(list, out)
         http.script("create_link", Resp.Fail(SocketTimeoutException()))
-        assertEquals(list, StalkerSync.autoFormat(session(), "auto", list, clock.now() + 8_000))
+        assertEquals(list, StalkerSync.autoFormat(session(), "auto", list, { clock.now() + 8_000 }))
+    }
+
+    private fun linked(id: String, ext: String = "ts") = Channel(
+        "p1234567-aaaa", id, id.toInt(), "Ch $id", null, null,
+        StalkerProtocol.Placeholder("p1234567-aaaa", id, ext, true, "ffrt http://localhost/ch/${id}_").encode(), null,
+    )
+
+    private fun extOf(out: List<Channel>) = out.associate { it.id to StalkerProtocol.Placeholder.parse(it.url)!!.ext }
+
+    @Test fun `auto format passes over a dead first channel`() {
+        val list = listOf(linked("1"), linked("2"), linked("3"), linked("4"))
+        http.script(
+            "create_link",
+            Resp.Body("""{"js":{"id":"1","cmd":"","error":"nothing_to_play"}}"""),
+            Resp.Body(Fixtures.text("create_link_limit.json")),
+            Resp.Body("""{"js":{"cmd":"ffrt http://stream.portal.test/live/3/index.m3u8?k=KEY"}}"""),
+        )
+        val out = StalkerSync.autoFormat(session(), "auto", list, { clock.now() + 8_000 }) { throw AssertionError("no stored formats needed") }
+        assertEquals(3, http.count("create_link"))
+        assertEquals(listOf("m3u8"), extOf(out).values.distinct())
+    }
+
+    @Test fun `auto format with no link keeps each channel's stored format`() {
+        val list = listOf(linked("1"), linked("2"), linked("3"), linked("4"), linked("9"))
+        http.script("create_link", Resp.Body("""{"js":{"id":"1","cmd":"","error":"nothing_to_play"}}"""))
+        val stored = listOf(
+            linked("1", "m3u8").url, linked("2", "m3u8").url, linked("3", "ts").url, linked("4", "m3u8").url,
+            // Not from a link (a direct command): no say in the format.
+            StalkerProtocol.Placeholder("p1234567-aaaa", "8", "ts", false, "ffmpeg http://cdn/x/8").encode(),
+        )
+        val out = StalkerSync.autoFormat(session(), "auto", list, { clock.now() + 8_000 }) { stored }
+        assertEquals(StalkerSync.FORMAT_SAMPLES, http.count("create_link"))
+        // Each keeps its own; a new channel takes the format most have.
+        assertEquals(mapOf("1" to "m3u8", "2" to "m3u8", "3" to "ts", "4" to "m3u8", "9" to "m3u8"), extOf(out))
+    }
+
+    @Test fun `auto format stops at a portal that times out and keeps stored formats`() {
+        val list = listOf(linked("1"), linked("2"), linked("3"))
+        http.script("create_link", Resp.Fail(SocketTimeoutException()))
+        val out = StalkerSync.autoFormat(session().also { it.signIn() }, "auto", list, { clock.now() + 8_000 }) {
+            listOf(linked("1", "m3u8").url, linked("2", "m3u8").url, linked("3", "m3u8").url)
+        }
+        assertEquals("a slow portal isn't asked again", 1, http.count("create_link"))
+        assertEquals(listOf("m3u8"), extOf(out).values.distinct())
     }
 
     @Test fun `forced format or no hidden format mints nothing`() {
         val list = channels()
-        assertSame(list, StalkerSync.autoFormat(session(), "ts", list, clock.now() + 8_000))
-        assertSame(list, StalkerSync.autoFormat(session(), "m3u8", list, clock.now() + 8_000))
+        assertSame(list, StalkerSync.autoFormat(session(), "ts", list, { clock.now() + 8_000 }))
+        assertSame(list, StalkerSync.autoFormat(session(), "m3u8", list, { clock.now() + 8_000 }))
         val known = list.filter { it.id != "101" }
-        assertSame(known, StalkerSync.autoFormat(session(), "auto", known, clock.now() + 8_000))
+        assertSame(known, StalkerSync.autoFormat(session(), "auto", known, { clock.now() + 8_000 }))
         assertEquals(0, http.count("create_link"))
     }
 

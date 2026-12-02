@@ -277,7 +277,7 @@ The other per-channel keys also work unchanged:
   2. set `User-Agent` to UA;
   3. set `Accept-Encoding: gzip`;
   4. then apply `headers` (a `User-Agent` there overrides).
-- On a redirect, re-send `Cookie` and `Authorization` only when the new host equals the first request's host
+- On a redirect, re-send `Cookie`, `Authorization` and `SN` only when the new host equals the first request's host
   (`SyncPlan.sameHost`, `SyncPlan.kt:176-189`). Other headers go on.
 - `text()` (`:450`) and `lines()` (`:480`) pass the same optional parameters through.
 - With the defaults, M3U and Xtream send exactly what they send today. A regression test pins this (§9.1 T5).
@@ -300,7 +300,10 @@ The other per-channel keys also work unchanged:
    - accept the first that answers JSON with a non-empty `js.token`;
    - `UnknownHostException`, `ConnectException` or `NoRouteToHostException` stops the whole probe, because every
      candidate is on the same host;
-   - a timeout, 4xx/5xx or HTML moves on to the next candidate.
+   - a timeout, 4xx/5xx or HTML moves on to the next candidate;
+   - when none gives a token: a 5xx, 408 or 429 from any candidate is rethrown (the server's failure: a portal whose
+     scripts are down answers 502 where it lives and 404 elsewhere); else, with no answer at all, the last network
+     failure; else `NoEndpoint`.
 4. `base` is the endpoint minus `/server/load.php` (or minus `/<file>.php`). `referer` is `base + "/c/"`.
 5. Logos and relative links resolve against `base`.
 
@@ -321,7 +324,7 @@ The other per-channel keys also work unchanged:
 
 | Call | Connect / read | Retries |
 |---|---|---|
-| sign-in calls, `create_link`, `get_genres`, `get_main_info`, pages | 8 s / 10 s in sync; in playback, `min(4 s / 5 s, time left of an 8 s deadline)` | In sync: 2 retries on connection reset, an empty body or 5xx, after 600 ms then 1.2 s. In playback: none. |
+| sign-in calls, `create_link`, `get_genres`, `get_main_info`, pages | 8 s / 10 s in sync; in playback, `min(4 s / 5 s, time left of an 8 s deadline)` | In sync: 2 retries on connection reset, an empty body, 5xx, 408 or 429, after 600 ms then 1.2 s; a page that still fails is asked once more after 1 s. In playback: none. |
 | `get_all_channels` | 10 s / 60 s | none (falls back to paging) |
 | `get_epg_info` | 10 s / 90 s (the server runs one SQL query per channel before it answers) | none |
 
@@ -330,7 +333,7 @@ The other per-channel keys also work unchanged:
   - `get_all_channels`: 96 MB through `CountingInputStream`.
   - `get_epg_info`: 128 MB.
   - Rows: 60 000 channels at most; paging stops after 1 000 pages.
-- **Pacing.** After the first connection reset from a portal, sync calls to it are spaced at least 250 ms apart for
+- **Pacing.** After the first connection reset or 429 from a portal, sync calls to it are spaced at least 250 ms apart for
   the rest of the session (R). Playback calls are never paced.
 - **Never called:** `stb.logout`. It blanks the account's MAC and device ids on the server (V, `stb.class.php:2290-2307`).
   A test asserts it is never called.
@@ -647,8 +650,10 @@ both `PlayerHost.kt:743` and `MultiviewPlayer.kt:279`, because both call `buildL
 - `hls`: an access-ordered map of at most 16 entries. An entry is dropped after 30 min unused.
   - Key: the resolved URI string of a placeholder's HLS open, which Media3 reloads from then on (§5.1).
   - Value: `HlsLink(playlistId, cmd, current: String, mintedAt: Long, mintEachTime: Boolean)`.
-- `hosts`: the hosts of portal HLS links opened recently (at most 16, each dropped after 30 min unused). Segment and
-  variant requests to them use the MAG UA.
+- `dirs`: the directories of portal HLS links opened recently, with the playlist each plays for (at most 16, each
+  dropped after 30 min unused). A directory is `scheme://host:port` (lower case) plus the link's path up to its last
+  `/`. Segment and variant requests under one use the MAG UA. Not the whole host: XUI-style panels serve their portal
+  and their Xtream line on the same host and port, and the line's requests (another path) must stay on `plain`.
 
 **`open(spec)`:**
 1. **Not `stalker`** (http, https and anything else).
@@ -661,16 +666,23 @@ both `PlayerHost.kt:743` and `MultiviewPlayer.kt:279`, because both call `buildL
         single-use or short-lived (V, `itv.class.php:326-339`, about 5 s), so later reloads mint up front instead of
         failing first;
       - a failure of a just-minted link propagates (sanitized, §5.3).
-   2. **The host is in `PortalLinks.hosts`** (segments, variant playlists): open with `mag`, sanitized.
+   2. **The URI is under a directory in `PortalLinks.dirs`** (segments, variant playlists): open with `mag`,
+      sanitized. A playlist (`.m3u8`/`.m3u` path) holds a keep-alive note like a reload; a segment doesn't.
    3. **Otherwise** use `plain`, and return `plain.open(spec)` unchanged. This is every M3U and Xtream request.
       While the table is empty, which is always the case when no portal HLS channel has played in this process,
-      steps 1.1 and 1.2 cost one volatile read. Otherwise they cost one synchronized map lookup on Media3's loader
+      steps 1.1 and 1.2 cost one volatile read. A player built with a playlist's own headers (`buildLive` with
+      non-empty headers, which no portal Source has) skips them altogether. Otherwise they cost one synchronized map lookup on Media3's loader
       thread. Nothing else changes for M3U and Xtream.
 2. **`stalker`.**
    1. Parse the placeholder.
    2. `portals.noteOpen(playlistId)` (keep-alive bookkeeping, §5.5).
    3. `deadline = now + 8 s`.
    4. With `l=0` and no `force_ch_link_check`: `url = stripSolution(cmd)`. Open `mag` with `spec.withUri(url)`.
+      - `force_ch_link_check` is known once a profile has been read. When the session hasn't read one in this
+        process, the first direct open signs in (by the same deadline); a failed sign-in plays the command directly
+        and isn't tried again by a direct open for 60 s.
+      - When the direct open answers 401, 403, 404 or 410, mint once and open the new link. When the portal gives
+        none, the stream's own refusal stands.
    5. Otherwise mint: `link = portals.link(playlistId, cmd, deadline)`, then open it with `spec.withUri(link)`.
       - Every placeholder open mints. These opens are only starts and reconnects, because Media3 never reloads the
         placeholder (§5.1).
@@ -679,7 +691,7 @@ both `PlayerHost.kt:743` and `MultiviewPlayer.kt:279`, because both call `buildL
       cancelled meanwhile (zap) never opens a stream on a one-connection account.
    7. After a successful `.m3u8` open of a **minted** link, call
       `PortalLinks.put(mag.uri, HlsLink(playlistId, cmd, current = mag.uri, …))`. `mag.uri` is the post-redirect URI.
-      Its host joins `hosts`. A direct (`l=0`) HLS link never expires, so only its host joins `hosts`.
+      Its directory joins `dirs`. A direct (`l=0`) HLS link never expires, so only its directory joins `dirs`.
 3. **`getUri()`** returns the URI the delegate actually opened, after redirects. HLS segment and variant URLs are
    then resolved against the real playlist, including after a reload that minted a new link
    (`ParsingLoadable` uses `StatsDataSource.getUri()`).
@@ -778,8 +790,9 @@ New log lines (fixed text):
 - `noteOpen(id)` increments `open[id]`. If no ping is scheduled for that session, it schedules one at
   `watchdog_timeout`.
 - `noteClose(id)` decrements it and records `lastClose`.
-- What counts as an open: placeholder opens (§5.2 step 2) and HLS reloads found in the reload table (step 1.1).
-  Segments do not count.
+- What counts as an open: placeholder opens (§5.2 step 2), HLS reloads found in the reload table (step 1.1) and
+  playlist opens under a portal stream's directory (step 1.2: the variants of a multivariant link, and a direct HLS
+  channel's reloads). Segments do not count.
 - When the ping is due:
   - if `open[id] == 0 && now - lastClose > 15 s`, stop without a request;
   - else send `get_events(init = first ? 1 : 0, cur_play_type = 1)`, then reschedule.
@@ -1235,8 +1248,10 @@ Every fixture uses made-up hosts (`portal.test`), MACs and tokens.
 **Streams.**
 - **Connection allowance.** Portals don't report one. It defaults to 1 per playlist and is set by the viewer. Other
   devices on the same MAC are invisible, as for Xtream.
-- **Stream format.** "Automatic" guesses TS or HLS once per sync from one minted link. A wrong guess shows "This
-  channel isn't sending a video stream right now". The viewer can set the format.
+- **Stream format.** "Automatic" guesses TS or HLS once per sync from one minted link (up to 3 channels are asked
+  when the portal gives no link for the first). When none comes, each channel keeps the format it was stored with
+  (new channels take the most common one; TS only on a first sync). A wrong guess shows "This channel isn't sending
+  a video stream right now". The viewer can set the format.
 - **Link cost.** Every TS open and reconnect costs one extra portal round trip, because keys live about 5 s (V).
   Media3's internal retries can mint up to 4 links per failure.
 - **HLS reloads.** Media3 reloads the resolved link, not the placeholder (§5.1).
@@ -1249,8 +1264,11 @@ Every fixture uses made-up hosts (`portal.test`), MACs and tokens.
     break in the picture each time. Session-token streamers (Flussonic, most panels) don't expire per reload, so
     this needs a portal whose HLS keys are both per-request and behind a multivariant playlist.
   - The reload table holds 16 links. More than 16 portal HLS pictures at once isn't possible (Multiview shows 4).
-- **HLS hosts.** HLS segments from a portal's stream host carry the MAG User-Agent for 30 min. An M3U or Xtream
-  stream on that very host would also carry it in that time; this is only possible when one provider serves both.
+- **HLS directories.** Requests under a portal HLS stream's directory (host, port and path) carry the MAG
+  User-Agent for 30 min after their last use. Segments or variants a portal playlist lists by absolute address in
+  another directory go with FirePlayer's agent. An M3U or Xtream stream is affected only if it sits in that very
+  directory on the same port, which an Xtream line's own paths don't; a player built with an M3U's own headers is
+  never affected.
 - **Error text.** Refusals show the existing generic text with a stand-in HTTP code (403 for `limit` or blocked, 404
   for no link, 401 for a rejected sign-in), not the portal's wording.
 - **Paging.** Portals without `get_all_channels` are paged 14 channels at a time, so the first sync of a large portal

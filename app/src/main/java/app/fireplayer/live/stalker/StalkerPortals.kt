@@ -64,6 +64,7 @@ object StalkerPortals : PortalLinks.Portal {
     /** Drops [playlistId]'s session (its address, MAC, password or identity values changed, or it was deleted). */
     fun forget(playlistId: String) {
         synchronized(sessions) { sessions.remove(playlistId) }
+        directSignInFailedAt.remove(playlistId)
         keepAlive.reset(playlistId)
     }
 
@@ -82,7 +83,35 @@ object StalkerPortals : PortalLinks.Portal {
         return s.link(cmd, deadline)
     }
 
-    override fun forceLinkCheck(playlistId: String): Boolean = peek(playlistId)?.forceLinkCheck == true
+    /** When a sign-in for a direct channel last failed, per playlist (elapsedRealtime). */
+    private val directSignInFailedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Whether the portal wants a fresh link for direct channels too. A session that has read its profile knows; else
+     * (the first direct open in this process, or after a settings edit) it signs in now, by [deadline], which also
+     * gives the keep-alive a session to ping. When that fails the channel plays its command directly, and no sign-in
+     * is tried for a direct open again for [DIRECT_SIGN_IN_RETRY_MS] (a portal that is down doesn't hold up every zap).
+     */
+    override fun forceLinkCheck(playlistId: String, deadline: Long): Boolean {
+        peek(playlistId)?.let { if (it.profileRead) return it.forceLinkCheck }
+        val failed = directSignInFailedAt[playlistId]
+        if (failed != null && SystemClock.elapsedRealtime() - failed < DIRECT_SIGN_IN_RETRY_MS) return false
+        val s = session(playlistId) ?: return false
+        if (s.profileRead) return s.forceLinkCheck
+        try {
+            s.signIn(sync = false, deadline = deadline)
+        } catch (f: StalkerFailure) {
+            directSignInFailedAt[playlistId] = SystemClock.elapsedRealtime()
+            val word = f.outcome.name
+            Log.i(TAG, "Live: portal sign-in for a direct channel failed ($word)")
+            return false
+        }
+        directSignInFailedAt.remove(playlistId)
+        return s.forceLinkCheck
+    }
+
+    /** After a failed sign-in for a direct channel, direct opens don't try again for this long. */
+    private const val DIRECT_SIGN_IN_RETRY_MS = 60_000L
 
     override fun noteOpen(playlistId: String) = keepAlive.noteOpen(playlistId)
 

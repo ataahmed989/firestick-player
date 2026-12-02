@@ -127,7 +127,7 @@ class StalkerSession(
     @Volatile private var renewedUnproven = false
     /** When recent renewals signed in (under [lock]). */
     private val renewals = ArrayDeque<Long>()
-    private var everSignedIn = false
+    @Volatile private var everSignedIn = false
 
     /** The API address found ([StalkerProtocol.endpointCandidates]), once per session. */
     @Volatile var endpoint: String? = null
@@ -147,6 +147,9 @@ class StalkerSession(
 
     /** Whether the session holds a token now. */
     val signedIn: Boolean get() = auth != null
+
+    /** Whether a profile has been read ([forceLinkCheck] and [watchdogSeconds] are the portal's, not defaults). */
+    val profileRead: Boolean get() = everSignedIn
 
     /** The time zone the portal's dates are read in (the cookie's). */
     val timeZone: TimeZone get() = TimeZone.getTimeZone(cfg.timezone)
@@ -221,11 +224,17 @@ class StalkerSession(
         return a
     }
 
-    /** Tries each likely API address with the real handshake; the first that gives a token is the portal's. */
+    /**
+     * Tries each likely API address with the real handshake; the first that gives a token is the portal's. "No portal
+     * there" only when an address answered and none failed on the server's side: a server error (5xx, 408, 429) at
+     * any address is the server's failure (a portal whose scripts are down answers 502 where it lives, and 404
+     * where it doesn't), and timeouts with no answer at all are the network's.
+     */
     private fun discover(b: Budget): JSONObject {
         val candidates = StalkerProtocol.endpointCandidates(cfg.portalUrl)
         var answered = false
         var last: IOException? = null
+        var serverError: SyncPlan.HttpStatus? = null
         for (c in candidates) {
             val cBase = StalkerProtocol.baseOf(c)
             try {
@@ -250,13 +259,14 @@ class StalkerSession(
             } catch (e: SyncPlan.PutOff) {
                 throw e
             } catch (e: SyncPlan.HttpStatus) {
-                answered = true
+                if (transient(e.code)) serverError = e else answered = true
             } catch (e: SyncPlan.TooLarge) {
                 answered = true
             } catch (e: IOException) {
                 last = e // a timeout or a reset: the next address
             }
         }
+        serverError?.let { throw it }
         // Nothing answered at all: that's the network's failure, not a missing portal.
         if (!answered && last != null) throw last
         throw StalkerFailure(Outcome.NoEndpoint)
@@ -542,7 +552,8 @@ class StalkerSession(
 
     /**
      * One request, its whole (small) answer classified. Update calls ([Budget.sync], [retry]) try again after
-     * 600 ms then 1.2 s on a reset connection, a server error or an empty answer. A 401/403 is a refused token.
+     * 600 ms then 1.2 s on a reset connection, a server error (5xx, 408, or 429 "too many requests", which also
+     * spaces the update's later calls) or an empty answer. A 401/403 is a refused token.
      */
     private fun fetch(
         url: String,
@@ -564,9 +575,15 @@ class StalkerSession(
                 val body = http.open(url, headers, c, r).use { readCapped(it.input) }
                 ans = StalkerProtocol.classify(200, body)
             } catch (e: SyncPlan.HttpStatus) {
-                if (e.code == 401 || e.code == 403) ans = Answer(Kind.AUTH_EXPIRED)
-                else if (e.code in 500..599) failure = e
-                else throw e
+                if (e.code == 401 || e.code == 403) {
+                    ans = Answer(Kind.AUTH_EXPIRED)
+                } else if (transient(e.code)) {
+                    // Too many requests: the update's calls to this portal go spaced from now on.
+                    if (e.code == 429) paced = true
+                    failure = e
+                } else {
+                    throw e
+                }
             } catch (e: SocketException) {
                 if (e is ConnectException || e is NoRouteToHostException || e is PortUnreachableException) throw e
                 paced = true
@@ -583,6 +600,12 @@ class StalkerSession(
             attempt++
         }
     }
+
+    /** An HTTP status that says "not now" rather than "not here". */
+    private fun transient(code: Int) = code in 500..599 || code == 408 || code == 429
+
+    /** Waits [ms] on the session's clock between two update calls; an interrupt is a [PortalCancelled]. */
+    fun pause(ms: Long) = sleep(ms)
 
     private fun timeouts(b: Budget, connectMs: Int, readMs: Int): Pair<Int, Int> {
         if (b.sync) return connectMs to readMs

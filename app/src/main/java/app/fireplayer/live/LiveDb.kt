@@ -642,6 +642,12 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             HashMap<String, String>().apply { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
         }
 
+    /** The stored addresses of [playlistId]'s portal channels (their placeholders); read by a portal update only. */
+    fun channelUrls(playlistId: String): List<String> =
+        readableDatabase.rawQuery("SELECT url FROM channel WHERE playlist_id = ? AND url LIKE 'stalker://%'", arrayOf(playlistId)).use { c ->
+            ArrayList<String>(c.count.coerceAtLeast(0)).apply { while (c.moveToNext()) add(c.getString(0)) }
+        }
+
     fun channelCount(playlistId: String): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM channel WHERE playlist_id = ?", arrayOf(playlistId)).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 

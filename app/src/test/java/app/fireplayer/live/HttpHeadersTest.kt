@@ -119,17 +119,19 @@ class HttpHeadersTest {
     }
 
     @Test fun `a cross-host redirect drops the cookie and the bearer`() {
-        val text = Http.text(url("/cross"), 1_000, headers = mapOf("Cookie" to "mac=1", "Authorization" to "Bearer x", "X-User-Agent" to "Model"))
+        val text = Http.text(url("/cross"), 1_000, headers = mapOf("Cookie" to "mac=1", "Authorization" to "Bearer x", "SN" to "SERIAL1", "X-User-Agent" to "Model"))
         assertEquals("ok /landed", text)
         val h = seen.getValue("/landed")
         assertNull(h.getFirst("Cookie"))
         assertNull(h.getFirst("Authorization"))
+        assertNull("the serial number is a credential too", h.getFirst("SN"))
         assertEquals("Model", h.getFirst("X-User-Agent"))
     }
 
     @Test fun `a same-host redirect keeps them`() {
-        assertEquals("ok /landed-same", Http.text(url("/same"), 1_000, headers = mapOf("Cookie" to "mac=1", "Authorization" to "Bearer x")))
+        assertEquals("ok /landed-same", Http.text(url("/same"), 1_000, headers = mapOf("Cookie" to "mac=1", "Authorization" to "Bearer x", "SN" to "SERIAL1")))
         val h = seen.getValue("/landed-same")
+        assertEquals("SERIAL1", h.getFirst("SN"))
         assertEquals("mac=1", h.getFirst("Cookie"))
         assertEquals("Bearer x", h.getFirst("Authorization"))
     }
