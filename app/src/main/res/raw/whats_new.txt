@@ -1,3 +1,9 @@
+Stalker portal playlists
+- Live TV can now use Stalker (MAG) portals: add one with its address and MAC, beside M3U and Xtream Codes.
+- Its channels, groups and guide work like your other playlists, including Multiview, favourites and recent channels.
+- Each profile now keeps its own last Live TV channel.
+- In text boxes, pressing Down now goes to Save.
+---
 Profiles
 - Everyone in the house can have their own profile, with their own Continue Watching, My List and watched marks.
 - Pick a colour or send your own picture from your phone.
