@@ -199,6 +199,9 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
         }.start()
     }
 
+    /** The picture of the page kept for the return from a film goes: the page it shows belongs to another profile now. */
+    fun forgetSnapshot() = dropSnapshot()
+
     private fun dropSnapshot() {
         val s = snapshot ?: return
         snapshot = null

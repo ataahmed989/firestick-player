@@ -1,0 +1,7 @@
+Profiles
+- Everyone in the house can have their own profile, with their own Continue Watching, My List and watched marks.
+- Pick a colour or send your own picture from your phone.
+- Switch from the top of the menu on the left, or choose a profile to always start with in Settings › Profiles.
+- Each profile keeps its own recent channels, and its own order of streaming services on Home.
+- New: this "What's new" button, so you can see what an update brought.
+---

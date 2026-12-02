@@ -91,6 +91,22 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         return count
     }
 
+    /**
+     * Every page goes, the one shown and Home's too, and no place is kept: another profile is in use, so each tab's page
+     * is made again for it the next time it opens.
+     */
+    fun releaseAll() {
+        for (page in all) {
+            page.release()
+            container.removeView(page.root)
+        }
+        pages.clear()
+        servicePages.clear()
+        studioPages.clear()
+        places.clear()
+        current = null
+    }
+
     fun start() {
         started = true
         for (page in all) page.start()

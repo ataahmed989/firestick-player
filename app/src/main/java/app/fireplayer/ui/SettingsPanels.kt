@@ -100,6 +100,9 @@ class SettingsPanels(
     /** Which info pods show above the time bar was changed. */
     var onChipsChanged: () -> Unit = {}
 
+    /** Settings › Profiles, and the picker's Manage profiles and Add profile. */
+    val profileWindows by lazy { ProfileWindows(activity) }
+
     /** Settings › Rows › Service shortcuts was changed: the rail shows them again. */
     var onRailServicesChanged: () -> Unit = {}
 
@@ -172,6 +175,8 @@ class SettingsPanels(
         val live = liveWindows
         // With the icons the Settings tab shows beside them.
         for (category in SettingsCategory.entries) {
+            // Profiles are managed from the home screen only: never while a profile's film plays.
+            if (category == SettingsCategory.PROFILES && inPlayer) continue
             if (!category.isLive) iconRow(category.title, category.icon) { openSub(category.title) { renderCategory(this, category) } }
             else if (live != null) iconRow(category.title, category.icon) { live(category) }
         }
@@ -233,6 +238,7 @@ class SettingsPanels(
             SettingsCategory.ADDONS -> addonsWindow(this)
             SettingsCategory.THIS_TV -> app.fireplayer.vod.ui.ThisTvSettings.render(this, app.fireplayer.vod.Sources.get(activity).thisTv)
             SettingsCategory.TITLES -> renderTitles(this)
+            SettingsCategory.PROFILES -> profileWindows.renderSettings(this)
             SettingsCategory.APP -> appSection(this, allSettings = false)
         }
     }
@@ -729,10 +735,31 @@ class SettingsPanels(
             }
         }
         if (updateStatus == CHECKING) dim(row)
+        // What the update installed brought, in a few plain lines (read from the app when opened).
+        row(WHATS_NEW) { openSub(WHATS_NEW) { renderWhatsNew(this) } }
         // The settings these windows leave out stay here (user: preserved, not removed).
         if (allSettings) {
             row(SettingsCategory.LIST_TITLE) { openSub(SettingsCategory.LIST_TITLE) { renderCategories(this) } }
         }
+    }
+
+    /** "What's new": this version and the newest entry of the notes shipped in the app ([WhatsNew]). */
+    private fun renderWhatsNew(panel: SidePanel): Unit = with(panel) {
+        val entry = WhatsNew.newest(activity)
+        message("Version ${updater.installedName}")
+        if (entry == null) return@with
+        header(entry.heading, null)
+        // In the rows' words and size, one bullet line each, wrapped as long as they need: read, not chosen.
+        for (line in entry.lines) view(TextView(activity).apply {
+            text = "•  $line"
+            setTextColor(ContextCompat.getColor(activity, R.color.text))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = ResourcesCompat.getFont(activity, R.font.figtree_500)
+            setLineSpacing(2f * activity.resources.displayMetrics.density, 1f)
+            setPadding(dp(4), 0, dp(4), 0)
+        }, top = 4, bottom = 6)
+        scrollsWithArrows()
+        scrollHint()
     }
 
     /** Settings › Add-ons: the add-ons' links and statuses ([app.fireplayer.vod.ui.AddonsSettings]). */
@@ -1139,6 +1166,8 @@ class SettingsPanels(
         private const val SET = "Set"
         private const val NOT_SET = "Not set"
         private const val CHECKING = "Checking…"
+        /** App's row, beside Check for updates, and its window's title. */
+        const val WHATS_NEW = "What's new"
         private const val SAVED_HINT = "Saved · type a new one to replace it"
         private const val OPTIONAL_HINT = "Optional · more downloads a day"
         private const val TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB."

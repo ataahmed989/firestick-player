@@ -77,4 +77,31 @@ object ProfileRules {
     /** Whether the picker asks who's watching: only at a cold start, with two or more profiles and none to start with. */
     fun asksAtStart(coldStart: Boolean, count: Int, start: String?, list: List<Profile>): Boolean =
         coldStart && count >= 2 && resolveStart(start, list) == null
+
+    /**
+     * The [COLORS] colours a profile's circle can have, behind white initials: clear, distinct and mid-toned, so the
+     * initials read on each of them.
+     */
+    val COLOR_VALUES = intArrayOf(
+        0xFF3D7BF2.toInt(), // blue
+        0xFF14A89A.toInt(), // teal
+        0xFF2FA84F.toInt(), // green
+        0xFFE8920C.toInt(), // orange
+        0xFFE0457B.toInt(), // pink
+        0xFF8B5CF0.toInt(), // purple
+        0xFFD9503F.toInt(), // red
+        0xFF5C6B7A.toInt(), // slate
+    )
+
+    /** Colour [index]'s value (the first for one out of range). */
+    fun colorValue(index: Int): Int = COLOR_VALUES[index.takeIf { it in COLOR_VALUES.indices } ?: 0]
+
+    /** Whether the picker and Manage profiles offer "Add profile": not once there are [MAX]. */
+    fun canAdd(count: Int): Boolean = count < MAX
+
+    /** Where focus starts in the picker: on the profile in use (the first when it isn't listed). */
+    fun firstFocus(list: List<Profile>, current: String?): Int = list.indexOfFirst { it.id == current }.coerceAtLeast(0)
+
+    /** A pick in the picker switches only when it is another profile than the one in use. */
+    fun isSwitch(picked: String, current: String?): Boolean = picked != current
 }

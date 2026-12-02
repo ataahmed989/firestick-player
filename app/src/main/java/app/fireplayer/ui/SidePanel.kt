@@ -601,6 +601,38 @@ class SidePanel(private val activity: Activity) {
         return row
     }
 
+    /** As [iconRow], with [lead] (a profile's small circle, [leadDp] square) before its label, and [value] on the right. */
+    fun viewRow(label: String, lead: View, leadDp: Int, value: String? = null, onClick: () -> Unit): View {
+        val row = rows.build(label, value, null)
+        row.addView(lead, 0, LinearLayout.LayoutParams(rows.dp(leadDp), rows.dp(leadDp)).apply { marginEnd = rows.dp(10) })
+        row.setOnClickListener { onClick() }
+        add(row)
+        return row
+    }
+
+    /**
+     * [views] side by side in one line, each [sizeDp] square and [gapDp] apart (a profile's colours): Left and Right
+     * move between them, Up and Down go on from the line as from one row, OK does what each one's click does. They keep
+     * their own look (and room round them to grow when selected).
+     */
+    fun inLine(views: List<View>, sizeDp: Int, gapDp: Int): View {
+        val line = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            tag = ROW_PAIR
+            clipChildren = false
+            clipToPadding = false
+            setPadding(rows.dp(4), rows.dp(4), rows.dp(4), rows.dp(4))
+        }
+        views.forEachIndexed { i, v ->
+            v.isFocusable = true
+            line.addView(v, LinearLayout.LayoutParams(rows.dp(sizeDp), rows.dp(sizeDp)).apply { if (i > 0) marginStart = rows.dp(gapDp) })
+        }
+        sideBySide(line)
+        list.addView(line, rows.listParams(top = 2, bottom = 4))
+        return line
+    }
+
     /**
      * The Search bubble at the top of "Search and App Settings" and of Live TV's settings window: the window's row with
      * the search icon at its left and "Search" in its middle. Put first, it has focus when the window opens.
