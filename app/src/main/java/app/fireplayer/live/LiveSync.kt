@@ -10,6 +10,12 @@ import android.util.Log
 import android.os.SystemClock
 import android.util.Xml
 import app.fireplayer.live.SyncPlan.Trigger
+import app.fireplayer.live.stalker.PortalStream
+import app.fireplayer.live.stalker.StalkerParser
+import app.fireplayer.live.stalker.StalkerPortals
+import app.fireplayer.live.stalker.StalkerProtocol
+import app.fireplayer.live.stalker.StalkerSession
+import app.fireplayer.live.stalker.StalkerSync
 import app.fireplayer.live.ui.LivePrefs
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
@@ -103,6 +109,8 @@ class LiveSync private constructor(context: Context) {
         val now = at ?: System.currentTimeMillis()
         // What a guide update stopped for a film left behind goes first (almost always nothing: a set in memory).
         db.tidyProgrammes(guard::goesOn)
+        // Identity values of Stalker playlists an older version deleted (once a process; nothing when none were saved).
+        db.sweepStalker()
         val due = db.playlists().filter { isDue(now, "p:" + it.id, it.lastSync, it.updateHours.coerceAtLeast(1) * HOUR_MS) }
         val synced = due.filter { p -> syncChannels(p).also { notify(p.id) } }
         // The due playlists' EPGs, plus every EPG when a due playlist has none of its own (it borrows theirs), plus
@@ -114,7 +122,7 @@ class LiveSync private constructor(context: Context) {
         val epgSeen = db.epgStatuses().associate { it.source to it.lastSync }
         // EPGs follow their own interval (Live FirePlayer Settings): one never loaded, or older than the interval, is
         // read again; a due playlist without an EPG of its own still has the others read for it.
-        val sources = all.filter { epgUrl(it) != null && (needFallback || isDue(now, "e:" + it.id, epgSeen[it.id] ?: 0L, epgEvery)) }
+        val sources = all.filter { epgUrl(it) != null && (needFallback || isDue(now, "e:" + it.id, epgSeen[it.id] ?: 0L, SyncPlan.epgEveryFor(it, epgEvery))) }
         // Past programmes are cleared at most every few hours (it scans every listing): not while a film plays.
         if (now - lastPrune >= PRUNE_EVERY_MS) {
             guard.check()
@@ -238,11 +246,7 @@ class LiveSync private constructor(context: Context) {
                     Log.i(TAG, "Playlist ${p.id}: ${result.channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")
                     return true
                 }
-                PlaylistKind.STALKER -> {
-                    // Stand-in until the portal sync is built: nothing is fetched, nothing stored is changed.
-                    db.setPlaylistStatus(p.id, "Couldn't update: this playlist type isn't supported yet", syncedAt = null)
-                    return false
-                }
+                PlaylistKind.STALKER -> return readPortal(p, now)
                 PlaylistKind.M3U -> {
                     if (!p.includeLive) {
                         db.applySync(p.id, ParsedPlaylist(emptyList(), emptyList()))
@@ -282,10 +286,60 @@ class LiveSync private constructor(context: Context) {
         }
     }
 
+    /**
+     * A Stalker portal's channel list, as the Xtream one: signed in (the session the player shares), the account's
+     * end date, groups and channels both or nothing, the stream format when left to the app; then stored. Runs inside
+     * [readChannels]' try (its put-off and failure handling, and giving the provider's connection back).
+     */
+    private fun readPortal(p: Playlist, now: Long): Boolean {
+        StalkerPortals.init(app)
+        val s = StalkerPortals.session(p)
+        try {
+            s.signIn(sync = true, check = guard::check)
+        } catch (t: SyncPlan.PutOff) {
+            throw t
+        } catch (t: Exception) {
+            db.setPlaylistStatus(p.id, StalkerSync.failureText(t), syncedAt = null)
+            Log.w(TAG, "Playlist ${p.id}: portal sign-in failed: ${StalkerSync.logWord(t)}")
+            return false
+        }
+        // Best effort: a portal that doesn't say (or a failed call) leaves the last known date.
+        val expiresAt = s.expiry(guard::check).takeIf { it > 0 }
+        if (!p.includeLive) {
+            db.applySync(p.id, ParsedPlaylist(emptyList(), emptyList()))
+            db.setPlaylistStatus(p.id, "Updated (TV channels turned off)", now, expiresAt, playlistEpgUrl = "")
+            return true
+        }
+        // Both lists or nothing: a failed or garbled answer is a failed update, never "no channels".
+        val listing = StalkerSync.channels(s, p, guard::check)
+        Log.i(TAG, "Playlist ${p.id}: portal lists ${listing.bytes / 1024} KB in ${listing.listMs} ms, read in ${listing.readMs} ms")
+        val result = listing.parsed
+        if (result == null) {
+            db.setPlaylistStatus(p.id, StalkerSync.listFailureText(listing.why), syncedAt = null, expiresAt = expiresAt)
+            Log.w(TAG, "Playlist ${p.id}: portal channel list failed: ${StalkerSync.logWord(listing.why)}")
+            return false
+        }
+        // One link asked for (no stream opened) when the format is left to the app and the commands don't show it.
+        val channels = StalkerSync.autoFormat(s, p.output, result.channels, SystemClock.elapsedRealtime() + StalkerSession.PLAY_DEADLINE_MS)
+        if (!SyncPlan.mayReplaceChannels(channels.size, db.channelCount(p.id))) {
+            db.setPlaylistStatus(p.id, "Not updated: the provider listed no channels", syncedAt = null, expiresAt = expiresAt)
+            return false
+        }
+        // Read: stored only if nothing came in front meanwhile.
+        guard.check()
+        val t2 = SystemClock.elapsedRealtime()
+        val removed = db.applySync(p.id, ParsedPlaylist(result.groups, channels))
+        // No playlist-named EPG link for a portal: its guide is its own (or the viewer's XMLTV link).
+        db.setPlaylistStatus(p.id, "Updated: ${channels.size} channels", now, expiresAt, playlistEpgUrl = "")
+        Log.i(TAG, "Playlist ${p.id}: ${channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")
+        return true
+    }
+
     // ---- EPG ---------------------------------------------------------------------------------------------------
 
     private fun syncEpg(p: Playlist) {
         val url = epgUrl(p) ?: return
+        if (p.kind == PlaylistKind.STALKER && p.epgUrl.isBlank()) return syncPortalEpg(p, url)
         val now = System.currentTimeMillis()
         // The refs this source's EPG feeds: its own channels, plus those of playlists with no EPG of their own
         // (fallback by exact XMLTV id; see LiveDb.programmes).
@@ -335,8 +389,60 @@ class LiveSync private constructor(context: Context) {
         }
     }
 
-    private fun epgUrl(p: Playlist): String? =
-        db.epgUrlFor(p) ?: if (p.kind == PlaylistKind.XTREAM) XtreamApi(p).xmltvUrl() else null
+    /**
+     * A Stalker portal's own guide (no XMLTV link of the viewer's), through the same tables, steps and rules as an
+     * XMLTV download ([syncEpg]): one `get_epg_info` call, streamed, its programmes stored under the refs the
+     * portal's channels were stored with. [url] is the portal's guide marker ([StalkerProtocol.epgMarker]). An empty
+     * answer is a failure: the guide keeps what it had.
+     */
+    private fun syncPortalEpg(p: Playlist, url: String) {
+        val now = System.currentTimeMillis()
+        // Portal channel id -> the ref its programmes are stored under (the XMLTV id, else the playlist's own).
+        val refs = db.channelEpgRefs(p.id)
+        if (refs.isEmpty()) {
+            db.setEpgStatus(p.id, url, "No channels with EPG ids", now)
+            return
+        }
+        if (!cleared(p, url, "e:" + p.id) { db.setEpgStatus(p.id, url, it, syncedAt = null) }) return
+        var stream: PortalStream? = null
+        val accept = { count: Int -> count > 0 && stream?.putOff != true }
+        try {
+            StalkerPortals.init(app)
+            val s = StalkerPortals.session(p)
+            val t0 = SystemClock.elapsedRealtime()
+            val opened = StalkerSync.epg(s, guard::check)
+            stream = opened
+            val count = try {
+                db.replaceProgrammes(p.id, url, now - PAST_KEEP_MS, now, accept, guard::goesOn) { put ->
+                    opened.read { input ->
+                        StalkerParser.epg(input, refs, now - PAST_KEEP_MS, now + FUTURE_KEEP_MS, s.timeZone) { ref, prog -> put(ref, prog) }
+                    }
+                }
+            } finally {
+                opened.close()
+            }
+            Log.i(TAG, "EPG for playlist ${p.id}: $count programmes for ${refs.size} channels from ${opened.bytes / 1024} KB in ${SystemClock.elapsedRealtime() - t0} ms")
+            tries.succeeded("e:" + p.id)
+        } catch (t: Throwable) {
+            // Stopped for a quiet moment (the JSON reader may have wrapped that): put off, nothing written.
+            if (t is SyncPlan.PutOff || stream?.putOff == true) {
+                putOff(p, "e:" + p.id, "EPG")
+                throw t as? SyncPlan.PutOff ?: SyncPlan.PutOff()
+            }
+            // The guide keeps what it had, and its last update time.
+            runCatching { db.setEpgStatus(p.id, url, StalkerSync.epgFailureText(t), syncedAt = null) }
+            Log.w(TAG, "EPG for playlist ${p.id} failed: ${StalkerSync.logWord(t)}")
+        } finally {
+            guard.requestDone()
+        }
+    }
+
+    private fun epgUrl(p: Playlist): String? = db.epgUrlFor(p) ?: when (p.kind) {
+        PlaylistKind.XTREAM -> XtreamApi(p).xmltvUrl()
+        // The portal's own guide, stored under its address without login, query or fragment.
+        PlaylistKind.STALKER -> StalkerProtocol.epgMarker(p.url).takeIf { it.isNotBlank() }
+        PlaylistKind.M3U -> null
+    }
 
     companion object {
         private const val TAG = "FirePlayerLive"
