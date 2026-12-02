@@ -3,6 +3,7 @@ package app.fireplayer.profiles
 import android.content.Context
 import app.fireplayer.data.Settings
 import app.fireplayer.live.LiveDb
+import app.fireplayer.live.ui.LivePrefs
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.play.KeptTracks
 import java.io.File
@@ -50,6 +51,11 @@ object ProfileData {
             val suffix = "@$id"
             val gone = sp.all.keys.filter { it.endsWith(suffix) }
             if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
+        }
+        runCatching {
+            // Its last Live TV channel and guide place ([app.fireplayer.live.ui.LivePrefs]).
+            val sp = app.getSharedPreferences(LivePrefs.FILE, Context.MODE_PRIVATE)
+            sp.edit().remove(ProfileRules.key("last_channel", id)).remove(ProfileRules.key("focus", id)).apply()
         }
         runCatching { LiveDb.get(app).deleteRecents(id) }
         runCatching { picture(app, id).delete() }

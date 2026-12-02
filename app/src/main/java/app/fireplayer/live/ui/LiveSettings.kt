@@ -416,7 +416,7 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
                     val window = session
                     // Its channel stops if it's the one playing (or remembered), and isn't brought back later.
                     PlayerHost.peek()?.let { h -> if (ChannelKey.parse(h.currentKey)?.playlistId == pl.id) h.stop() }
-                    if (prefs.lastChannel?.playlistId == pl.id) prefs.lastChannel = null
+                    prefs.forgetLastChannelsOf(pl.id)
                     io.execute {
                         db.deletePlaylist(pl.id)
                         // A portal's sign-in goes with it (nothing for other kinds).

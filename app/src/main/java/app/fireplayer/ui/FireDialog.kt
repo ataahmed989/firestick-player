@@ -270,6 +270,9 @@ object FireDialog {
         buttons.addView(save, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = rows.dp(6) })
         buttons.addView(cancel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = rows.dp(6) })
         box.addView(buttons)
+        // Down from the text goes to Save, wherever the text's end sits (the nearest button to a long text's end is Cancel).
+        save.id = View.generateViewId()
+        input.nextFocusDownId = save.id
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 // Done on the keyboard saves, and the keyboard goes away with the window.
