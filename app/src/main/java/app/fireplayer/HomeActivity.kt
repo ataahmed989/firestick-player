@@ -281,6 +281,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // Home stays unmade until a profile is picked; selected meanwhile, so the start doesn't play Live TV.
             rail.setSelected(NavRail.Tab.HOME)
             setRailShown(false, 0L)
+            // Under it, Home's state (as showTab leaves it): Live TV's page and the Settings tab's hidden, so nothing
+            // there can take the focus the picker hands back when it goes (Live TV's guide, focused, slid the rail away).
+            live.root.visibility = View.GONE
+            settingsPage.visibility = View.GONE
             openPicker(atStart = true)
         } else {
             // Home is the start page; Live TV is one press away on the rail.
@@ -941,6 +945,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         picker = null
         pipUnderPicker = false
         p.release()
+        // The start's picker hid the rail: it shows again first, so the focus the picker held passes to it (as from the
+        // rail's picker) and not to whatever the page under the picker has.
+        if (pickerAtStart) setRailShown(true, 0L)
         root.removeView(p)
         pages.visibility = View.VISIBLE
         if (captionsUnderPicker) captions.visibility = View.VISIBLE

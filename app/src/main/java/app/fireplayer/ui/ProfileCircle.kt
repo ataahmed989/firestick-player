@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +35,8 @@ class ProfileCircle(context: Context, private val ringRoom: Float = 0f, private 
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val photo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    /** Under initials on a picture: a soft dark wash, darkest behind the letters, so they read on a light photo. */
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (asAdd) ADD_INK else Color.WHITE
         textAlign = Paint.Align.CENTER
@@ -88,6 +91,7 @@ class ProfileCircle(context: Context, private val ringRoom: Float = 0f, private 
         super.onSizeChanged(w, h, oldw, oldh)
         val d = diameter()
         letters.textSize = d * if (asAdd) ADD_TEXT else TEXT
+        scrim.shader = if (d > 0f) RadialGradient(w / 2f, h / 2f, d / 2f, SCRIM_MID, SCRIM_EDGE, Shader.TileMode.CLAMP) else null
         dash?.let {
             it.strokeWidth = d * DASH_WIDTH
             it.pathEffect = DashPathEffect(floatArrayOf(d * DASH_ON, d * DASH_OFF), 0f)
@@ -114,7 +118,13 @@ class ProfileCircle(context: Context, private val ringRoom: Float = 0f, private 
         canvas.drawCircle(cx, cy, r, if (bitmap != null && !asAdd) photo else fill)
         dash?.let { canvas.drawCircle(cx, cy, r - it.strokeWidth / 2f, it) }
         if (initials.isNotEmpty()) {
-            if (bitmap != null) letters.setShadowLayer(r * 0.08f, 0f, r * 0.03f, SHADOW) else letters.clearShadowLayer()
+            // Over a picture only: the colour circles' white initials need no backing.
+            if (bitmap != null && !asAdd) {
+                canvas.drawCircle(cx, cy, r, scrim)
+                letters.setShadowLayer(r * SHADOW_RADIUS, 0f, r * SHADOW_DROP, SHADOW)
+            } else {
+                letters.clearShadowLayer()
+            }
             canvas.drawText(initials, cx, cy - (letters.ascent() + letters.descent()) / 2f, letters)
         }
         if (ring > 0f && ringRoom > 0f) {
@@ -137,7 +147,13 @@ class ProfileCircle(context: Context, private val ringRoom: Float = 0f, private 
         private const val ADD_FILL = 0x14FFFFFF
         private const val ADD_LINE = 0x8CFFFFFF.toInt()
         private const val ADD_INK = 0xCCFFFFFF.toInt()
-        private const val SHADOW = 0x66000000
+        /** The initials' shadow over a picture: soft, mostly round them, a little below (of the circle's radius). */
+        private const val SHADOW = 0xB3000000.toInt()
+        private const val SHADOW_RADIUS = 0.12f
+        private const val SHADOW_DROP = 0.02f
+        /** The wash over a picture behind its initials: about 35% black in the middle, 10% at the edge. */
+        private const val SCRIM_MID = 0x59000000
+        private const val SCRIM_EDGE = 0x1A000000
 
         private val main = Handler(Looper.getMainLooper())
 
