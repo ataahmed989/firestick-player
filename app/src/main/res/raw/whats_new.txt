@@ -1,3 +1,7 @@
+Favorites from every playlist
+- In Live TV, All playlists now opens like a playlist, to Favorites and All channels.
+- Favorites there lists every playlist's favourites together, in your order of playlists and groups.
+---
 Stalker portal playlists
 - Live TV can now use Stalker (MAG) portals: add one with its address and MAC, beside M3U and Xtream Codes.
 - Its channels, groups and guide work like your other playlists, including Multiview, favourites and recent channels.

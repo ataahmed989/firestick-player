@@ -1061,7 +1061,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     }
 
     private fun scopeValid(s: GuideScope, pls: List<Playlist>, groups: Map<String, List<ChannelGroup>>): Boolean = when (s) {
-        GuideScope.AllPlaylists -> true
+        GuideScope.AllPlaylists, GuideScope.AllFavorites -> true
         is GuideScope.AllChannels -> pls.any { it.id == s.playlistId }
         is GuideScope.Favorites -> pls.any { it.id == s.playlistId }
         is GuideScope.Group -> groups[s.playlistId].orEmpty().any { it.id == s.groupId }
@@ -1107,6 +1107,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
             lists.putWithParts(s, version, all, parts)
             return all to version
         }
+        // Every other list read whole, every playlist's favorites too (a short list, no parts).
         val list = db.channels(s, cancel)
         lists.put(s, version, list)
         return list to version
@@ -1223,7 +1224,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (extend && (target == null || target == guide.focusedChannel()?.key)) guide.extendChannels(list, index)
         else guide.setChannels(list, target, reload, fade = !reload, index = index)
         if (list.isEmpty()) {
-            showDetailsEmpty(if (s is GuideScope.Favorites) "No favorites yet. Add one with the Favorite button in full screen." else
+            showDetailsEmpty(if (s.isFavorites) "No favorites yet. Add one with the Favorite button in full screen." else
                 if (sync.busy) "Updating the playlist…" else "No channels here.")
         }
         if ((enterGrid || pendingEnter) && list.isNotEmpty()) guide.requestFocus()
@@ -2132,13 +2133,13 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 if (released) return@post
                 // The playing group may be Favorites, or hold a copy of this channel: read again.
                 invalidateZap()
-                if (s is GuideScope.Favorites && scope == s || loadingScope != null) {
+                if (s.isFavorites && scope == s || loadingScope != null) {
                     // The Favorites list gains or loses the row; a list read before the write is read again. Focus stays
                     // where it was, or on the row next to a removed one.
                     val rows = guide.channelList()
                     val cur = guide.focusedChannel()?.key
                     val i = rows.indexOfFirst { it.key == cur }
-                    val keep = if (cur == key && !fav && scope is GuideScope.Favorites) (rows.getOrNull(i + 1) ?: rows.getOrNull(i - 1))?.key else cur
+                    val keep = if (cur == key && !fav && scope.isFavorites) (rows.getOrNull(i + 1) ?: rows.getOrNull(i - 1))?.key else cur
                     loadChannels(focus = keep, enterGrid = false)
                 } else {
                     // Already shown; applied again in case a list arrived in between.
@@ -2226,7 +2227,12 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val stored = runCatching {
                 db.setGroupOrder(scope.playlistId, GroupEdits.toTop(db.groups(scope.playlistId).map { it.id }, scope.groupId))
             }.onFailure { Log.w(TAG, "Group order not stored: ${it.javaClass.simpleName}") }.isSuccess
-            main.post { if (!released) announce(scope.playlistId, stored) }
+            main.post {
+                if (released) return@post
+                announce(scope.playlistId, stored)
+                // Every playlist's favorites go by the groups' order: shown again in the new one.
+                if (stored && this.scope == GuideScope.AllFavorites) loadChannels(focus = guide.focusedChannel()?.key, enterGrid = false)
+            }
         }
     }
 
@@ -2251,9 +2257,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
             main.post {
                 if (released) return@post
                 announce(scope.playlistId, stored)
-                // Lists that held its channels lose them (one read before this was stored may still have them).
+                // Lists that held its channels lose them (one read before this was stored may still have them); every
+                // playlist's favorites keep them, after their playlist's shown groups.
                 val s = this.scope
-                if (stored && (s == GuideScope.AllPlaylists || s == GuideScope.AllChannels(scope.playlistId))) {
+                if (stored && (s == GuideScope.AllPlaylists || s == GuideScope.AllFavorites || s == GuideScope.AllChannels(scope.playlistId))) {
                     loadChannels(focus = guide.focusedChannel()?.key, enterGrid = false)
                 }
             }

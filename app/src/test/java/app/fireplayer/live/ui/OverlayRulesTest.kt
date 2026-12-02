@@ -111,10 +111,12 @@ class OverlayRulesTest {
             listOf("All playlists", "Home", "Favorites", "All channels", "USA | News", "USA | Family & Kids", "Sports", "Favorites", "All channels", "Football"),
             e.map { it.label },
         )
-        assertEquals(Row.ALL, e[0].row)
-        assertEquals(GuideScope.AllPlaylists, e[0].scope)
+        // All playlists: a heading like a playlist's, folded here.
+        assertEquals(Row.HEAD_FOLDED, e[0].row)
+        assertNull(e[0].scope)
+        assertEquals(GroupColumn.ALL_KEY, e[0].foldKey)
         assertEquals(Row.HEAD_OPEN, e[1].row)
-        assertEquals("p", e[1].playlistId)
+        assertEquals("p", e[1].foldKey)
         assertNull(e[1].scope)
         assertEquals(GuideScope.Group("p", "kids"), e[5].scope)
         // Another playlist's lists are there to choose from.
@@ -157,9 +159,9 @@ class OverlayRulesTest {
         // In a folded playlist: its heading alone.
         assertEquals(-1, OverlayRules.markOf(e, GuideScope.Group("q", "foot")))
         assertEquals(6, OverlayRules.headMarkOf(e, GuideScope.Group("q", "foot")))
-        // All playlists: its own row, no playlist's heading.
-        assertEquals(0, OverlayRules.markOf(e, GuideScope.AllPlaylists))
-        assertEquals(-1, OverlayRules.headMarkOf(e, GuideScope.AllPlaylists))
+        // All playlists' All channels with its heading folded: its heading alone.
+        assertEquals(-1, OverlayRules.markOf(e, GuideScope.AllPlaylists))
+        assertEquals(0, OverlayRules.headMarkOf(e, GuideScope.AllPlaylists))
         assertEquals(-1, OverlayRules.markOf(e, null))
         assertEquals(-1, OverlayRules.headMarkOf(e, null))
     }
@@ -167,7 +169,9 @@ class OverlayRulesTest {
     @Test fun okOnAPlaylistOpensOrFoldsItAndOnAListEntersIt() {
         val e = column(picking = true, "p")
         assertEquals(OverlayRules.GroupOk.SEARCH, OverlayRules.okOnGroupRow(e[0]))
-        assertEquals(OverlayRules.GroupOk.ENTER, OverlayRules.okOnGroupRow(e[1]))
+        // All playlists, a heading: it opens or folds too.
+        assertEquals(OverlayRules.GroupOk.FOLD, OverlayRules.okOnGroupRow(e[1]))
+        assertTrue(OverlayRules.rightFolds(e[1]))
         assertEquals(OverlayRules.GroupOk.FOLD, OverlayRules.okOnGroupRow(e[2]))
         assertEquals(OverlayRules.GroupOk.ENTER, OverlayRules.okOnGroupRow(e[5]))
         assertEquals(OverlayRules.GroupOk.FOLD, OverlayRules.okOnGroupRow(e[7]))
@@ -180,6 +184,45 @@ class OverlayRulesTest {
         assertFalse(OverlayRules.leftFolds(e[7]))
         assertFalse(OverlayRules.leftFolds(e[0]))
         assertFalse(OverlayRules.leftFolds(null))
+    }
+
+    @Test fun theAllHeadingFoldsLikeAPlaylistAndHoldsBothAllLists() {
+        val e = column(false, GroupColumn.ALL_KEY, "p")
+        assertEquals(
+            listOf("All playlists", "Favorites", "All channels", "Home", "Favorites", "All channels", "USA | News", "USA | Family & Kids", "Sports"),
+            e.map { it.label },
+        )
+        assertEquals(listOf(Row.HEAD_OPEN, Row.ENTRY, Row.ENTRY), e.take(3).map { it.row })
+        assertEquals(GuideScope.AllFavorites, e[1].scope)
+        assertEquals(GuideScope.AllPlaylists, e[2].scope)
+        assertEquals(GuideScope.Favorites("p"), e[4].scope)
+        // Every playlist's favorites: its row, marked with the All heading (not a playlist's).
+        assertEquals(1, OverlayRules.rowOf(e, GuideScope.AllFavorites))
+        assertEquals(1, OverlayRules.markOf(e, GuideScope.AllFavorites))
+        assertEquals(0, OverlayRules.headMarkOf(e, GuideScope.AllFavorites))
+        assertEquals(2, OverlayRules.markOf(e, GuideScope.AllPlaylists))
+        assertEquals(0, OverlayRules.headMarkOf(e, GuideScope.AllPlaylists))
+        assertEquals(3, OverlayRules.headMarkOf(e, GuideScope.Favorites("p")))
+        // Left and OK fold it, as a playlist's.
+        assertTrue(OverlayRules.leftFolds(e[0]))
+        assertFalse(OverlayRules.rightFolds(e[0]))
+        assertEquals(OverlayRules.GroupOk.FOLD, OverlayRules.okOnGroupRow(e[0]))
+        assertEquals(OverlayRules.GroupOk.ENTER, OverlayRules.okOnGroupRow(e[1]))
+        // Folded: its heading stands for both.
+        val folded = column(false, "p")
+        assertEquals(0, OverlayRules.rowOf(folded, GuideScope.AllFavorites))
+        assertEquals(0, OverlayRules.rowOf(folded, GuideScope.AllPlaylists))
+        assertEquals(0, OverlayRules.headMarkOf(folded, GuideScope.AllFavorites))
+        assertEquals(-1, OverlayRules.markOf(folded, GuideScope.AllFavorites))
+        // Picking: Search, then the heading.
+        val picking = column(true, GroupColumn.ALL_KEY)
+        assertTrue(picking[0].isSearch)
+        assertEquals("All playlists", picking[1].label)
+        assertEquals(GroupColumn.ALL_KEY, picking[1].foldKey)
+        assertEquals("Favorites", picking[2].label)
+        assertEquals(1, OverlayRules.rowOf(picking, null))
+        assertEquals(2, OverlayRules.rowOf(picking, GuideScope.AllFavorites))
+        assertEquals(3, OverlayRules.rowOf(picking, GuideScope.AllPlaylists))
     }
 
     @Test fun theGroupsHeadingNamesAnOnlyPlaylistElsePlaylists() {

@@ -50,4 +50,14 @@ class ZapOrderTest {
         assertEquals(listOf(GuideScope.AllChannels("p")), ZapOrder.candidates(null, null, "p", null))
         assertEquals(listOf(GuideScope.AllPlaylists, GuideScope.AllChannels("p")), ZapOrder.candidates(GuideScope.AllPlaylists, null, "p", null))
     }
+
+    @Test fun everyPlaylistsFavoritesIsAGroupLikeAnyOther() {
+        val all = GuideScope.AllFavorites
+        val then = listOf(all, GuideScope.Group("p", "g"), GuideScope.AllChannels("p"))
+        assertEquals(then, ZapOrder.candidates(all, null, "p", "g"))
+        assertEquals(then, ZapOrder.candidates(null, all, "p", "g"))
+        // Started from elsewhere: that list first.
+        assertEquals(listOf(GuideScope.Group("p", "news"), GuideScope.Group("p", "g"), GuideScope.AllChannels("p")),
+            ZapOrder.candidates(GuideScope.Group("p", "news"), all, "p", "g"))
+    }
 }

@@ -548,8 +548,15 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
     fun channels(scope: GuideScope, cancel: CancellationSignal? = null): List<Channel> {
         // Every playlist: each one's channels in turn, in playlist order (read in index order, never sorted whole).
         if (scope == GuideScope.AllPlaylists) return playlists().flatMap { channels(GuideScope.AllChannels(it.id), cancel) }
+        // Every playlist's favorites: each playlist's Favorites (the same channels) in playlist order, arranged by its
+        // groups as the column lists them (a short list: a playlist with fewer than two needs no groups read).
+        if (scope == GuideScope.AllFavorites) return playlists().flatMap { p ->
+            cancel?.throwIfCanceled()
+            val favs = channels(GuideScope.Favorites(p.id), cancel)
+            if (favs.size < 2) favs else FavoritesOrder.arrange(favs, groups(p.id))
+        }
         val (sql, args) = when (scope) {
-            GuideScope.AllPlaylists -> error("handled above")
+            GuideScope.AllPlaylists, GuideScope.AllFavorites -> error("handled above")
             is GuideScope.AllChannels ->
                 // Channels of hidden groups are left out (Manage groups).
                 (CHANNEL_SELECT + "WHERE c.playlist_id = ? AND $SHOWN ORDER BY c.position") to arrayOf(scope.playlistId, scope.playlistId)
@@ -575,7 +582,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         val ids = when (scope) {
             GuideScope.AllPlaylists -> playlists().map { it.id }
             is GuideScope.AllChannels -> listOf(scope.playlistId)
-            else -> return channels(scope)
+            GuideScope.AllFavorites, is GuideScope.Favorites, is GuideScope.Group -> return channels(scope)
         }
         val db = readableDatabase
         if (around != null && around.playlistId in ids) {

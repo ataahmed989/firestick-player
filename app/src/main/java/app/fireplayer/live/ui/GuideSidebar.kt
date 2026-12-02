@@ -26,9 +26,10 @@ import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.ListMath
 
 /**
- * The playlist and group column (design-layout): "All playlists", then each playlist, which expands to Favorites,
- * All channels and its own groups. Playlist scope stays visible: a group is always shown under its playlist, and the
- * entry the guide shows and the playlist holding it (the playlist in use) are blue.
+ * The playlist and group column (design-layout): "All playlists", which expands like a playlist to Favorites (every
+ * playlist's favorites) and All channels; then each playlist, which expands to Favorites, All channels and its own
+ * groups. Playlist scope stays visible: a group is always shown under its playlist, and the entry the guide shows and
+ * the heading holding it (the playlist in use, or All playlists) are blue.
  * Moving over an entry shows its channels after a short pause; Center or Right goes into the grid. Down from the last
  * row goes round to the first, Up from the first to the last ([wrapTo]). Center held on a group opens its small window
  * ([Callbacks.onHold]: Move to top, Hide category), whose edits show here at once ([moveGroupToTop], [hideGroup]).
@@ -46,7 +47,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     private var items: List<Item> = emptyList()
     private var playlists: List<Playlist> = emptyList()
     private var groups: Map<String, List<ChannelGroup>> = emptyMap()
-    /** Which playlists are open: the list over the picture's groups column shows the same ([GroupColumn.Folds]). */
+    /** Which headings are open: the list over the picture's groups column shows the same ([GroupColumn.Folds]). */
     val folds = GroupColumn.Folds()
     var current: GuideScope = GuideScope.AllPlaylists
         private set
@@ -75,7 +76,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
         this.playlists = playlists
         this.groups = groups
         current = scope
-        // The playlist holding the current scope starts open.
+        // The heading holding the current scope starts open.
         folds.starting(playlists, scope)
         // An update arriving while the viewer is in this column (a playlist or its guide finished loading) must not
         // move them: the row they're on is found again by its identity.
@@ -97,9 +98,9 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     fun focusCurrent() {
         var i = items.indexOfFirst { scopeOf(it) == current }
         if (i < 0) {
-            // Its playlist was folded: open it, so focus lands on the current entry (not "All playlists", whose
-            // preview would switch the scope).
-            playlistOf(current)?.let { if (folds.open(it)) rebuild() }
+            // Its heading (its playlist, or All playlists) was folded: open it, so focus lands on the current entry
+            // rather than on the first row.
+            if (folds.open(GroupColumn.foldOf(current))) rebuild()
             i = items.indexOfFirst { scopeOf(it) == current }.coerceAtLeast(0)
         }
         (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(i, height / 3)
@@ -196,8 +197,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
 
     /** A row's identity across updates (RecyclerView keeps the focused row by it). */
     private fun keyOf(item: Item): String = when (item) {
-        Item.All -> "all"
-        is Item.Head -> "h|" + item.playlist.id
+        is Item.Head -> "h|" + item.key
         is Item.Entry -> entryKey(item.scope)
     }
 
@@ -208,8 +208,6 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
 
     private fun scopeOf(item: Item): GuideScope? = GroupColumn.scopeOf(item)
 
-    private fun playlistOf(scope: GuideScope): String? = GroupColumn.playlistOf(scope)
-
     private fun pick(scope: GuideScope, enter: Boolean) {
         main.removeCallbacks(showPending)
         current = scope
@@ -218,12 +216,12 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     }
 
     /**
-     * Opens or folds a playlist. Only its rows come or go, so the playlist row keeps focus (the whole list rebuilt
-     * dropped focus for a moment; it landed in the guide, which closed this column).
+     * Opens or folds a heading (a playlist, or All playlists). Only its rows come or go, so the heading keeps focus
+     * (the whole list rebuilt dropped focus for a moment; it landed in the guide, which closed this column).
      */
     private fun toggle(head: Item.Head) {
-        val id = head.playlist.id
-        val pos = items.indexOfFirst { it is Item.Head && it.playlist.id == id }
+        val id = head.key
+        val pos = items.indexOfFirst { it is Item.Head && it.key == id }
         if (pos < 0) return
         val before = items.size
         folds.toggle(id)
@@ -321,7 +319,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     }
 
     private inner class Holder(val row: LinearLayout, val label: TextView, val chevron: ImageView) : ViewHolder(row) {
-        /** The playlist whose heading this row last showed (null: another kind of row): its arrow turns, others are set. */
+        /** The heading this row last showed (its key; null: another kind of row): its arrow turns, others are set. */
         var head: String? = null
     }
 
@@ -372,7 +370,6 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
             val item = items[position]
             // Playlist names a little larger than their groups (user); groups line up under the playlist's name.
             val indent = when (item) {
-                Item.All -> t.dp(12)
                 is Item.Head -> t.dp(HEAD_INDENT_DP)
                 is Item.Entry -> t.dp(HEAD_INDENT_DP + CHEVRON_DP + CHEVRON_GAP_DP)
             }
@@ -386,19 +383,22 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
             h.chevron.animate().cancel()
             if (item is Item.Head) {
                 val turn = if (item.expanded) 0f else -90f
-                if (h.head == item.playlist.id && h.chevron.rotation != turn && isShown) {
+                if (h.head == item.key && h.chevron.rotation != turn && isShown) {
                     h.chevron.animate().rotation(turn).setDuration(LiveWidths.CHEVRON_MS).setInterpolator(TURN).start()
                 } else h.chevron.rotation = turn
-                h.head = item.playlist.id
+                h.head = item.key
             } else h.head = null
-            // Blue: the entry the guide shows, and the playlist in use, the one holding it (user). With All playlists in
-            // use, its own row. Rebound whenever the current entry changes, so the blue follows it.
+            // Blue: the entry the guide shows, and the heading holding it (user): the playlist in use, or All playlists
+            // for every playlist's lists. Rebound whenever the current entry changes, so the blue follows it.
             h.row.isSelected = when (item) {
-                is Item.Head -> playlistOf(current) == item.playlist.id
+                is Item.Head -> GroupColumn.foldOf(current) == item.key
                 else -> scopeOf(item) == current
             }
             h.row.contentDescription = when (item) {
-                is Item.Head -> "${item.playlist.name}, playlist, ${if (item.expanded) "expanded" else "collapsed"}"
+                is Item.Head -> {
+                    val state = if (item.expanded) "expanded" else "collapsed"
+                    if (item.isAll) "${item.name}, $state" else "${item.name}, playlist, $state"
+                }
                 else -> h.label.text
             }
             h.row.setOnClickListener {

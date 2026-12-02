@@ -28,7 +28,7 @@ class GroupColumnTest {
         val items = GroupColumn.items(listOf(sports, home), groups, folds)
         assertEquals(
             listOf(
-                Item.All,
+                Item.Head(GroupColumn.ALL_KEY, "All playlists", false),
                 Item.Head(sports, false),
                 Item.Head(home, true),
                 Item.Entry(GuideScope.Favorites("p"), "Favorites"),
@@ -40,9 +40,33 @@ class GroupColumnTest {
             items,
         )
         assertEquals(listOf("All playlists", "Sports", "Home", "Favorites", "All channels", "Kids", "News"), items.map { GroupColumn.labelOf(it) })
-        assertEquals(GuideScope.AllPlaylists, GroupColumn.scopeOf(items[0]))
+        // All playlists is a heading, folded: it lists nothing itself.
+        assertNull(GroupColumn.scopeOf(items[0]))
         assertNull(GroupColumn.scopeOf(items[1]))
         assertEquals(GuideScope.Group("p", "kids"), GroupColumn.scopeOf(items[5]))
+        assertEquals(Item.Head("q", "Sports", false), items[1])
+        assertTrue((items[0] as Item.Head).isAll)
+        assertFalse((items[1] as Item.Head).isAll)
+    }
+
+    @Test fun theAllHeadingOpensToEveryPlaylistsFavoritesThenAllChannels() {
+        val folds = GroupColumn.Folds().apply { open(GroupColumn.ALL_KEY) }
+        val items = GroupColumn.items(listOf(sports, home), groups, folds)
+        assertEquals(
+            listOf(
+                Item.Head(GroupColumn.ALL_KEY, "All playlists", true),
+                Item.Entry(GuideScope.AllFavorites, "Favorites"),
+                Item.Entry(GuideScope.AllPlaylists, "All channels"),
+                Item.Head(sports, false),
+                Item.Head(home, false),
+            ),
+            items,
+        )
+        assertEquals(listOf("All playlists", "Favorites", "All channels", "Sports", "Home"), items.map { GroupColumn.labelOf(it) })
+        assertEquals(listOf(null, GuideScope.AllFavorites, GuideScope.AllPlaylists, null, null), items.map { GroupColumn.scopeOf(it) })
+        // Opening it opens no playlist, and the other way round.
+        assertFalse(folds.isOpen("p"))
+        assertFalse(GroupColumn.Folds().apply { open("p") }.isOpen(GroupColumn.ALL_KEY))
     }
 
     @Test fun aPlaylistWithoutGroupsStillHasFavoritesAndAllChannels() {
@@ -72,21 +96,47 @@ class GroupColumnTest {
         assertFalse(folds.isOpen("p"))
         // Open already: nothing changes.
         assertFalse(folds.starting(both, GuideScope.Favorites("q")))
-        // All playlists holds no playlist: none opens among several.
+        // That playlist's lists aren't All playlists': its heading stays folded.
+        assertFalse(folds.isOpen(GroupColumn.ALL_KEY))
+        // All playlists' lists open its heading, and no playlist among several.
         val none = GroupColumn.Folds()
-        assertFalse(none.starting(both, GuideScope.AllPlaylists))
+        assertTrue(none.starting(both, GuideScope.AllPlaylists))
+        assertTrue(none.isOpen(GroupColumn.ALL_KEY))
         assertFalse(none.isOpen("p"))
         assertFalse(none.starting(both, null))
-        // An only playlist opens by itself.
+        // An only playlist opens by itself (All playlists open or not).
         assertTrue(none.starting(listOf(home), GuideScope.AllPlaylists))
         assertTrue(none.isOpen("p"))
+        val favs = GroupColumn.Folds()
+        assertTrue(favs.starting(both, GuideScope.AllFavorites))
+        assertTrue(favs.isOpen(GroupColumn.ALL_KEY))
+        assertFalse(favs.isOpen("p"))
+        assertFalse(favs.isOpen("q"))
+        val only = GroupColumn.Folds()
+        assertTrue(only.starting(listOf(home), GuideScope.AllFavorites))
+        assertTrue(only.isOpen(GroupColumn.ALL_KEY))
+        assertTrue(only.isOpen("p"))
+        // Nothing shown yet, with an only playlist: that playlist, not All playlists.
+        val first = GroupColumn.Folds()
+        assertTrue(first.starting(listOf(home), null))
+        assertTrue(first.isOpen("p"))
+        assertFalse(first.isOpen(GroupColumn.ALL_KEY))
     }
 
     @Test fun aScopesPlaylist() {
         assertNull(GroupColumn.playlistOf(GuideScope.AllPlaylists))
+        assertNull(GroupColumn.playlistOf(GuideScope.AllFavorites))
         assertEquals("p", GroupColumn.playlistOf(GuideScope.AllChannels("p")))
         assertEquals("p", GroupColumn.playlistOf(GuideScope.Favorites("p")))
         assertEquals("q", GroupColumn.playlistOf(GuideScope.Group("q", "foot")))
+    }
+
+    @Test fun aScopesHeading() {
+        assertEquals(GroupColumn.ALL_KEY, GroupColumn.foldOf(GuideScope.AllPlaylists))
+        assertEquals(GroupColumn.ALL_KEY, GroupColumn.foldOf(GuideScope.AllFavorites))
+        assertEquals("p", GroupColumn.foldOf(GuideScope.AllChannels("p")))
+        assertEquals("p", GroupColumn.foldOf(GuideScope.Favorites("p")))
+        assertEquals("q", GroupColumn.foldOf(GuideScope.Group("q", "foot")))
     }
 
     @Test fun theHeaderNamesThePlaylistTheGroupShownIsIn() {
@@ -95,7 +145,9 @@ class GroupColumnTest {
         assertEquals("Home · News", GroupColumn.header(both, groups, GuideScope.Group("p", "news")))
         assertEquals("Sports · Favorites", GroupColumn.header(both, groups, GuideScope.Favorites("q")))
         assertEquals("Home · All channels", GroupColumn.header(both, groups, GuideScope.AllChannels("p")))
-        assertEquals("All playlists", GroupColumn.header(both, groups, GuideScope.AllPlaylists))
+        assertEquals("All playlists · All channels", GroupColumn.header(both, groups, GuideScope.AllPlaylists))
+        assertEquals("All playlists · Favorites", GroupColumn.header(both, groups, GuideScope.AllFavorites))
+        assertEquals("All playlists · Favorites", GroupColumn.header(emptyList(), emptyMap(), GuideScope.AllFavorites))
         // A group that isn't listed (hidden, or not read yet): the playlist alone.
         assertEquals("Home", GroupColumn.header(both, groups, GuideScope.Group("p", "hidden")))
         assertEquals("Home", GroupColumn.header(both, emptyMap(), GuideScope.Group("p", "news")))

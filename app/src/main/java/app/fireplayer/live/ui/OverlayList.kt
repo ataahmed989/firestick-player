@@ -346,7 +346,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         Kind.PROGRAMMES -> ""
     }
 
-    /** Search, All playlists and a playlist's heading are semibold (the guide's column); the lists under one regular. */
+    /** Search and the headings are semibold (the guide's column); the lists under one regular. */
     fun nameFace(row: Int): Typeface =
         if (kind == Kind.GROUPS && rows.getOrNull(row).let { it != null && it != OverlayRules.Row.ENTRY }) t.semibold else t.regular
 
@@ -369,11 +369,11 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
 
     private fun nameRoom(): Float = (width - padX - rowPad - nameX()).coerceAtLeast(0f)
 
-    /** Row [row]'s name's start: in the groups, a playlist's and the lists under it after the arrow's room. */
+    /** Row [row]'s name's start: in the groups, a heading's and the lists under it after the arrow's room. */
     private fun nameX(row: Int): Float {
         if (kind != Kind.GROUPS) return nameX()
         val k = rows.getOrNull(row)
-        return if (k == null || k == OverlayRules.Row.SEARCH || k == OverlayRules.Row.ALL) rowX() else rowX() + headInset
+        return if (k == null || k == OverlayRules.Row.SEARCH) rowX() else rowX() + headInset
     }
 
     private fun nameRoom(row: Int): Float = (width - padX - rowPad - nameX(row)).coerceAtLeast(0f)
@@ -462,7 +462,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         val color = if (onPill || r == mark || (head && r == markHead)) t.accent else t.text
         val cy = top + rowH / 2
         if (head) {
-            // The arrow before a playlist's name: pointing down while it's open, right while folded.
+            // The arrow before a heading's name (All playlists, a playlist): down while it's open, right while folded.
             chevronPaint.color = color
             val cx = rowX() + chevron / 2
             val a = chevron * 0.3f
