@@ -5,45 +5,54 @@ import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
 
 /**
- * The playlists-and-groups list, as a model (pure, unit-tested): "All playlists", then each playlist in the viewer's
- * order as a heading that opens to Favorites, All channels and its groups (the shown ones, in their order). One list
- * for both places it shows: the guide's groups column ([GuideSidebar]) and the groups column of the channel list over
- * full screen and Multiview ([LiveOverlay]), so the two never differ.
+ * The playlists-and-groups list, as a model (pure, unit-tested): "All playlists", a heading like a playlist's that
+ * opens to Favorites (every playlist's favorites) and All channels (every playlist's channels); then each playlist in
+ * the viewer's order as a heading that opens to Favorites, All channels and its groups (the shown ones, in their
+ * order). One list for both places it shows: the guide's groups column ([GuideSidebar]) and the groups column of the
+ * channel list over full screen and Multiview ([LiveOverlay]), so the two never differ.
  */
 object GroupColumn {
 
     sealed class Item {
-        object All : Item()
-        data class Head(val playlist: Playlist, val expanded: Boolean) : Item()
+        /** A heading: All playlists or a playlist. [Folds] opens it by [key]: the playlist's id, or [ALL_KEY]. */
+        data class Head(val key: String, val name: String, val expanded: Boolean) : Item() {
+            constructor(playlist: Playlist, expanded: Boolean) : this(playlist.id, playlist.name, expanded)
+
+            val isAll: Boolean get() = key == ALL_KEY
+        }
         data class Entry(val scope: GuideScope, val label: String) : Item()
     }
 
+    /** The All playlists heading's key in [Folds]: never a playlist's id (those are UUIDs). */
+    const val ALL_KEY = "*"
+
     /**
-     * Which playlists are open. One set for the guide's column and the list over the picture: a playlist opened or
-     * folded in one is so in the other.
+     * Which headings are open (playlists by id, All playlists by [ALL_KEY]). One set for the guide's column and the
+     * list over the picture: a heading opened or folded in one is so in the other.
      */
     class Folds {
         private val open = HashSet<String>()
 
-        fun isOpen(playlistId: String): Boolean = playlistId in open
+        fun isOpen(key: String): Boolean = key in open
 
-        /** Opens or folds [playlistId]; true when it's open now. */
-        fun toggle(playlistId: String): Boolean {
-            if (open.remove(playlistId)) return false
-            open += playlistId
+        /** Opens or folds the heading [key]; true when it's open now. */
+        fun toggle(key: String): Boolean {
+            if (open.remove(key)) return false
+            open += key
             return true
         }
 
-        /** Opens [playlistId]; false when it was open already. */
-        fun open(playlistId: String): Boolean = open.add(playlistId)
+        /** Opens the heading [key]; false when it was open already. */
+        fun open(key: String): Boolean = open.add(key)
 
         /**
-         * As the list starts: the playlist holding [scope] is open, and an only playlist with nothing open yet. True
-         * when something opened.
+         * As the list starts: the heading holding [scope] is open (its playlist's, or All playlists' for every
+         * playlist's lists), and an only playlist with no playlist open yet. True when something opened.
          */
         fun starting(playlists: List<Playlist>, scope: GuideScope?): Boolean {
-            var changed = scope?.let { playlistOf(it) }?.let { open(it) } ?: false
-            if (open.isEmpty() && playlists.size == 1) changed = open(playlists[0].id) || changed
+            var changed = scope?.let { open(foldOf(it)) } ?: false
+            // An only playlist opens by itself while no playlist is open (All playlists open or not).
+            if (open.none { it != ALL_KEY } && playlists.size == 1) changed = open(playlists[0].id) || changed
             return changed
         }
     }
@@ -51,7 +60,12 @@ object GroupColumn {
     /** The rows: [groups] by playlist, as the guide lists them (hidden ones left out by whoever read them). */
     fun items(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, folds: Folds): List<Item> =
         buildList {
-            add(Item.All)
+            val all = folds.isOpen(ALL_KEY)
+            add(Item.Head(ALL_KEY, ALL_PLAYLISTS, all))
+            if (all) {
+                add(Item.Entry(GuideScope.AllFavorites, FAVORITES))
+                add(Item.Entry(GuideScope.AllPlaylists, ALL_CHANNELS))
+            }
             for (p in playlists) {
                 val open = folds.isOpen(p.id)
                 add(Item.Head(p, open))
@@ -65,38 +79,40 @@ object GroupColumn {
 
     /** A row's words. */
     fun labelOf(item: Item): String = when (item) {
-        Item.All -> ALL_PLAYLISTS
-        is Item.Head -> item.playlist.name
+        is Item.Head -> item.name
         is Item.Entry -> item.label
     }
 
-    /** The list a row shows; none for a playlist's heading. */
+    /** The list a row shows; none for a heading. */
     fun scopeOf(item: Item): GuideScope? = when (item) {
-        Item.All -> GuideScope.AllPlaylists
         is Item.Entry -> item.scope
         is Item.Head -> null
     }
 
-    /** The playlist holding [scope]; none for All playlists. */
+    /** The playlist holding [scope]; none for All playlists' lists. */
     fun playlistOf(scope: GuideScope): String? = when (scope) {
-        GuideScope.AllPlaylists -> null
+        GuideScope.AllPlaylists, GuideScope.AllFavorites -> null
         is GuideScope.AllChannels -> scope.playlistId
         is GuideScope.Favorites -> scope.playlistId
         is GuideScope.Group -> scope.playlistId
     }
 
+    /** The heading holding [scope]: its playlist's, or All playlists' ([ALL_KEY]). */
+    fun foldOf(scope: GuideScope): String = playlistOf(scope) ?: ALL_KEY
+
     /**
      * What [scope] is called over its channels: "playlist · group" (Favorites and All channels as groups; a group not
-     * listed, the playlist alone), "All playlists" for them all.
+     * listed, the playlist alone); "All playlists · Favorites" and "All playlists · All channels" for every
+     * playlist's.
      */
     fun header(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, scope: GuideScope): String {
-        val id = playlistOf(scope) ?: return ALL_PLAYLISTS
+        val id = playlistOf(scope) ?: return "$ALL_PLAYLISTS · ${if (scope == GuideScope.AllFavorites) FAVORITES else ALL_CHANNELS}"
         val pl = playlists.firstOrNull { it.id == id }?.name.orEmpty()
         val label = when (scope) {
             is GuideScope.Favorites -> FAVORITES
             is GuideScope.AllChannels -> ALL_CHANNELS
             is GuideScope.Group -> groups[id]?.firstOrNull { it.id == scope.groupId }?.name
-            GuideScope.AllPlaylists -> null
+            GuideScope.AllPlaylists, GuideScope.AllFavorites -> null
         } ?: return pl
         return if (pl.isEmpty()) label else "$pl · $label"
     }

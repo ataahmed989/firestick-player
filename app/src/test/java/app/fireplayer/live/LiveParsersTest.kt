@@ -184,10 +184,29 @@ class LiveParsersTest {
         assertEquals(k, ChannelKey.parse(k.toString()))
         assertNull(ChannelKey.parse("nope"))
         assertNull(ChannelKey.parse(null))
-        for (s in listOf(GuideScope.AllPlaylists, GuideScope.AllChannels("p"), GuideScope.Favorites("p"), GuideScope.Group("p", "g|1"))) {
+        for (s in listOf(GuideScope.AllPlaylists, GuideScope.AllFavorites, GuideScope.AllChannels("p"), GuideScope.Favorites("p"), GuideScope.Group("p", "g|1"))) {
             assertEquals(s, GuideScope.decode(s.encode()))
         }
         assertNull(GuideScope.decode("x|y"))
+    }
+
+    @Test fun everyPlaylistsFavoritesIsStoredAsFav() {
+        assertEquals("fav", GuideScope.AllFavorites.encode())
+        assertEquals(GuideScope.AllFavorites, GuideScope.decode("fav"))
+        assertEquals(GuideScope.AllPlaylists, GuideScope.decode("all"))
+        // Anything else is no scope (the guide then opens on All playlists), as an older FirePlayer reads "fav".
+        assertNull(GuideScope.decode("fav|x"))
+        assertNull(GuideScope.decode("favorites"))
+        assertNull(GuideScope.decode(""))
+        assertNull(GuideScope.decode(null))
+    }
+
+    @Test fun bothFavoritesListsAreFavorites() {
+        assertTrue(GuideScope.Favorites("p").isFavorites)
+        assertTrue(GuideScope.AllFavorites.isFavorites)
+        assertFalse(GuideScope.AllPlaylists.isFavorites)
+        assertFalse(GuideScope.AllChannels("p").isFavorites)
+        assertFalse(GuideScope.Group("p", "g").isFavorites)
     }
 
     @Test

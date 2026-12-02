@@ -26,8 +26,9 @@ object ZapOrder {
 
     /**
      * The lists to look for a channel's group in, first first: the one it was started from ([startedFrom]: a guide
-     * list), else the one it was last played from ([lastFrom]), then its own group in its playlist, then its
-     * playlist's All channels (its group may be hidden). The first that still holds the channel is its group.
+     * list, All playlists' Favorites and All channels among them), else the one it was last played from ([lastFrom]),
+     * then its own group in its playlist, then its playlist's All channels (its group may be hidden). The first that
+     * still holds the channel is its group.
      */
     fun candidates(startedFrom: GuideScope?, lastFrom: GuideScope?, playlistId: String, groupId: String?): List<GuideScope> =
         listOfNotNull(

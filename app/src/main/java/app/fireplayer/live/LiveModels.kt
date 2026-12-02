@@ -121,16 +121,23 @@ data class Programme(
     fun isOn(at: Long) = at in start until stop
 }
 
-/** What the guide lists: every playlist, one playlist, or a part of one. */
+/** What the guide lists: every playlist, every playlist's favorites, one playlist, or a part of one. */
 sealed class GuideScope {
     /** Every playlist's channels, playlists in their order. */
     object AllPlaylists : GuideScope()
+    /** Every playlist's favorites: playlists in their order, each one's by its groups' order ([LiveDb.channels]). */
+    object AllFavorites : GuideScope()
     data class AllChannels(val playlistId: String) : GuideScope()
     data class Favorites(val playlistId: String) : GuideScope()
     data class Group(val playlistId: String, val groupId: String) : GuideScope()
 
+    /** A Favorites list: a playlist's own, or every playlist's. */
+    val isFavorites: Boolean get() = this is Favorites || this == AllFavorites
+
     fun encode(): String = when (this) {
         AllPlaylists -> "all"
+        // An older FirePlayer reads this as no scope, and opens on All playlists.
+        AllFavorites -> "fav"
         is AllChannels -> "p|$playlistId"
         is Favorites -> "f|$playlistId"
         is Group -> "g|$playlistId|$groupId"
@@ -140,6 +147,7 @@ sealed class GuideScope {
         fun decode(s: String?): GuideScope? {
             if (s == null) return null
             if (s == "all") return AllPlaylists
+            if (s == "fav") return AllFavorites
             val parts = s.split('|', limit = 3)
             return when {
                 parts.size == 2 && parts[0] == "p" -> AllChannels(parts[1])

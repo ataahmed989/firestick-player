@@ -37,9 +37,10 @@ import java.util.Date
  * - Full screen, Left: the playing channel's group (the list Channel ▲ / ▼ moves through), the playing channel
  *   selected; beside it the focused channel's programmes under its logo and name, and the programme on now's details
  *   at the top right. Left again: every playlist with its groups, as the guide's groups column lists them (the same
- *   list, [GroupColumn]: a playlist's heading opens and folds it), the channels beside them (the programmes go). Right
- *   steps back towards the picture, Back closes it all. OK on a channel plays it, whichever playlist it's in (the list
- *   stays, for browsing on); OK on the one playing closes the list. OK on a group: its channels.
+ *   list, [GroupColumn]: All playlists, with every playlist's Favorites and All channels, then each playlist; a
+ *   heading opens and folds), the channels beside them (the programmes go). Right steps back towards the picture,
+ *   Back closes it all. OK on a channel plays it, whichever playlist it's in (the list stays, for browsing on); OK on
+ *   the one playing closes the list. OK on a group: its channels.
  * - Picking for Multiview: the groups and the channels beside them, "Search" at the groups' top ([Listener.onSearch]).
  *
  * The rules are [OverlayRules]. Columns move by translation and alpha only, laid out once. A long group or channel name
@@ -482,10 +483,13 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         groupsCol.markHead = OverlayRules.headMarkOf(entries, scope)
     }
 
-    /** The groups' selection onto [scope]'s row; its playlist opens first if it was folded (the guide's rule). */
+    /**
+     * The groups' selection onto [scope]'s row; its heading (its playlist, or All playlists) opens first if it was
+     * folded (the guide's rule).
+     */
     private fun selectGroup(scope: GuideScope?) {
-        val pl = scope?.let { GroupColumn.playlistOf(it) }
-        if (pl != null && folds.open(pl)) {
+        val key = scope?.let { GroupColumn.foldOf(it) }
+        if (key != null && folds.open(key)) {
             io.foldsChanged()
             listGroups(scope)
         } else {
@@ -493,9 +497,12 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         }
     }
 
-    /** OK on a playlist's heading: it opens or folds, the selection staying on it and the rows above it where they are. */
+    /**
+     * OK on a heading (a playlist, or All playlists): it opens or folds, the selection staying on it and the rows above
+     * it where they are.
+     */
     private fun fold(head: OverlayRules.Entry?) {
-        val id = head?.playlistId ?: return
+        val id = head?.foldKey ?: return
         removeCallbacks(preview)
         val row = groupsCol.focus
         val first = groupsCol.firstRow
@@ -591,7 +598,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         if (marqueeCol === channelsCol) stopMarquee()
         shownScope = scope
         channelsCol.setHeader(headerOf(scope))
-        channelsCol.setEmptyText(if (scope is GuideScope.Favorites) NO_FAVORITES else NO_CHANNELS)
+        channelsCol.setEmptyText(OverlayRules.emptyText(scope))
         channelsCol.setChannels(list, OverlayRules.focusIn(list, focus) { it.key })
         markGroups(scope)
         askNow()
@@ -777,8 +784,6 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         /** The progress line's place among the details' fading views. */
         const val DETAIL_BAR = 2
         const val LOADING = "Loading…"
-        const val NO_CHANNELS = "No channels"
-        const val NO_FAVORITES = "No favorites in this playlist"
         const val NO_INFO = "No information"
     }
 }
