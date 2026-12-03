@@ -90,6 +90,7 @@ import app.fireplayer.history.VodContinue
 import app.fireplayer.vod.play.VodLaunch
 import app.fireplayer.history.ShowEpisodes
 import app.fireplayer.history.WatchHistory
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.player.AssOverlay
 import app.fireplayer.player.BufferWait
 import app.fireplayer.player.DecoderCheck
@@ -648,6 +649,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Whether anything plays is told from here too (a film started from Glass Home or a link, Home not made).
+        SpareRoom.init(applicationContext)
         // Brought back by Android after Fire OS closed FirePlayer (its task shown again), or from the recent apps: the
         // film it had is over, and it never starts again by itself. It closes at once, before anything else, so a
         // film playing now is left alone.
@@ -3191,6 +3194,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Spare time ends first, so the pictures' cache is back to its usual size before any trim below.
+        SpareRoom.trimmed(level)
         // Not in front any more (Home pressed over a paused film, the app in the background): with no film loaded,
         // what this screen still keeps goes. Only FirePlayer's own memory: no other app is touched.
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {

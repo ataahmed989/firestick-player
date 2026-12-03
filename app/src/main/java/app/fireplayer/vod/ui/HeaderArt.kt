@@ -316,7 +316,8 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
     override fun onDraw(canvas: Canvas) {
         val b = before
         // Opaque pictures: the one before stays whole under the next (an exact crossfade); others fade out as it comes.
-        if (b != null && fade < 1f) draw(canvas, b, beforeShader, if (spec.opaque) 1f else 1f - fade, beforeCover)
+        // (Not drawn with the bench build's "nobannerold" flag, to measure what it costs.)
+        if (b != null && fade < 1f && !Perf.noBannerOld) draw(canvas, b, beforeShader, if (spec.opaque) 1f else 1f - fade, beforeCover)
         shown?.let { draw(canvas, it, shownShader, fade, shownCover) }
         // With or without a picture: the card's dark side (the banner's backing) always eases out the same way.
         if (leftFade > 0f && coverColor != Glass.windowSolid) makeCover()

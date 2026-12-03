@@ -53,6 +53,37 @@ object Perf {
         Log.i(TAG, line())
     }
 
+    // ---- Isolation flags (bench build only) ----------------------------------------------------------------------
+    // Each leaves out one thing, to measure what it costs: `adb shell settings put global fireplayer_perf noshade,nowall`
+    // (a comma list; `settings delete global fireplayer_perf` for none). Read as the shell starts ([readFlags]); every
+    // other build never reads them, and each is a constant false there.
+
+    private var flags: Set<String> = emptySet()
+
+    /** The banner's shade ([app.fireplayer.vod.ui.VodHeader]) isn't drawn. */
+    val noShade: Boolean get() = BuildConfig.BENCH && "noshade" in flags
+    /** The banner's facts and story text have no shadow. */
+    val noShadow: Boolean get() = BuildConfig.BENCH && "noshadow" in flags
+    /** The banner's picture going out isn't drawn under the one coming in while they cross. */
+    val noBannerOld: Boolean get() = BuildConfig.BENCH && "nobannerold" in flags
+    /** The wallpaper draws nothing. */
+    val noWall: Boolean get() = BuildConfig.BENCH && "nowall" in flags
+    /** A card's picture shows at once, with no fade. */
+    val noCardFade: Boolean get() = BuildConfig.BENCH && "nocardfade" in flags
+    /** No spare time ([app.fireplayer.playback.SpareRoom] stays busy, "bench"). */
+    val noSpare: Boolean get() = BuildConfig.BENCH && "nospare" in flags
+
+    /** Reads the flags (Settings.Global "fireplayer_perf"); true when they changed. Main thread. */
+    fun readFlags(context: android.content.Context): Boolean {
+        if (!BuildConfig.BENCH) return false
+        val raw = runCatching { android.provider.Settings.Global.getString(context.contentResolver, "fireplayer_perf") }.getOrNull()
+        val now = raw.orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        if (now == flags) return false
+        flags = now
+        Log.i(TAG, "flags: " + if (now.isEmpty()) "none" else now.sorted().joinToString(","))
+        return true
+    }
+
     /** Every key the screen gets, first: OK's release is what a page opened next is timed from. */
     fun key(event: KeyEvent) {
         if (!BuildConfig.BENCH || event.action != KeyEvent.ACTION_UP) return

@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.shell.NavRail
 import app.fireplayer.ui.Perf
 import app.fireplayer.vod.VodRepository
@@ -104,6 +105,8 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
      * is made again for it the next time it opens.
      */
     fun releaseAll() {
+        // What's kept only while nothing plays goes first (it may hold these pages' pictures).
+        SpareRoom.busy("pages released")
         for (page in all) {
             page.release()
             container.removeView(page.root)

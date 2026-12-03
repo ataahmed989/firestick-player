@@ -191,6 +191,9 @@ class PlayerHost private constructor(context: Context) {
             override fun onConfigurationChanged(newConfig: Configuration) {}
             @Deprecated("Deprecated in Java") override fun onLowMemory() {}
         })
+        // A channel playing or opening (full screen, the Home picture, radio) leaves no spare time ([SpareRoom]).
+        SpareRoom.init(app)
+        SpareRoom.live = { session.playingKey != null }
     }
 
     val playingKey: String? get() = session.playingKey
@@ -633,6 +636,8 @@ class PlayerHost private constructor(context: Context) {
      * reconnect, which keeps counting its tries.
      */
     private fun openStream(source: LiveSession.Source, byViewer: Boolean = viewerOpen, fresh: Boolean = false, keepTries: Boolean = false) {
+        // What's kept only while nothing plays goes before the channel's player is made.
+        SpareRoom.busy("live")
         dropReopen()
         val at = pressedAt
         if (retiring.deferred(this, { session.playingKey != null && session.source == source }) {
@@ -1258,6 +1263,8 @@ class PlayerHost private constructor(context: Context) {
     private fun publish() {
         val s = status()
         for (l in listeners.toList()) l.onLiveStatus(s)
+        // A channel stopped is an idle edge ([SpareRoom]); one playing keeps it busy.
+        SpareRoom.check()
     }
 
     fun status(): Status {

@@ -35,6 +35,7 @@ import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.LivePicture
 import app.fireplayer.live.ui.LiveSettings
 import app.fireplayer.playback.PlayerHost
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.profiles.ProfileChange
 import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.profiles.Profiles
@@ -149,6 +150,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The bench build's isolation flags, before any view reads them (and again at each start).
+        Perf.readFlags(this)
+        // Whether anything plays: the one place that says so, from the start.
+        SpareRoom.init(applicationContext)
         val prefs = Prefs(this)
         Glass.on = prefs.glassLook
         // Settings › Look's three glasses (App glass, Rail, cards & header, Playback glass).
@@ -264,6 +269,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             }
 
             override fun release() {
+                // Anything kept only while nothing plays went at the busy edge already; this makes sure.
+                SpareRoom.busy("release")
                 // The pages' pictures went with onStop; what's left of them in memory, the live picture's glass
                 // frames and the guide's listings and logos go too.
                 vodPages.trimImages()
@@ -328,9 +335,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Playlists and EPGs not updated within their intervals are updated in the background: at start, and each
         // time the app comes back (it can stay alive for days on a TV).
         LiveSync.get(this).updateDue()
+        Perf.readFlags(this)
+        // Shown: spare time may come once nothing plays (back from a film, the player's own stop says when).
+        SpareRoom.shellShown(true)
     }
 
     override fun onStop() {
+        // Out of sight: anything kept only while nothing plays goes now, before a film's buffer is sized.
+        SpareRoom.shellShown(false)
         armLiveRoom(false, full = false)
         // The live picture's channel stops with the screen (remembered): it comes back with it (onStart).
         pipBackHeld = false
@@ -371,6 +383,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Spare time ends first, so the pictures' cache is back to its usual size before any trim below.
+        SpareRoom.trimmed(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::vodPages.isInitialized) {
             vodPages.trimImages()
             ImageLoader.trim()
@@ -416,6 +430,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun setMultiview(on: Boolean) {
         if (multiviewOn == on) return
         multiviewOn = on
+        SpareRoom.multiview(on)
         // The one picture hides (its surface, buffering symbol and captions); the wallpaper draws nothing under the
         // board while it shows (it would only be drawn over), and comes back as it closes.
         if (on) placeVideo(null, 0f, false) else wallpaper.setHole(null, 0f)
@@ -1188,6 +1203,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private fun showTab(tab: NavRail.Tab) {
         // A kids profile's Live TV hidden: every way in (the rail, the picker, Home's recents, search) comes to Home.
         if (tab == NavRail.Tab.LIVE && liveHidden()) return showTab(NavRail.Tab.HOME)
+        // Live TV in front leaves no spare time (entering it is a busy edge, before its page shows).
+        SpareRoom.liveTab(tab == NavRail.Tab.LIVE)
         val from = rail.selected
         // A tab chosen anew shows its own page, never a studio's left open.
         studio = null
@@ -1510,6 +1527,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // A film starts: live playback stops (design-layout).
             player.stop()
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link), this, PlayerActivity::class.java)
+            SpareRoom.filmAsked()
             startActivity(intent)
         }
     }
@@ -1876,6 +1894,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     // ---- Keys -----------------------------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        SpareRoom.keyAt = android.os.SystemClock.uptimeMillis()
         Perf.key(event)
         val isBack = event.keyCode == KeyEvent.KEYCODE_BACK
         if (!isBack && event.action == KeyEvent.ACTION_DOWN) consumeBackUp = false

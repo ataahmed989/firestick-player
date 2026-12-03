@@ -213,7 +213,8 @@ class CardView(
         fader = null
         this.bitmap = bitmap
         shader = bitmap?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
-        if (bitmap != null && !fromMemory) {
+        // (At once with the bench build's "nocardfade" flag, to measure what the fade costs.)
+        if (bitmap != null && !fromMemory && !Perf.noCardFade) {
             imageAlpha = 0f
             fader = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = ImageLoader.FADE_MS

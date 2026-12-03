@@ -16,6 +16,7 @@ import android.view.View
 import app.fireplayer.R
 import app.fireplayer.ui.StillGlass
 import java.util.concurrent.Executors
+import app.fireplayer.ui.Perf
 
 /**
  * The stationary background shared by every tab (independent of the featured title), one per look ([glassLook]),
@@ -170,7 +171,8 @@ class WallpaperView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (fullHole) return
+        // (Nothing with the bench build's "nowall" flag, to measure what it costs.)
+        if (fullHole || Perf.noWall) return
         val bmp = picture
         val w = width
         val h = height
