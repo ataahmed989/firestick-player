@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.fireplayer.shell.NavRail
+import app.fireplayer.ui.Perf
 import app.fireplayer.vod.VodRepository
 import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
@@ -39,7 +40,9 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
      * of [service]; with [studio], that studio's page in the service's place (the service's stays as it was left, for
      * Back).
      */
-    fun show(tab: NavRail.Tab, service: Service? = null, studio: Brand? = null) {
+    fun show(tab: NavRail.Tab, service: Service? = null, studio: Brand? = null) = Perf.trace("tab page show") { showNow(tab, service, studio) }
+
+    private fun showNow(tab: NavRail.Tab, service: Service?, studio: Brand?) {
         val p = pageOf(tab)
         val s = service?.takeIf { tab.isService }
         val b = studio?.takeIf { s != null }
@@ -52,15 +55,18 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
             p != null -> pages.getOrPut(p) { make(p, null, null) }
             else -> null
         }
+        val before = current
         current = page
         page?.show()
+        if (page != null && page !== before) Perf.untilDrawn(Perf.TAB_PAGE, page.root)
     }
 
-    private fun make(tab: VodTab, service: Service?, studio: Brand?) =
+    private fun make(tab: VodTab, service: Service?, studio: Brand?) = Perf.trace("tab page build") {
         VodPage(context, host, ::repository, tab, service, studio, places.remove(PagePlace.keyOf(tab, service, studio))).also {
             container.addView(it.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             if (started) it.start()
         }
+    }
 
     /** Where the viewer was on each page let go of while hidden ([releaseHidden]), for the page made again in its place. */
     private val places = HashMap<String, PagePlace>()

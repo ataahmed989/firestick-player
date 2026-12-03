@@ -61,7 +61,7 @@ class SeeAllPage(private val ctx: Context, private val t: Tokens, private val re
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val spring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE) {
+    private val spring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "see all scroll") {
         grid.translationY = -it
         labelLayer.translationY = -it
     }

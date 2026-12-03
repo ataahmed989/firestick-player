@@ -317,16 +317,19 @@ object ImageLoader {
             var result: Bitmap? = null
             var skipped = false
             try {
-                val bytes = if (diskOnly) disk?.read(url) else bytesFor(url)
+                val bytes = Perf.trace("image bytes") { if (diskOnly) disk?.read(url) else bytesFor(url) }
                 if (bytes != null) {
                     if (!wanted) {
                         skipped = true
                     } else {
-                        result = if (inside) decodeInside(bytes, w, h, config) else decode(bytes, w, h, config, cropY, mutable = transform != null)
+                        result = Perf.trace("image decode") {
+                            if (inside) decodeInside(bytes, w, h, config) else decode(bytes, w, h, config, cropY, mutable = transform != null)
+                        }
                         if (result == null) {
                             block(url, FAILED_FOR_MS)
                         } else if (transform != null) {
-                            result = transform.invoke(result)
+                            val decoded: Bitmap = result
+                            result = Perf.trace("image transform") { transform.invoke(decoded) }
                         }
                     }
                 }
@@ -379,7 +382,7 @@ object ImageLoader {
         val wanting = job.waiters.filter { it.imageKey == job.key }
         if (bitmap != null) {
             cache.put(job.key, bitmap)
-            for (t in wanting) t.setImage(bitmap, false)
+            Perf.trace("image set") { for (t in wanting) t.setImage(bitmap, false) }
             return
         }
         // No picture this time: the targets keep their placeholder and the next bind asks again (a card's bind does

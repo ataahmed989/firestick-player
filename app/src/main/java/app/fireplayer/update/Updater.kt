@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import app.fireplayer.R
 import app.fireplayer.ui.FireDialog
 import org.json.JSONObject
 import java.io.File
@@ -30,10 +31,11 @@ class Updater(private val activity: Activity) {
 
     /**
      * Whether updates can be offered: a test build is signed differently from the releases, so a release couldn't
-     * install over it.
+     * install over it (nor over the bench build, a test build not debuggable: [R.bool.updates] is false in both).
      */
     val offered: Boolean
-        get() = (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
+        get() = activity.resources.getBoolean(R.bool.updates) &&
+            (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
 
     /**
      * Looks for a newer release off the main thread; [onResult] gets it, or null if there's none.

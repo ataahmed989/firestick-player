@@ -26,6 +26,7 @@ import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.ImageTarget
 import app.fireplayer.ui.LogoSway
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.Rows
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.data.VodArt
@@ -524,7 +525,9 @@ class CardView(
         canvas.drawRoundRect(ringBox, radius + half, radius + half, ringPaint)
     }
 
-    private fun layOutText(c: Card?) {
+    private fun layOutText(c: Card?) = Perf.trace("card text") { layOutTextNow(c) }
+
+    private fun layOutTextNow(c: Card?) {
         textFor = width
         val name = c?.title?.name.orEmpty()
         val avail = (width - 2 * t.dpf(if (kind == Kind.WIDE) VodSizes.WIDE_TEXT_SIDE else VodSizes.CARD_TEXT_SIDE)).coerceAtLeast(1f)

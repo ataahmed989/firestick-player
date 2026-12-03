@@ -248,7 +248,9 @@ class PageGlass(
     }
 
     /** Draws the layers small, blurs them and shows the result; false when it couldn't. */
-    private fun capture(fade: Boolean): Boolean {
+    private fun capture(fade: Boolean): Boolean = Perf.trace("page glass copy") { captureNow(fade) }
+
+    private fun captureNow(fade: Boolean): Boolean {
         val rw = root.width
         val rh = root.height
         if (rw <= 0 || rh <= 0 || failed) return false

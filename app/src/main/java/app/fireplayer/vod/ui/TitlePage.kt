@@ -16,6 +16,7 @@ import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PressHold
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Spring
 import app.fireplayer.vod.Cancel
@@ -143,7 +144,7 @@ class TitlePage(
     private val episodes: EpisodeRow = EpisodeRow(ctx, t, podListener())
     private val more = TitleRow(ctx, t, spec("more", "More Like This", RowStyle.POSTER), this)
     /** The column's upward offset, px: a show's page glides up for More Like This. */
-    private val glide = Spring(VodSizes.PAGE_OMEGA, VodSizes.PAGE_SETTLE) { column.translationY = -it }
+    private val glide = Spring(VodSizes.PAGE_OMEGA, VodSizes.PAGE_SETTLE, "title page scroll") { column.translationY = -it }
     private val press = PressHold(ViewConfiguration.getLongPressTimeout().toLong())
 
     /** What the poster says, its description read as the details read Cinemeta's (entities, a cut word ended). */
@@ -435,6 +436,7 @@ class TitlePage(
         // The page is about the title it was opened for: its id and kind stay.
         details = if (d.title.id == opened.id && d.title.kind == opened.kind) d else d.copy(title = d.title.copy(id = opened.id, kind = opened.kind))
         if (fresh) detailsFresh = true
+        Perf.mark(Perf.TITLE_PAGE, if (fresh) "details (fresh)" else "details (kept)")
         startArt(details.title.background)
         if (mode == TitleMode.WAITING) {
             requestLogo(details.title.logo)
@@ -467,6 +469,7 @@ class TitlePage(
     }
 
     private fun showMore(list: List<Card>) {
+        Perf.mark(Perf.TITLE_PAGE, "More Like This")
         pendingMore = null
         if (list.isEmpty()) {
             if (more.focusedIndex() >= 0) focusPart(TitleRules.next(Part.MORE, Dir.UP, parts(), isShow) ?: Part.BUTTONS)

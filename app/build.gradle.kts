@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+// -Pbench=true: the test app built for measuring smoothness on a TV (never released). The same package, key and data as
+// the test build, but not debuggable and profileable from the shell, so the TV runs it as it runs a release (compiled
+// ahead, no debugger hooks) while Perfetto still sees its trace sections (app.fireplayer.ui.Perf, BuildConfig.BENCH).
+val bench = providers.gradleProperty("bench").orNull?.toBoolean() == true
+
 android {
     namespace = "app.fireplayer"
     compileSdk = 36
@@ -13,6 +18,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
         versionName = "1.0." + (System.getenv("BUILD_NUMBER") ?: "0")
+        buildConfigField("boolean", "BENCH", "false")
         ndk {
             // Fire TV devices are ARM; dropping x86 keeps the APK small.
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -52,6 +58,13 @@ android {
             // A separate app beside the user's FirePlayer: its own package, name, icon and Continue Watching address
             // (app.fireplayer.next.continue), so Glass Home and the installed FirePlayer are never touched.
             applicationIdSuffix = ".next"
+            if (bench) {
+                isDebuggable = false
+                isProfileable = true
+                // Pictures packed as a release packs them.
+                isCrunchPngs = true
+                buildConfigField("boolean", "BENCH", "true")
+            }
         }
     }
 

@@ -1,7 +1,6 @@
 package app.fireplayer
 
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.RectF
 import android.net.Uri
@@ -51,6 +50,7 @@ import app.fireplayer.titles.TitleService
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.PageRow
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ProfileCircle
 import app.fireplayer.ui.ProfileWindows
 import app.fireplayer.ui.GlassBackdrop
@@ -298,11 +298,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
 
         // A test build is signed differently from the releases, so a release can't install over it: don't offer one.
-        val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!debuggable) {
-            val updater = Updater(this)
-            updater.check { release -> release?.let { updater.offer(it) } }
-        }
+        val updater = Updater(this)
+        if (updater.offered) updater.check { release -> release?.let { updater.offer(it) } }
         // Normally running since the TV started; the first time after installing, from here.
         TitleService.start(this, prefs.tivimateTitles)
     }
@@ -1879,6 +1876,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     // ---- Keys -----------------------------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        Perf.key(event)
         val isBack = event.keyCode == KeyEvent.KEYCODE_BACK
         if (!isBack && event.action == KeyEvent.ACTION_DOWN) consumeBackUp = false
         // A Back that closes a dialog: its release (and repeats) must not act again on what's underneath.

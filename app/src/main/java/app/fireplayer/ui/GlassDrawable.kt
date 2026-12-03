@@ -587,7 +587,7 @@ internal object GlassBakes {
         val key = Key(kind.ordinal, focused, w, h, look, density, tint)
         cache.get(key)?.let { return it }
         val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
-        val bitmap = Baker(density).glass(kind, focused, w, h, pad, look, tint)
+        val bitmap = Perf.trace("glass bake") { Baker(density).glass(kind, focused, w, h, pad, look, tint) }
         cache.put(key, bitmap)
         return bitmap
     }

@@ -29,7 +29,7 @@ class RowMotion(private val host: Host) {
     /** How far the cards after the chosen one move along (its growth), px. */
     var extra = 0f
 
-    private val at = Spring(omega = 14f, settle = 0.001f) { apply() }
+    private val at = Spring(omega = 14f, settle = 0.001f, name = "row move") { apply() }
     private val grown = Spring(omega = 16f, settle = 0.001f) { apply() }
 
     val moving: Boolean get() = at.moving || grown.moving
@@ -56,7 +56,9 @@ class RowMotion(private val host: Host) {
     }
 
     /** Places every item and the strip for where the springs are now. */
-    fun apply() {
+    fun apply() = Perf.trace("row motion") { applyNow() }
+
+    private fun applyNow() {
         val n = host.itemCount
         if (n == 0) {
             host.place(0f)

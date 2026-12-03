@@ -40,6 +40,7 @@ import app.fireplayer.ui.GlassSource
 import app.fireplayer.ui.GlassStyle
 import app.fireplayer.ui.ListMath
 import app.fireplayer.ui.PageGlass
+import app.fireplayer.ui.Perf
 import android.widget.FrameLayout.LayoutParams as FrameParams
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -131,7 +132,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     private var ticking = false
     private var firstFrame = false
     private var lastFrameNanos = 0L
-    private val frame = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
+    private val frame = Choreographer.FrameCallback { nanos -> Perf.trace("rail frame") { onFrame(nanos) } }
+    /** The bench build's log of each motion's frames: the rail opening or closing, or only the tabs' white moving. */
+    private val frames = Perf.Frames(TABS_MOVE)
 
     // ---- Where everything is drawn just now, px ([place]) -----------------------------------------------------------
 
@@ -468,8 +471,12 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     fun setExpanded(on: Boolean) {
         if (expanded == on) return
         expanded = on
-        surface.widening(on)
-        move(widen, if (on) 1f else 0f, animate = true)
+        frames.end()
+        frames.name = if (on) "rail open" else "rail close"
+        Perf.trace(frames.name) {
+            surface.widening(on)
+            move(widen, if (on) 1f else 0f, animate = true)
+        }
     }
 
     /**
@@ -518,6 +525,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         val dt = if (firstFrame) RailShape.FRAME_MS else RailShape.stepMs((nanos - lastFrameNanos) / 1_000_000f)
         firstFrame = false
         lastFrameNanos = nanos
+        frames.frame(nanos)
         if (!isShown) {
             ticking = false
             return settle()
@@ -527,7 +535,13 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         glowing = stepGlow(dt)
         place()
         rested()
-        if (widen.running || attach.running || glowing) Choreographer.getInstance().postFrameCallback(frame) else ticking = false
+        if (widen.running || attach.running || glowing) {
+            Choreographer.getInstance().postFrameCallback(frame)
+        } else {
+            ticking = false
+            frames.end()
+            frames.name = TABS_MOVE
+        }
     }
 
     /** The tabs' white a step nearer where focus is; whether any is still on its way. */
@@ -556,6 +570,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             Choreographer.getInstance().removeFrameCallback(frame)
             ticking = false
         }
+        frames.end()
+        frames.name = TABS_MOVE
         widen.snap(widen.target)
         attach.snap(attach.target)
         for (i in rows.indices) glow[i] = if (rows[i].isFocused) 1f else 0f
@@ -1080,6 +1096,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     data class ServiceTab(val name: String, val icon: Int, val focusedIcon: Int?)
 
     companion object {
+        /** What [frames] calls a motion of the tabs' white alone (focus moving along the open rail). */
+        private const val TABS_MOVE = "rail tabs"
+
         /** The service shortcuts' tabs, top first ([app.fireplayer.vod.data.Services.railSlots]). */
         val SERVICE_TABS = listOf(Tab.SERVICE_1, Tab.SERVICE_2)
 

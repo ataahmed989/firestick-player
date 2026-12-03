@@ -17,6 +17,7 @@ import android.view.View
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.ImageTarget
+import app.fireplayer.ui.Perf
 
 /**
  * A title's backdrop, as Films & Shows' headers show it: the title's background picture decoded small (half the size
@@ -254,7 +255,9 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         if (w > 0 && h > 0 && wantedUrl != null && (imageKey == null || (spec.decodeW <= 0 && oldw > 0 && (w != oldw || h != oldh)))) show(wantedUrl)
     }
 
-    override fun setImage(bitmap: Bitmap?, fromMemory: Boolean) {
+    override fun setImage(bitmap: Bitmap?, fromMemory: Boolean) = Perf.trace("backdrop set") { setImageNow(bitmap, fromMemory) }
+
+    private fun setImageNow(bitmap: Bitmap?, fromMemory: Boolean) {
         // Cleared while the next one is fetched: the old picture stays until the new one crossfades over it.
         if (bitmap == null) {
             if (imageKey == null) {
@@ -267,6 +270,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             return
         }
         if (bitmap === shown) return
+        if (spec === ArtSpec.TITLE) Perf.mark(Perf.TITLE_PAGE, if (fromMemory) "backdrop (in memory)" else "backdrop")
         // The small copy has done its part.
         ImageLoader.release(previewTarget)
         fader?.cancel()

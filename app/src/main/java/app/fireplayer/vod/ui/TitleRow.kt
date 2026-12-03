@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Buttons
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
 import app.fireplayer.ui.ReorderMotion
 import app.fireplayer.ui.RowMotion
@@ -217,7 +218,9 @@ class TitleRow(
      * Shows [cards] (and a See all card after them with [seeAll]), filling the items in place: the same views stay, so
      * a focused one keeps focus. The caller moves focus off items that go first.
      */
-    fun bind(cards: List<Card>, seeAll: Boolean) {
+    fun bind(cards: List<Card>, seeAll: Boolean) = Perf.trace("row bind") { bindNow(cards, seeAll) }
+
+    private fun bindNow(cards: List<Card>, seeAll: Boolean) {
         this.cards = cards
         val oldCards = items.size - if (hasSeeAll) 1 else 0
         // Cards that go (from the end), never the See all card.

@@ -31,6 +31,7 @@ import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Spring
@@ -234,7 +235,7 @@ class VodPage(
     private val titles = TitleStack(ctx, t, this, titleHost)
     private val press = PressHold(ViewConfiguration.getLongPressTimeout().toLong())
     /** The column's upward offset, px: 0 shows the header. */
-    private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE) {
+    private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "page scroll") {
         column.translationY = -it
         // The banner's words keep clear of its top while the page hides a little of it (My List's holds still).
         if (!myList && !search) header.setHiddenTop(it)
@@ -869,7 +870,9 @@ class VodPage(
     private fun headerShows(): Boolean =
         if (myList) headerBand.visibility == View.VISIBLE else !search && pageSpring.target < t.dpf(VodSizes.HEADER_H)
 
-    override fun onItemFocused(row: TitleRow, index: Int) {
+    override fun onItemFocused(row: TitleRow, index: Int) = Perf.trace("focus move") { itemFocused(row, index) }
+
+    private fun itemFocused(row: TitleRow, index: Int) {
         focusPending = false
         pendingFrom = null
         openOnDetails = false
@@ -1955,7 +1958,9 @@ class VodPage(
      * near each row's chosen one; rows further away let theirs go. The next few posters are fetched ahead to disk.
      * Under a title page nothing changes (the row it came from keeps its pictures).
      */
-    private fun updateImages() {
+    private fun updateImages() = Perf.trace("row pictures") { bindPictures() }
+
+    private fun bindPictures() {
         if (!resumed || titles.isOpen) return
         val vis = visibleRows()
         if (vis.isEmpty()) return
