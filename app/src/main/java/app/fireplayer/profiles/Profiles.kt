@@ -12,8 +12,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The profiles, kept in the settings file ([Settings.FILE], already read at the app's start): the list ([LIST]), the next
- * id ([NEXT_ID]), the profile to start with ([START]) and the current one ([CURRENT]). With one profile none of these
- * keys exists, and nothing is ever written by reading: the first profile is implied until it's edited.
+ * id ([NEXT_ID]), the profile to start with ([START]), the current one ([CURRENT]) and the kids profiles ([KIDS], apart
+ * from the list so an older FirePlayer rewriting it never drops them). With one profile none of these keys exists, and
+ * nothing is ever written by reading: the first profile is implied until it's edited.
  *
  * Every write is one change of the settings file. [listeners] are told on the main thread ([onMain]).
  */
@@ -25,15 +26,16 @@ class Profiles(
 ) {
     private val listeners = CopyOnWriteArrayList<(ProfileChange) -> Unit>()
 
-    /** The list as last decoded, and the text it came from: decoded again only when that changes. */
-    @Volatile private var cached: Pair<String?, List<Profile>> = null to listOf(ProfileRules.implicitFirst)
+    /** The list as last decoded, and the texts it came from ([LIST], [KIDS]): decoded again only when one changes. */
+    @Volatile private var cached: Triple<String?, String?, List<Profile>> = Triple(null, null, listOf(ProfileRules.implicitFirst))
 
     /** Every profile, the first first. */
     fun list(): List<Profile> {
         val text = sp.getString(LIST, null)
+        val kids = sp.getString(KIDS, null)
         val c = cached
-        if (c.first == text) return c.second
-        return ProfileRules.decode(text).also { cached = text to it }
+        if (c.first == text && c.second == kids) return c.third
+        return ProfileRules.withKids(ProfileRules.decode(text), ProfileRules.decodeKids(kids)).also { cached = Triple(text, kids, it) }
     }
 
     /** The profile in use: the one last chosen, the first when that's gone. */
@@ -73,7 +75,7 @@ class Profiles(
         return made
     }
 
-    /** Stores [profile]'s name, colour, initials and picture. A profile not listed is left alone. */
+    /** Stores [profile]'s name, colour, initials, picture and kids settings. A profile not listed is left alone. */
     fun update(profile: Profile) {
         val all = list()
         if (all.none { it.id == profile.id }) return
@@ -83,7 +85,7 @@ class Profiles(
         )
         val next = all.map { if (it.id == fixed.id) fixed else it }
         if (next == all) return
-        sp.edit().putString(LIST, ProfileRules.encode(next)).apply()
+        sp.edit().putString(LIST, ProfileRules.encode(next)).putKids(next).apply()
         tell(ProfileChange(ProfileChange.What.LIST, fixed.id))
     }
 
@@ -103,7 +105,9 @@ class Profiles(
         val all = list()
         if (id == ProfileRules.FIRST || all.none { it.id == id }) return false
         val wasCurrent = current().id == id
-        val e = sp.edit().putString(LIST, ProfileRules.encode(all.filter { it.id != id }))
+        val left = all.filter { it.id != id }
+        val e = sp.edit().putString(LIST, ProfileRules.encode(left))
+        e.putKids(left)
         if (sp.getString(CURRENT, null) == id) e.remove(CURRENT)
         if (sp.getString(START, null) == id) e.remove(START)
         e.apply()
@@ -121,6 +125,10 @@ class Profiles(
         listeners.remove(listener)
     }
 
+    /** [KIDS] as [list]'s kids profiles have it ([ProfileRules.encodeKids]), or gone when there are none. */
+    private fun SharedPreferences.Editor.putKids(list: List<Profile>): SharedPreferences.Editor =
+        ProfileRules.encodeKids(list)?.let { putString(KIDS, it) } ?: if (sp.contains(KIDS)) remove(KIDS) else this
+
     private fun tell(change: ProfileChange) {
         if (listeners.isEmpty()) return
         onMain { listeners.forEach { it(change) } }
@@ -131,6 +139,8 @@ class Profiles(
         const val NEXT_ID = "profiles_next_id"
         const val START = "profile_start"
         const val CURRENT = "profile_current"
+        /** The kids profiles and their Live TV groups ([ProfileRules.decodeKids]); absent when there are none. */
+        const val KIDS = "profile_kids"
 
         @Volatile private var instance: Profiles? = null
 

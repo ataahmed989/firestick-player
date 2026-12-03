@@ -2704,6 +2704,12 @@ class LivePrefs(context: Context) {
 
         /** [playLastOnOpening]'s row in Settings › Live TV, as its category lists it. */
         const val PLAY_LAST_ON_OPENING = "Play the last channel on opening"
+
+        /**
+         * A kids profile's own guide scope ([ProfileRules.key]: "scope_kids", "scope_kids@2"), so it never changes the
+         * one every other profile shares ("scope"). A base of its own: the first profile's key for "scope" is "scope".
+         */
+        const val SCOPE_KIDS = "scope_kids"
     }
 
     var scope: GuideScope?
