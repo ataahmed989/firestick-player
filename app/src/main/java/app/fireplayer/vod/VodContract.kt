@@ -139,6 +139,9 @@ sealed class Source {
      * [paged] (a studio page's row, which takes more as the viewer nears its end and whose titles are whole, as a
      * row's are). [alsoProvider]: a second provider whose titles count too (TMDB's either-or: Prime Video's with-ads
      * tier). Needs the user's TMDB key; empty without it.
+     *
+     * [kids]: a kids profile's row ([app.fireplayer.vod.data.KidsRows]): what's popular on TMDB in [genres], tied to no
+     * service ([provider] is unused); films only rated G or PG in the US.
      */
     data class Discover(
         val kind: Kind?,
@@ -151,6 +154,7 @@ sealed class Source {
         val maxRuntime: Int? = null,
         val paged: Boolean = false,
         val alsoProvider: Int? = null,
+        val kids: Boolean = false,
     ) : Source()
 
     /**
@@ -185,6 +189,12 @@ data class RowSpec(
     val source: Source,
     val continueRow: Boolean = false,
 )
+
+/**
+ * Whether a kids profile may see a title ([app.fireplayer.vod.data.KidsRules]): [ALLOWED], [DENIED], or [UNKNOWN] (not
+ * checked yet, or it couldn't be), which is never shown.
+ */
+enum class KidsVerdict { ALLOWED, DENIED, UNKNOWN }
 
 /** Stops a load: its callback won't be called after this. */
 fun interface Cancel {
@@ -563,6 +573,25 @@ interface VodRepository {
 
     /** Whether a TMDB key is set (Top 10, age ratings, cast photos, More Like This); a key TMDB refused counts as none. */
     fun hasTmdbKey(): Boolean
+
+    /**
+     * Whether the profile in use is a kids profile: its rows, search, More Like This and header show only titles that
+     * pass [app.fireplayer.vod.data.KidsRules] (checked as they come), and its title page asks [kidsCheck] first.
+     */
+    fun kidsProfile(): Boolean = false
+
+    /**
+     * Whether a kids profile may see [title]: [onVerdict] on the main thread with what's stored at once, else after one
+     * look-up (UNKNOWN: it couldn't be checked). It may be called a second time with a stricter answer. ALLOWED at once
+     * for a profile that isn't a kids profile.
+     */
+    fun kidsCheck(title: Title, onVerdict: (KidsVerdict) -> Unit): Cancel {
+        onVerdict(KidsVerdict.ALLOWED)
+        return Cancel {}
+    }
+
+    /** Whether [title] passed a kids profile's check while the app runs (always for any other profile). Main thread. */
+    fun kidsPassed(title: Title): Boolean = true
 
     // ---- The user's library (stored on this TV only; no syncing) ----
 

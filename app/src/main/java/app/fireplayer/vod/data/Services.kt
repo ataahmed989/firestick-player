@@ -227,26 +227,52 @@ object Discover {
 
     fun path(kind: Kind): String = if (kind == Kind.SERIES) "discover/tv" else "discover/movie"
 
-    /** The query for [page] (from 1) of [kind]: on the provider with a US subscription, the most popular first. */
-    fun params(s: Source.Discover, kind: Kind, page: Int): List<Pair<String, String>> = listOfNotNull(
+    /**
+     * The query for [page] (from 1) of [kind]: on the provider with a US subscription, the most popular first. A kids
+     * row's ([Source.Discover.kids]) is [kidsParams].
+     */
+    fun params(s: Source.Discover, kind: Kind, page: Int): List<Pair<String, String>> {
+        if (s.kids) return kidsParams(s, kind, page)
+        return listOfNotNull(
+            "language" to "en-US",
+            "include_adult" to "false",
+            "sort_by" to "popularity.desc",
+            "watch_region" to "US",
+            // Either provider when there are two: TMDB reads "|" as or.
+            "with_watch_providers" to (s.alsoProvider?.let { "${s.provider}|$it" } ?: s.provider.toString()),
+            "with_watch_monetization_types" to "flatrate",
+            if (kind == Kind.SERIES && s.networks != null) "with_networks" to s.networks else s.companies?.let { "with_companies" to it },
+            s.genres?.let { "with_genres" to it },
+            s.withoutGenres?.let { "without_genres" to it },
+            s.maxRuntime?.let { "with_runtime.lte" to it.toString() },
+            "page" to page.toString(),
+        )
+    }
+
+    /**
+     * A kids row's query: what's popular on TMDB in its genres, tied to no service; films rated G or PG in the US only
+     * (both ends: below G, TMDB sorts NR). TMDB's discover has no such filter for shows. A few votes at least keeps out
+     * obscure entries with no poster.
+     */
+    private fun kidsParams(s: Source.Discover, kind: Kind, page: Int): List<Pair<String, String>> = listOfNotNull(
         "language" to "en-US",
         "include_adult" to "false",
         "sort_by" to "popularity.desc",
-        "watch_region" to "US",
-        // Either provider when there are two: TMDB reads "|" as or.
-        "with_watch_providers" to (s.alsoProvider?.let { "${s.provider}|$it" } ?: s.provider.toString()),
-        "with_watch_monetization_types" to "flatrate",
-        if (kind == Kind.SERIES && s.networks != null) "with_networks" to s.networks else s.companies?.let { "with_companies" to it },
+        "vote_count.gte" to "10",
+        ("certification_country" to "US").takeIf { kind == Kind.MOVIE },
+        ("certification.gte" to "G").takeIf { kind == Kind.MOVIE },
+        ("certification.lte" to "PG").takeIf { kind == Kind.MOVIE },
         s.genres?.let { "with_genres" to it },
         s.withoutGenres?.let { "without_genres" to it },
         s.maxRuntime?.let { "with_runtime.lte" to it.toString() },
         "page" to page.toString(),
     )
 
-    /** Where a page is kept. */
+    /** Where a page is kept. A kids row's says "kids" where a provider's number goes. */
     fun key(s: Source.Discover, kind: Kind, page: Int): String {
         val narrowed = if (s.genres == null && s.withoutGenres == null && s.maxRuntime == null) ""
         else "g${s.genres.orEmpty()}x${s.withoutGenres.orEmpty()}r${s.maxRuntime ?: ""}|"
+        if (s.kids) return "tmdb|discover|v1|${kind.type}|kids|$narrowed$page"
         val providers = s.alsoProvider?.let { "${s.provider}+$it" } ?: s.provider.toString()
         return "tmdb|discover|v1|${kind.type}|$providers|${s.companies.orEmpty()}|${s.networks.orEmpty()}|$narrowed$page"
     }
