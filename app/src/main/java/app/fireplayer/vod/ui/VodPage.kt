@@ -1420,7 +1420,9 @@ class VodPage(
 
     // ---- Loading ----------------------------------------------------------------------------------------------------
 
-    private fun buildRows() {
+    private fun buildRows() = Perf.trace("tab page rows") { buildRowsNow() }
+
+    private fun buildRowsNow() {
         if (rowsBuilt) return
         val r = repo ?: repoOf().also { repoRef = it } ?: return
         rowsBuilt = true
@@ -1501,7 +1503,9 @@ class VodPage(
         checkEmpty()
     }
 
-    private fun loadAll() {
+    private fun loadAll() = Perf.trace("tab page load") { loadAllNow() }
+
+    private fun loadAllNow() {
         val r = repo
         if (r == null) {
             checkEmpty()

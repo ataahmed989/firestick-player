@@ -90,33 +90,36 @@ class CardView(
     /** A logo card: its surface (made once per size), its logo ([CardLogos], its own colours) and where that's drawn. */
     private var surface: LogoSurface? = null
     private var logo: CardLogos.Logo? = null
-    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // The paints only some kinds of card use are made the first time one is drawn: a page makes some 200 cards at once.
+    private val logoPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     private val logoBox = RectF()
     /** Its logo's motion on focus (Glass look only), a frame at a time while it moves; null on any other card. */
     private val sway: LogoSway? = if (swayLogo && kind == Kind.LOGO) LogoSway() else null
     private var swayTicker: TimeAnimator? = null
     private val swayFrame = TimeAnimator.TimeListener { _, _, _ -> onSwayFrame() }
     private val holderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val scrimPaint = Paint()
+    private val scrimPaint by lazy(LazyThreadSafetyMode.NONE) { Paint() }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = VodSizes.RING_COLOR }
     /** The glass look's very subtle edge of a card that isn't chosen ([app.fireplayer.ui.GlassStyle]). */
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = app.fireplayer.ui.GlassStyle.CARD_EDGE }
     private val edgePx = app.fireplayer.ui.GlassStyle.cardEdgePx(resources.displayMetrics.density)
     private val edgeAlpha = app.fireplayer.ui.GlassStyle.CARD_EDGE ushr 24
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(VodSizes.FLAT_RIM) }
-    private val namePaint = textPaint(VodSizes.CARD_NAME)
-    private val captionPaint = textPaint(VodSizes.CARD_CAPTION)
-    private val holderTextPaint = textPaint(if (kind == Kind.LOGO) VodSizes.LOGO_NAME else VodSizes.CARD_HOLDER)
-    private val seeAllPaint = textPaint(VodSizes.SEE_ALL_STYLE).apply { textAlign = Paint.Align.CENTER }
-    private val badgePaint = textPaint(VodSizes.BADGE)
-    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent }
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = VodSizes.TRACK_COLOR }
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent }
+    private val fillPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val rimPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(VodSizes.FLAT_RIM) }
+    }
+    private val namePaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.CARD_NAME) }
+    private val captionPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.CARD_CAPTION) }
+    private val holderTextPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(if (kind == Kind.LOGO) VodSizes.LOGO_NAME else VodSizes.CARD_HOLDER) }
+    private val seeAllPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.SEE_ALL_STYLE).apply { textAlign = Paint.Align.CENTER } }
+    private val badgePaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.BADGE) }
+    private val badgeFill by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent } }
+    private val trackPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = VodSizes.TRACK_COLOR } }
+    private val barPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent } }
     // An episode's two lines: "E5 · Peacekeepers" (the number blue), "23m · Oct 5, 2013".
-    private val numberPaint = textPaint(VodSizes.EPISODE_TITLE).apply { color = VodSizes.EPISODE_NUMBER }
-    private val episodePaint = textPaint(VodSizes.EPISODE_TITLE)
-    private val metaPaint = textPaint(VodSizes.EPISODE_META)
+    private val numberPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_TITLE).apply { color = VodSizes.EPISODE_NUMBER } }
+    private val episodePaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_TITLE) }
+    private val metaPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_META) }
 
     // Text laid out once per title and size, never while drawing.
     private var holderLayout: Layout? = null
@@ -139,16 +142,18 @@ class CardView(
     val decodeW: Int get() = decodeSize().first
     val decodeH: Int get() = decodeSize().second
 
-    private fun decodeSize(): Pair<Int, Int> {
-        if (kind == Kind.EPISODE) return ceil(t.dpf(pictureW)).toInt() to ceil(t.dpf(pictureH)).toInt()
-        val w = ceil(t.dpf(pictureW) * (1f + VodSizes.GROW)).toInt()
-        val h = ceil(t.dpf(pictureH) * (1f + VodSizes.GROW)).toInt()
-        // A poster never decoded wider than its source says it is (TMDB's w185, metahub's small poster): no larger
-        // bitmap for no more detail.
-        val source = card?.let { pictureOf(it) }?.let { sourceWidth(it) } ?: return w to h
-        if (kind != Kind.POSTER || source >= w) return w to h
-        return source to (h * source / w.toFloat()).roundToInt()
-    }
+    private fun decodeSize(): Pair<Int, Int> = decodeSizeFor(kind, pictureW, pictureH, t.density, card?.let { pictureOf(it) })
+
+    /**
+     * Out of sight in a page's moving row or column ([CardStrip], [VisibleSpan]): a hardware drawing of it is empty
+     * (its parent doesn't draw it, and Android may still record it); back in sight, it's drawn again whole.
+     */
+    var offWindow = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!v) invalidate()
+        }
 
     /** Shows [card]: only redrawn (its picture is bound separately, [bindImage]). */
     fun bind(card: Card) {
@@ -244,22 +249,29 @@ class CardView(
             surface = if (w > 0 && h > 0) LogoSurface.of(w, h, t.density, Glass.on) else null
             placeLogo()
         }
-        holderPaint.shader = LinearGradient(0f, 0f, w.toFloat(), ph, VodSizes.HOLDER_TOP, VodSizes.HOLDER_BOTTOM, Shader.TileMode.CLAMP)
-        // The gradient behind a wide card's words: clear above, easing to dark at the bottom (no visible start).
-        val stops = VodSizes.WIDE_SCRIM_STOPS
-        val from = stops.first()
-        scrimPaint.shader = LinearGradient(
-            0f, ph * from, 0f, ph,
-            IntArray(stops.size) { VodSizes.WIDE_SCRIM_ALPHAS[it] shl 24 },
-            FloatArray(stops.size) { ((stops[it] - from) / (1f - from)).coerceIn(0f, 1f) },
-            Shader.TileMode.CLAMP,
-        )
+        // The placeholder's gradient: every card with a picture (See all and logo cards have none).
+        if (kind != Kind.SEE_ALL && kind != Kind.LOGO) {
+            holderPaint.shader = LinearGradient(0f, 0f, w.toFloat(), ph, VodSizes.HOLDER_TOP, VodSizes.HOLDER_BOTTOM, Shader.TileMode.CLAMP)
+        }
+        if (kind == Kind.WIDE) {
+            // The gradient behind a wide card's words: clear above, easing to dark at the bottom (no visible start).
+            val stops = VodSizes.WIDE_SCRIM_STOPS
+            val from = stops.first()
+            scrimPaint.shader = LinearGradient(
+                0f, ph * from, 0f, ph,
+                IntArray(stops.size) { VodSizes.WIDE_SCRIM_ALPHAS[it] shl 24 },
+                FloatArray(stops.size) { ((stops[it] - from) / (1f - from)).coerceIn(0f, 1f) },
+                Shader.TileMode.CLAMP,
+            )
+        }
         textFor = -1
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width
         if (w <= 0) return
+        // Out of sight: nothing recorded (no text laid out, no picture drawn) until it comes into sight.
+        if (offWindow && canvas.isHardwareAccelerated) return
         when (kind) {
             Kind.SEE_ALL -> drawSeeAll(canvas)
             Kind.EPISODE -> drawEpisode(canvas)
@@ -565,8 +577,23 @@ class CardView(
             StaticLayout(text, holderTextPaint, w, Layout.Alignment.ALIGN_CENTER, 1f, 0f, false)
         }
 
-    private companion object {
-        fun alphaOf(c: Int) = c ushr 24
+    companion object {
+        private fun alphaOf(c: Int) = c ushr 24
+
+        /**
+         * The size, px, a [kind] card whose picture is [pictureW] x [pictureH] dp decodes the picture at [url] to: the
+         * grown card's (an episode's still: as shown), a poster never wider than its source says it is (TMDB's w185,
+         * metahub's small poster): no larger bitmap for no more detail. The one rule for a card's own picture and one
+         * decoded ahead for it, so both have the same memory key.
+         */
+        fun decodeSizeFor(kind: Kind, pictureW: Float, pictureH: Float, density: Float, url: String?): Pair<Int, Int> {
+            if (kind == Kind.EPISODE) return ceil(pictureW * density).toInt() to ceil(pictureH * density).toInt()
+            val w = ceil(pictureW * density * (1f + VodSizes.GROW)).toInt()
+            val h = ceil(pictureH * density * (1f + VodSizes.GROW)).toInt()
+            val source = url?.let { sourceWidth(it) } ?: return w to h
+            if (kind != Kind.POSTER || source >= w) return w to h
+            return source to (h * source / w.toFloat()).roundToInt()
+        }
 
 
         /** TMDB's picture width in its address ("…/t/p/w185/…"); null for any other. */
@@ -576,11 +603,11 @@ class CardView(
         private const val METAHUB_SMALL_POSTER = "metahub.space/poster/small/"
         private const val METAHUB_SMALL_POSTER_W = 300
 
-        fun sourceWidth(url: String): Int? =
+        private fun sourceWidth(url: String): Int? =
             if (url.contains(METAHUB_SMALL_POSTER)) METAHUB_SMALL_POSTER_W else TMDB_WIDTH.find(url)?.groupValues?.get(1)?.toIntOrNull()
 
         /** [a] towards [b] by [f], channel by channel. */
-        fun blend(a: Int, b: Int, f: Float): Int {
+        private fun blend(a: Int, b: Int, f: Float): Int {
             if (f <= 0f) return a
             if (f >= 1f) return b
             fun ch(shift: Int): Int {

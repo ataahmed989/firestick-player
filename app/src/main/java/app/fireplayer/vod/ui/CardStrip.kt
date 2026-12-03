@@ -17,6 +17,11 @@ import kotlin.math.roundToInt
  * screen and never scrolls itself (no scrolling view moves it when an item takes focus): the row's
  * [app.fireplayer.ui.RowMotion] moves it with translationX alone. It doesn't clip, so the white ring round the chosen
  * card shows. Each item grows from its left edge about the middle of its picture ([VodSizes.pivotY]).
+ *
+ * Only the cards near what the page shows are drawn ([VisibleSpan]): the screen's drawing leaves out the cards well
+ * off either side (marked [CardView.offWindow], so nothing of them is recorded either), and all of them while its row is
+ * out of sight ([TitleRow.offWindow]); it's made again only when the row's motion has moved a card's width or so. A
+ * software drawing (the page glass copy) leaves out the cards outside its clip ([SoftCull]).
  */
 @SuppressLint("ViewConstructor")
 class CardStrip(
@@ -38,6 +43,14 @@ class CardStrip(
     private val chips = VodSizes.isChips(style)
     /** How far a card's drawing may reach past its bounds (its ring and glow), px. */
     private val spillPx = t.dp(VodSizes.CULL_SPILL)
+
+    // What the screen's drawing holds: cards in [winStart, winEnd) of the strip, for any motion in bucket [cullBucket]
+    // of [cullStep] px (0: not worked out yet, everything is drawn); none while [allOff] (the row is out of sight).
+    private var cullStep = 0
+    private var cullBucket = Int.MIN_VALUE
+    private var winStart = Int.MIN_VALUE
+    private var winEnd = Int.MAX_VALUE
+    private var allOff = false
 
     init {
         clipChildren = false
@@ -106,9 +119,65 @@ class CardStrip(
 
     override fun shouldDelayChildPressedState(): Boolean = false
 
+    /** The row's motion: drawn again only as it enters another bucket of the window ([VisibleSpan]). */
+    override fun setTranslationX(translationX: Float) {
+        super.setTranslationX(translationX)
+        if (cullStep > 0) {
+            val b = VisibleSpan.bucket(-translationX, cullStep)
+            if (b != cullBucket) {
+                cullBucket = b
+                invalidate()
+            }
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (canvas.isHardwareAccelerated) placeWindow()
+        super.dispatchDraw(canvas)
+    }
+
+    /** Works out what the screen's drawing holds now, and marks each card in it or out of it. */
+    private fun placeWindow() {
+        allOff = (parent as? TitleRow)?.offWindow == true
+        val clipper = CullPlace.clipper(this)
+        val size = clipper?.width ?: 0
+        if (allOff || clipper == null || size <= 0) {
+            cullStep = 0
+            winStart = Int.MIN_VALUE
+            winEnd = Int.MAX_VALUE
+        } else {
+            val first = getChildAt(0)?.width ?: 0
+            val step = (if (first > 0) first else size / 8).coerceAtLeast(1)
+            val margin = maxOf(2 * step, size / 4)
+            val off = CullPlace.offsetIn(this, clipper, vertical = false)
+            cullStep = step
+            cullBucket = VisibleSpan.bucket(-translationX, step)
+            winStart = VisibleSpan.windowStart(cullBucket, step, off, margin)
+            winEnd = VisibleSpan.windowEnd(cullBucket, step, off, size, margin)
+        }
+        for (i in 0 until childCount) {
+            when (val c = getChildAt(i)) {
+                is CardView -> c.offWindow = outside(c)
+                is RankedItem -> c.offWindow = outside(c)
+            }
+        }
+    }
+
+    private fun outside(c: View): Boolean {
+        if (allOff) return true
+        val s = (c.left + c.translationX).toInt() - spillPx
+        val e = (c.right + c.translationX).toInt() + spillPx
+        return VisibleSpan.outside(s, e, winStart, winEnd)
+    }
+
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-        // A software drawing (the page glass copy) leaves out the cards it can't show ([SoftCull]).
-        if (SoftCull.skip(canvas, child, spillPx.toFloat())) return false
+        if (canvas.isHardwareAccelerated) {
+            // The screen: the cards near what the page shows.
+            if (outside(child)) return false
+        } else if (SoftCull.skip(canvas, child, spillPx.toFloat())) {
+            // A software drawing (the page glass copy) leaves out the cards it can't show.
+            return false
+        }
         return super.drawChild(canvas, child, drawingTime)
     }
 }

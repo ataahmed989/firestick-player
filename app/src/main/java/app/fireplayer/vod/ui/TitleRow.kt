@@ -396,6 +396,25 @@ class TitleRow(
         return v
     }
 
+    /**
+     * Out of sight in its page's column ([PageColumn]): the screen's drawing of it is empty (the column doesn't draw
+     * it, and Android may still record it), and its strip's cards too ([CardStrip]); back in sight, all drawn again.
+     */
+    var offWindow = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!v) {
+                invalidate()
+                strip.invalidate()
+            }
+        }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (offWindow && canvas.isHardwareAccelerated) return
+        super.dispatchDraw(canvas)
+    }
+
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         // A software drawing (the page glass copy) leaves out what it can't show ([SoftCull]).
         if (SoftCull.skip(canvas, child, spillPx)) return false

@@ -62,10 +62,12 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     }
 
     private fun make(tab: VodTab, service: Service?, studio: Brand?) = Perf.trace("tab page build") {
-        VodPage(context, host, ::repository, tab, service, studio, places.remove(PagePlace.keyOf(tab, service, studio))).also {
-            container.addView(it.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            if (started) it.start()
-        }
+        // "tab page views": the page's views made and put in place (its rows' own, "tab page rows", inside).
+        Perf.trace("tab page views") {
+            VodPage(context, host, ::repository, tab, service, studio, places.remove(PagePlace.keyOf(tab, service, studio))).also {
+                container.addView(it.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        }.also { if (started) it.start() }
     }
 
     /** Where the viewer was on each page let go of while hidden ([releaseHidden]), for the page made again in its place. */
