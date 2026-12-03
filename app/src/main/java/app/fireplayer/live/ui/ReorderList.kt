@@ -9,7 +9,7 @@ import app.fireplayer.ui.SidePanel
 /**
  * A list the viewer puts in order ([Reorder]) as a window's rows (Reorder playlists, Reorder groups, Settings › Rows):
  * OK picks an entry up (it says "Moving"), Up/Down carry it, OK puts it down; the button beside each moves it to the
- * top. Every move is saved as it happens ([save]). [note] heads the list ([emptyNote] when there's nothing in it). A
+ * top, and focus goes on to the entry that was under it ([focusAfterTop]). Every move is saved as it happens ([save]). [note] heads the list ([emptyNote] when there's nothing in it). A
  * long list: only the rows on screen exist, and a move only shows the rows it changed again, so it's instant with 350
  * groups.
  */
@@ -44,7 +44,7 @@ fun <T> reorderList(
             // Every row down to where it was now says another place; one picked up further down is put down.
             p.changed(1, i + 1)
             if (before > i) p.changed(before + 1)
-            p.focusEntry(1)
+            p.focusEntry(focusAfterTop(i, r.items.size) + 1)
         }
 
         override fun onKey(index: Int, keyCode: Int, event: KeyEvent): Boolean {
@@ -68,3 +68,9 @@ fun <T> reorderList(
         }
     })
 }
+
+/**
+ * Where focus goes after entry [i] of [size] is moved to the top: to the entry that was under it (now at [i]), so the
+ * viewer can carry on down the list; with nothing under it (the last entry), up to the top with it.
+ */
+internal fun focusAfterTop(i: Int, size: Int): Int = if (i in 0 until size - 1) i else 0
