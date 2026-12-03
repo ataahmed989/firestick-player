@@ -26,8 +26,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.LiveDb
+import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSearch
 import app.fireplayer.live.LiveSearchRules
+import app.fireplayer.profiles.Profiles
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.KEEP_COLORS
@@ -142,7 +144,8 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     /** The results for [words], asked now (blank: none). An older search still running is cancelled. */
     /** Reads the channels' names ahead (Live TV search chosen): the first search then finds channels at once. */
     fun warm() {
-        if (namesAsked || released) return
+        // A kids profile's search reads its chosen groups straight from the database: no names to read ahead.
+        if (namesAsked || released || LiveLimit.of(Profiles.of(context).current()) != null) return
         namesAsked = true
         LiveSearch.worker.execute {
             names = try {
@@ -172,6 +175,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         warm()
         val signal = CancellationSignal().also { cancel = it }
         val now = System.currentTimeMillis()
+        val limit = LiveLimit.of(Profiles.of(context).current())
         LiveSearch.worker.execute {
             if (signal.isCanceled) return@execute
             val r = try {
@@ -184,7 +188,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
                         // The page hears of it too (its "Searching..." gives way to these).
                         onAnswered?.invoke()
                     }
-                }, names)
+                }, if (limit == null) names else null, limit)
             } catch (e: OperationCanceledException) {
                 return@execute
             } catch (e: RuntimeException) {

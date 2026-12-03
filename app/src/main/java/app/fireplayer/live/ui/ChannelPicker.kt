@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import app.fireplayer.live.Channel
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.LiveDb
+import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSearch
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Glass
@@ -102,10 +103,12 @@ class ChannelPicker(context: Context, private val t: Tokens) : FrameLayout(conte
         bar.focusBar()
         if (OverlayRules.KEYBOARD_ON_OPEN) post { if (isOpen && bar.hasFocusHere()) bar.showKeyboard() }
         val s = ++serial
-        val profile = Profiles.of(context).current().id
+        val current = Profiles.of(context).current()
+        val profile = current.id
+        val limit = LiveLimit.of(current)
         LiveSearch.worker.execute {
             val recent = try {
-                OverlayRules.history(db.recent(profile), shown, LivePage.HISTORY_SIZE) { it.key }
+                OverlayRules.history(db.recent(profile).filter { limit?.allows(it) != false }, shown, LivePage.HISTORY_SIZE) { it.key }
             } catch (e: RuntimeException) {
                 emptyList()
             }

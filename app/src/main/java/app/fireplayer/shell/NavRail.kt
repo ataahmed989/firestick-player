@@ -441,6 +441,19 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         }
     }
 
+    /**
+     * Whether Live TV's tab is on the rail (a kids profile's Live TV may be hidden). Gone, Up and Down pass over it, as
+     * over an empty service shortcut; focus on it goes to the selected tab's row.
+     */
+    fun setLiveShown(on: Boolean) {
+        val row = items[Tab.LIVE] ?: return
+        val v = if (on) VISIBLE else GONE
+        if (row.visibility == v) return
+        val had = row.hasFocus()
+        row.visibility = v
+        if (had) focusSelected()
+    }
+
     fun focusSelected() {
         selectedRow()?.requestFocus()
     }

@@ -88,16 +88,33 @@ class LiveSearch(private val db: LiveDb) {
         return rows.map { it.third }
     }
 
-    fun find(query: String, now: Long, cancel: CancellationSignal, early: ((Result) -> Unit)? = null, names: Names? = null): Result {
+    /**
+     * [limit]: a kids profile's chosen groups ([LiveLimit]); only their channels are found, read straight from the
+     * database ([names] is passed over: it stops at [READ_CAP] matches before any group is looked at).
+     */
+    fun find(
+        query: String,
+        now: Long,
+        cancel: CancellationSignal,
+        early: ((Result) -> Unit)? = null,
+        names: Names? = null,
+        limit: LiveLimit? = null,
+    ): Result {
         val q = query.trim()
-        if (q.isEmpty()) return Result(query, emptyList(), emptyList())
+        if (q.isEmpty() || limit?.groups?.isEmpty() == true) return Result(query, emptyList(), emptyList())
         val like = LiveSearchRules.likePattern(q)
         val read = db.readableDatabase
         val t0 = android.os.SystemClock.elapsedRealtime()
-        val channels = if (names != null) channelsIn(names, q, like, cancel) else read.rawQuery(
-            CHANNEL_SELECT + "WHERE c.name LIKE ? ESCAPE '\\' AND $VISIBLE ORDER BY p.position, c.position LIMIT $READ_CAP",
-            arrayOf(like), cancel,
-        ).use { c -> buildList { while (c.moveToNext()) add(channelAt(c)) } }
+        // The chosen groups in the queries; past [LiveLimit.MAX_SQL_GROUPS], what's read is filtered instead.
+        val clause = limit?.sqlClause()
+        val within = clause?.let { " AND ${it.first}" }.orEmpty()
+        val withinArgs = clause?.second ?: emptyArray()
+        val keep: (ChannelHit) -> Boolean =
+            if (limit != null && clause == null) { h -> limit.allows(h.key.playlistId, h.groupId) } else { _ -> true }
+        val channels = if (names != null && limit == null) channelsIn(names, q, like, cancel) else read.rawQuery(
+            CHANNEL_SELECT + "WHERE c.name LIKE ? ESCAPE '\\' AND $VISIBLE$within ORDER BY p.position, c.position LIMIT $READ_CAP",
+            arrayOf(like) + withinArgs, cancel,
+        ).use { c -> buildList { while (c.moveToNext()) channelAt(c).let { if (keep(it)) add(it) } } }
         val orderedChannels = LiveSearchRules.orderChannels(channels, q) { it.name }.take(MAX_CHANNELS)
         if (orderedChannels.isNotEmpty()) early?.invoke(Result(query, orderedChannels, emptyList()))
         val t1 = android.os.SystemClock.elapsedRealtime()
@@ -120,9 +137,11 @@ class LiveSearch(private val db: LiveDb) {
                 cancel.throwIfCanceled()
                 val marks = chunk.joinToString(",") { "?" }
                 read.rawQuery(
-                    CHANNEL_SELECT + "WHERE c.epg_ref IN ($marks) AND $VISIBLE ORDER BY p.position, c.position",
-                    chunk.toTypedArray(), cancel,
-                ).use { c -> while (c.moveToNext()) byRef.getOrPut(c.getString(5)) { ArrayList() } += channelAt(c) to c.getString(0) }
+                    CHANNEL_SELECT + "WHERE c.epg_ref IN ($marks) AND $VISIBLE$within ORDER BY p.position, c.position",
+                    chunk.toTypedArray() + withinArgs, cancel,
+                ).use { c ->
+                    while (c.moveToNext()) channelAt(c).takeIf(keep)?.let { byRef.getOrPut(c.getString(5)) { ArrayList() } += it to c.getString(0) }
+                }
             }
             for ((source, ref, p) in found) {
                 for ((ch, playlistId) in byRef[ref].orEmpty()) {
