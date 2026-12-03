@@ -1,3 +1,8 @@
+Kids profiles
+- Turn on Kids profile in Edit profile: Home, Movies, TV Shows and Search then show only family films rated G or PG and shows rated TV-Y, TV-Y7 or TV-G.
+- In a kids profile, Live TV is hidden or shows only the groups you choose.
+- In Reorder lists, after Move to top the selection moves to the item that was under it.
+---
 Favorites from every playlist
 - In Live TV, All playlists now opens like a playlist, to Favorites and All channels.
 - Favorites there lists every playlist's favourites together, in your order of playlists and groups.

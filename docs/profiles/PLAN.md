@@ -55,6 +55,14 @@ Add-ons and app settings are shared too.
 - This needs a matching Glass Home update in the separate glass-home-firetv repository: a profile choice in its settings.
 - FirePlayer exposes the profile list and each profile's Continue Watching to it.
 
+### Kids profiles
+- Edit profile › Kids profile: Home, Movies, TV Shows and Search show only films rated G or PG and shows rated TV-Y, TV-Y7, TV-Y7-FV or TV-G (US ratings from TMDB). A title with no rating found is hidden.
+- Live TV for a kids profile is Hidden (no tab) or Chosen groups.
+- Storage:
+  - `profile_kids` (profiles prefs): the kids profiles and their chosen Live TV groups, kept apart from `profiles`, so an older FirePlayer rewriting the list keeps them (there they are normal profiles).
+  - `title_rating` (VodDb table, made on first use): each title's US rating, shared by all profiles, kept 60 days (7 days for none found).
+  - `scope_kids` (Live TV prefs, per profile with `ProfileRules.key`): a kids profile's guide scope, so the shared `scope` isn't changed.
+
 ### Not now
 - Trakt.
 - Profile PIN.

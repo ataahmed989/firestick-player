@@ -16,23 +16,33 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
+import app.fireplayer.live.ChannelGroup
+import app.fireplayer.live.LiveDb
+import app.fireplayer.live.Playlist
+import app.fireplayer.profiles.GroupRef
 import app.fireplayer.profiles.Profile
 import app.fireplayer.profiles.ProfileData
 import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.profiles.Profiles
 import app.fireplayer.shell.Tokens
+import app.fireplayer.vod.data.VodRepositories
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * The profiles' settings windows, built from the settings window's rows ([SidePanel]): Settings › Profiles (the profile
  * to start with, and Manage profiles), Manage profiles (each profile, and Add profile), and a profile's Edit profile
- * (name, initials, colour or picture, the picture sent from a phone, start with it, delete it). Every change is one
- * [Profiles] write; the rail and the picker follow through its listeners. Nothing here is logged.
+ * (name, initials, colour or picture, the picture sent from a phone, start with it, a kids profile and its Live TV,
+ * delete it). Every change is one [Profiles] write; the rail and the picker follow through its listeners. Nothing here
+ * is logged.
  */
 class ProfileWindows(private val activity: Activity) {
 
     private val profiles: Profiles get() = Profiles.of(activity)
     private val tokens by lazy { Tokens(activity) }
+    /** Reads the Live TV playlists and groups for a kids profile's Live TV window, off the main thread. */
+    private val liveIo by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerProfileLive") } }
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /** Settings › Profiles. */
     fun renderSettings(panel: SidePanel): Unit = with(panel) {
@@ -111,6 +121,18 @@ class ProfileWindows(private val activity: Activity) {
             profiles.setStart(if (startsWith) null else p.id)
             refresh()
         }
+        // On starts with Live TV hidden; Off forgets the Live TV choice. Focus stays here as the rows under it come and go.
+        row(KIDS, if (p.kids) "On" else "Off") {
+            save(p.copy(kids = !p.kids, liveGroups = null))
+            refresh()
+        }
+        if (p.kids) {
+            textBlock("Films rated G or PG and shows rated TV-Y, TV-Y7 or TV-G only. Titles that don't pass are hidden, not removed.")
+            if (VodRepositories.existing()?.hasTmdbKey() == false) {
+                message("A kids profile finds its films and shows on TMDB: add a TMDB API key in Settings › Accounts & services.", accent = true)
+            }
+            row(LIVE, ProfileRules.liveValue(p)) { readLive { data -> openSub(LIVE, wide = true) { kidsLive(this, p.id, data) } } }
+        }
         if (p.id != ProfileRules.FIRST) row("Delete profile") {
             FireDialog.ask(
                 activity,
@@ -119,6 +141,91 @@ class ProfileWindows(private val activity: Activity) {
                 focus = 1,
                 fromPanel = true,
             )
+        }
+    }
+
+    /** Every Live TV playlist, in order, with its shown groups (a group hidden in Manage groups is never in the guide). */
+    private class LiveData(val lists: List<Pair<Playlist, List<ChannelGroup>>>) {
+        val refs: Set<GroupRef> = lists.flatMapTo(HashSet()) { (pl, gs) -> gs.map { GroupRef(pl.id, it.id) } }
+    }
+
+    /** Reads [LiveData] behind the screen, then [then] with it on the main thread. */
+    private fun readLive(then: (LiveData) -> Unit) {
+        liveIo.execute {
+            val data = try {
+                val db = LiveDb.get(activity)
+                LiveData(db.playlists().map { it to db.groups(it.id) })
+            } catch (e: RuntimeException) {
+                LiveData(emptyList())
+            }
+            main.post { if (!activity.isFinishing && !activity.isDestroyed) then(data) }
+        }
+    }
+
+    /**
+     * A kids profile's Live TV: Hidden (no Live TV at all), or Chosen groups, with a switch for each playlist's shown
+     * groups. Every switch is saved at once; the profile is read again on each redraw.
+     */
+    private fun kidsLive(panel: SidePanel, id: String, data: LiveData): Unit = with(panel) {
+        val p = profiles.list().firstOrNull { it.id == id } ?: return@with
+        val chosen = p.liveGroups != null
+        if (chosen && data.lists.isNotEmpty()) {
+            longList(KidsGroupSwitches(panel, id, data))
+            return@with
+        }
+        choice(LIVE, LIVE_CHOICES, if (chosen) 1 else 0) { i -> pickLive(id, i) }
+        message(
+            if (!chosen) "Live TV isn't on the rail for ${p.name}, and its channels can't be opened."
+            else "No Live TV playlists yet. Add one in Settings › Live TV.",
+            maxLines = 3,
+        )
+    }
+
+    /** Hidden ([i] 0) or Chosen groups (1, keeping the groups chosen before). */
+    private fun pickLive(id: String, i: Int) {
+        val p = profiles.list().firstOrNull { it.id == id } ?: return
+        save(p.copy(liveGroups = if (i == 0) null else p.liveGroups ?: emptyList()))
+    }
+
+    /** Chosen groups' window: Live TV's choice, a note, then each playlist's shown groups as switches under its name. */
+    private inner class KidsGroupSwitches(private val panel: SidePanel, private val id: String, data: LiveData) : LongList {
+        private val refs = data.refs
+        /** Every entry after the first two: a playlist's heading (group null) or one of its groups. */
+        private val items: List<Pair<Playlist, ChannelGroup?>> = data.lists.flatMap { (pl, gs) -> listOf(pl to null) + gs.map { pl to it } }
+
+        private fun profile(): Profile? = profiles.list().firstOrNull { it.id == id }
+
+        override val size: Int get() = FIRST_ITEM + items.size
+
+        override fun entry(index: Int): ListEntry = when (index) {
+            0 -> ListEntry("live", LIVE, LIVE_CHOICES[1])
+            1 -> ListEntry(
+                "note",
+                "Only these groups show in Live TV for ${profile()?.name.orEmpty()}: the guide, Favorites, All channels, " +
+                    "channel up and down, Multiview, search and recent channels.",
+                kind = ListEntry.Kind.NOTE,
+            )
+            else -> items[index - FIRST_ITEM].let { (pl, g) ->
+                if (g == null) ListEntry("pl|${pl.id}", pl.name, kind = ListEntry.Kind.HEADING)
+                else ListEntry("g|${pl.id}|${g.id}", g.name, SettingsPanels.onOff(profile()?.liveGroups?.contains(GroupRef(pl.id, g.id)) == true), sub = true)
+            }
+        }
+
+        override fun onClick(index: Int) {
+            if (index == 0) {
+                FireDialog.choose(activity, LIVE, LIVE_CHOICES, 1, besidePanel = true) { i ->
+                    if (i != 1) pickLive(id, i)
+                    panel.refresh()
+                }
+                return
+            }
+            val g = items.getOrNull(index - FIRST_ITEM)?.takeIf { it.second != null } ?: return
+            val p = profile() ?: return
+            val ref = GroupRef(g.first.id, g.second!!.id)
+            // Groups gone since (deleted, or renamed by the provider) are let go of as the list is saved.
+            val kept = p.liveGroups.orEmpty().filter { it in refs }
+            save(p.copy(liveGroups = if (ref in kept) kept - ref else kept + ref))
+            panel.changed(index)
         }
     }
 
@@ -233,6 +340,11 @@ class ProfileWindows(private val activity: Activity) {
         const val MANAGE = "Manage profiles"
         const val EDIT = "Edit profile"
         const val ADD = "Add profile"
+        const val KIDS = "Kids profile"
+        private const val LIVE = "Live TV"
+        private val LIVE_CHOICES = listOf("Hidden", "Chosen groups")
+        /** Kids Live TV's window: its choice and note come before the playlists and groups. */
+        private const val FIRST_ITEM = 2
         const val ASK = "Ask every time"
         private const val SHOWN = "Shown"
         private const val HIDDEN = "Hidden"
