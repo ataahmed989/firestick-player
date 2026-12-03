@@ -5,6 +5,7 @@ import app.fireplayer.vod.Card
 import app.fireplayer.vod.Day
 import app.fireplayer.vod.Episode
 import app.fireplayer.vod.EpisodeRef
+import app.fireplayer.vod.KidsVerdict
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.LastPlayed
 import app.fireplayer.vod.PlayAction
@@ -143,6 +144,18 @@ internal object TitleRules {
             return Play(listOfNotNull("Resume", left).joinToString(" · "), last.position.fraction, restart = true, compact = "Resume")
         }
         return Play("Play")
+    }
+
+    /**
+     * The Play a kids profile's title page shows in place of its own ([KidsVerdict]): null (still checking) "Checking…";
+     * ALLOWED none (the title's own Play); DENIED "Not available in a kids profile"; UNKNOWN (it couldn't be checked)
+     * "Can't check this title right now". Each is dimmed and plays nothing.
+     */
+    fun kidsPlay(v: KidsVerdict?): Play? = when (v) {
+        null -> Play("Checking…", enabled = false, says = "Checking this title for a kids profile")
+        KidsVerdict.ALLOWED -> null
+        KidsVerdict.DENIED -> Play("Not available in a kids profile", enabled = false, compact = "Not for kids")
+        KidsVerdict.UNKNOWN -> Play("Can't check this title right now", enabled = false, compact = "Can't check")
     }
 
     /** A pill's words as they fit its column: [words], at the buttons' size or ([small]) a size down. */

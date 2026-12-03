@@ -151,6 +151,8 @@ class VodPage(
         fun pipFollow(dy: Float) {}
         /** The live picture's strip is showing (focus came to it): what's on is read again for it. */
         fun pipStripShown() {}
+        /** Whether Live TV can be reached: false for a kids profile whose Live TV is hidden (Home then has no corner). */
+        fun liveShown(): Boolean = true
     }
 
     private val t = host.tokens
@@ -159,6 +161,11 @@ class VodPage(
     private val page: Page? = tab.page
     private val myList = tab == VodTab.MY_LIST
     private val search = tab == VodTab.SEARCH
+    /**
+     * Home's top right corner: its recent channels' window, with the header narrowed beside it. Not when Live TV is
+     * hidden (a kids profile's): Home then lays out as Movies does. Pages are made again when that changes.
+     */
+    private val homeCorner = page == Page.HOME && host.liveShown()
     private var repoRef: VodRepository? = repoOf()
     override val repo: VodRepository? get() = repoRef
 
@@ -170,17 +177,17 @@ class VodPage(
     private val viewport = FrameLayout(ctx)
     private val column = if (search) PageColumn(ctx, t, VodSizes.searchTopH(), VodSizes.SEARCH_GAP) else PageColumn(ctx, t)
     private val headerBand = FrameLayout(ctx)
-    private val headerW = if (page == Page.HOME) VodSizes.homeHeaderW() else VodSizes.tabHeaderW()
+    private val headerW = if (homeCorner) VodSizes.homeHeaderW() else VodSizes.tabHeaderW()
     /** My List's banner holds still above its rows: shorter, and without buttons ([VodSizes.MY_LIST_HEADER_H]). */
     private val headerH = if (myList) VodSizes.MY_LIST_HEADER_H else VodSizes.HEADER_H
     /** Home's narrows beside the live picture's 16:9 window ([VodSizes.homeHeaderW] (pip), [topRight]). */
     private val header = VodHeader(
         ctx, t, headerW, headerH, actions = !myList,
-        narrowW = if (page == Page.HOME) VodSizes.homeHeaderW(pip = true) else headerW,
+        narrowW = if (homeCorner) VodSizes.homeHeaderW(pip = true) else headerW,
     )
     /** OK on one of the banner's buttons: its release acts on the title that showed when it went down. */
     private val headerPress = HeaderPress<VodHeader.Button, Card>()
-    private val window: RecentWindow? = if (page == Page.HOME) RecentWindow(ctx, t) else null
+    private val window: RecentWindow? = if (homeCorner) RecentWindow(ctx, t) else null
     /** Search: the bar and the trash button in the header's place, the history under them, kept on this TV. */
     private val searchBar: SearchBar? = if (search) SearchBar(ctx, t) else null
     private val historyList: SearchHistoryList? = if (search) SearchHistoryList(ctx, t) else null
@@ -243,7 +250,7 @@ class VodPage(
      * banner narrows beside it, [topRight]), on Search in the top right beside the page's name; shown while a channel
      * plays on in it ([setPip]). The picture is the shell's (behind the window).
      */
-    private val pipBox: PipBox? = if (page == Page.HOME || search) PipBox(ctx, t) else null
+    private val pipBox: PipBox? = if (homeCorner || search) PipBox(ctx, t) else null
     /** The live picture is on this page. */
     private var pipOn = false
     /** The part of the picture's box under the viewport's top, in the box ([placePipBox]). */
@@ -371,7 +378,7 @@ class VodPage(
         // The header band: the header card, and on Home the window beside it.
         headerBand.clipChildren = false
         // Home's reaches out towards the rail, its words in line with the rows' titles ([VodSizes.HOME_HEADER_X]).
-        val headerX = if (page == Page.HOME) t.dp(VodSizes.HOME_HEADER_X) else pageX
+        val headerX = if (homeCorner) t.dp(VodSizes.HOME_HEADER_X) else pageX
         headerBand.addView(header, FrameLayout.LayoutParams(t.dp(headerW), t.dp(headerH)).apply { leftMargin = headerX })
         window?.let {
             headerBand.addView(it, FrameLayout.LayoutParams(t.dp(VodSizes.WINDOW_W), t.dp(VodSizes.HEADER_H)).apply {
@@ -464,6 +471,8 @@ class VodPage(
             onLeft = { host.focusRail() }
         }
         pills?.apply {
+            // A kids profile's with Live TV hidden has Films & Shows' alone.
+            setKinds(if (host.liveShown()) SearchKind.entries else listOf(SearchKind.VOD))
             onPick = { k -> switchKind(k) }
             onDown = { searchBar?.focusBar() }
             onLeft = { host.focusRail() }
@@ -582,6 +591,11 @@ class VodPage(
         seeAll?.release()
         if (hold.isOpen) hold.close(fade = false, focusBack = false)
         main.removeCallbacksAndMessages(null)
+    }
+
+    /** Home's recent channels read again (a kids profile's chosen groups changed); a page out of sight reads them as it shows. */
+    fun refreshRecent() {
+        if (resumed) window?.refresh()
     }
 
     private fun resume() {
@@ -1204,6 +1218,9 @@ class VodPage(
      */
     private fun playContinue(card: Card, from: Origin) {
         val r = repo ?: return
+        // A kids profile plays at once only a title its own rating lets through: one not checked yet opens its title
+        // page, whose check answers first.
+        if (r.kidsProfile() && !r.kidsRated(card.title)) return openTitle(card, from, soon = true)
         val request = VodLaunch.fromContinueCard(card, r, sourcesOrNull()?.library)
         if (request == null) return openTitle(card, from, soon = true)
         // OK ends the rest at once (a link checked ahead stays for this play): never a second check beside the play's.
@@ -1474,6 +1491,8 @@ class VodPage(
     }
 
     private fun retry() {
+        // A kids profile's look-ups that failed lately are tried again too.
+        repo?.kidsRetry()
         buildRows()
         loadAll()
         checkEmpty()
@@ -1550,6 +1569,7 @@ class VodPage(
             if (shownCards.isNotEmpty() && row.cards.size > shownCards.size && row.cards.take(shownCards.size) == shownCards) return
             row.asked = ROW_CARDS
             row.ended = RowRules.endsAt(row.spec.source, cards.size)
+            row.emptyMore = 0
         }
         if (search) {
             holdSearchAnswer(row, shownCards, seeAll)
@@ -1568,18 +1588,31 @@ class VodPage(
         val r = repo ?: return
         val gen = row.generation
         val skip = row.asked
+        // A kids profile's row checked as it comes: an empty answer may only mean none of those titles passed.
+        val checked = RowRules.kidsChecked(r.kidsProfile(), row.spec.source)
         row.loadingMore = true
         row.moreCancel = r.load(row.spec, skip, RowRules.ROW_MORE) { more, fresh ->
             if (released || gen != row.generation) return@load
             if (!RowRules.isFinal(row.spec.source, more.isEmpty(), fresh)) return@load
-            row.loadingMore = false
+            // A kids profile's answer comes in parts (the cards passed so far, not fresh) before the whole: each adds
+            // its cards, and only the whole one moves on, so no second load starts while its look-ups run.
+            if (fresh) row.loadingMore = false
             // On See all: the cards before it stay as they are (it would move away under the viewer); asked again later.
             if (row.isSeeAll(row.focusedIndex())) return@load
-            row.asked = skip + RowRules.ROW_MORE
+            if (fresh) row.asked = maxOf(row.asked, skip + RowRules.ROW_MORE)
             if (more.isEmpty()) {
-                row.ended = true
+                if (fresh) when (RowRules.emptyMore(checked, checked && r.kidsWaiting(), row.emptyMore)) {
+                    RowRules.EmptyMore.END -> row.ended = true
+                    // Asked for again as the viewer next nears the end.
+                    RowRules.EmptyMore.AGAIN -> row.asked = skip
+                    RowRules.EmptyMore.NEXT -> {
+                        row.emptyMore++
+                        if (RowRules.nearEnd(row.focusedIndex(), row.cards.size)) loadMore(row)
+                    }
+                }
                 return@load
             }
+            row.emptyMore = 0
             val cards = RowRules.more(row.cards, more)
             if (cards.size > row.cards.size) showCards(row, cards, row.hasSeeAll, mine = true)
         }
@@ -1835,11 +1868,19 @@ class VodPage(
         val filler = { r: TitleRow -> r.style == RowStyle.GENRES || (VodSizes.isLogo(r.style) && titleRows) }
         val nothing = repo == null || (rows.all { it.answered } && rows.none { it.visibility == View.VISIBLE && !filler(it) })
         if (nothing) for (r in rows) if (filler(r)) hideRow(r)
-        // Every row switched off in Settings › Rows: say so (there's nothing to try again).
+        // Every row switched off in Settings › Rows: say so (there's nothing to try again). Nor is there for a kids
+        // profile with no TMDB key: every title it may see is checked there.
+        val noKey = nothing && repo?.let { it.kidsProfile() && !it.hasTmdbKey() } == true
         if (!myList) {
             val none = rows.isEmpty()
-            emptyText.text = if (none) NO_ROWS else LOAD_FAILED
-            emptyButton.visibility = if (none) View.GONE else View.VISIBLE
+            emptyText.text = when {
+                none -> NO_ROWS
+                noKey -> KIDS_NO_KEY
+                else -> LOAD_FAILED
+            }
+            emptyButton.visibility = if (none || noKey) View.GONE else View.VISIBLE
+        } else {
+            emptyText.text = if (noKey) KIDS_NO_KEY else MY_LIST_EMPTY
         }
         val was = empty.visibility != View.GONE
         if (!nothing && was && empty.hasFocus()) {
@@ -2061,8 +2102,10 @@ class VodPage(
      * Search: the other kind chosen on its pill. This kind's words are kept (and come back when it's chosen again), its
      * results go; the bar takes the other kind's hint, last words and results, and the history shows that kind's.
      */
-    private fun switchKind(to: SearchKind) {
+    private fun switchKind(asked: SearchKind) {
         val bar = searchBar ?: return
+        // Live TV hidden (a kids profile's): Films & Shows only.
+        val to = if (asked == SearchKind.LIVE && !host.liveShown()) SearchKind.VOD else asked
         if (to == kind) return
         lastWords.keep(kind, bar.text)
         bar.cancel()
@@ -2572,6 +2615,8 @@ class VodPage(
         const val LOAD_FAILED = "Couldn't load titles. Check the connection."
         /** Home, Movies or TV Shows with every row switched off. */
         const val NO_ROWS = "Every row on this page is off. Switch some on in Settings › Rows."
+        /** A kids profile with no TMDB key: its titles are all checked on TMDB, so none can show. */
+        const val KIDS_NO_KEY = "A kids profile needs a TMDB key. Add one in Settings › Accounts & services."
         /** Rows are asked again when the page comes back after this long (the repository answers from its cache). */
         private const val RELOAD_MS = 10L * 60 * 1000
     }

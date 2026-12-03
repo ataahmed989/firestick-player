@@ -2,6 +2,7 @@ package app.fireplayer.vod.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import app.fireplayer.vod.EpisodeRef
@@ -25,8 +26,13 @@ import org.json.JSONObject
  *
  * A profile other than the first has its own file of the same schema ([app.fireplayer.profiles.ProfileRules.vodDbName]):
  * only the name differs.
+ *
+ * Kids profiles' ratings ([RatingStore]) are kept in the first profile's file, in `title_rating`, made the first time
+ * one is kept (`IF NOT EXISTS`, no new version: an older FirePlayer never looks at it, and a TV with no kids profile
+ * never has it).
  */
-class VodDb(context: Context, name: String = "vod.db") : SQLiteOpenHelper(context, name, null, VERSION), LibraryStore, IdStore {
+class VodDb(context: Context, name: String = "vod.db") :
+    SQLiteOpenHelper(context, name, null, VERSION), LibraryStore, IdStore, RatingStore {
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -250,6 +256,71 @@ class VodDb(context: Context, name: String = "vod.db") : SQLiteOpenHelper(contex
         }
     }
 
+    // ---- RatingStore ----
+
+    /**
+     * Whether `title_rating` is there and its old rows went (once while the app runs, before the first rating is kept:
+     * on the thread that keeps them, never a reader's).
+     */
+    @Volatile private var ratingsReady = false
+
+    private fun ensureRatings(): SQLiteDatabase = if (ratingsReady) writableDatabase else makeRatings()
+
+    @Synchronized
+    private fun makeRatings(): SQLiteDatabase {
+        val db = writableDatabase
+        if (ratingsReady) return db
+        db.execSQL(CREATE_TITLE_RATING)
+        val now = System.currentTimeMillis()
+        runCatching {
+            db.delete(
+                "title_rating",
+                "(rating <> '' AND at < ?) OR (rating = '' AND at < ?)",
+                arrayOf((now - KidsRules.FOUND_KEPT_MS).toString(), (now - KidsRules.NONE_KEPT_MS).toString()),
+            )
+        }
+        ratingsReady = true
+        return db
+    }
+
+    /** Whether `title_rating` is there to read: made by the first rating kept, in this run or an earlier one. */
+    @Volatile private var ratingsThere = false
+
+    /**
+     * A read only, never a write: Glass Home's checks read on the main thread ([app.fireplayer.history.VodContinue]).
+     * None before any rating was kept (no table yet); rows kept too long are left to [RatingMap], which doesn't count
+     * them, until the next rating kept clears them.
+     */
+    override fun rating(key: String): Pair<String, Long>? {
+        val db = readableDatabase
+        if (!ratingsThere) {
+            ratingsThere = ratingsReady ||
+                DatabaseUtils.queryNumEntries(db, "sqlite_master", "type = 'table' AND name = 'title_rating'") > 0
+            if (!ratingsThere) return null
+        }
+        return db.rawQuery("SELECT rating, at FROM title_rating WHERE key = ?", arrayOf(key))
+            .use { c -> if (c.moveToFirst()) c.getString(0) to c.getLong(1) else null }
+    }
+
+    override fun putRatings(rows: List<Triple<String, String, Long>>) {
+        if (rows.isEmpty()) return
+        val db = ensureRatings()
+        db.beginTransaction()
+        try {
+            val values = ContentValues()
+            for ((key, rating, at) in rows) {
+                values.clear()
+                values.put("key", key)
+                values.put("rating", rating)
+                values.put("at", at)
+                db.insertWithOnConflict("title_rating", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun parseTitle(json: String?): app.fireplayer.vod.Title? =
         json?.let { runCatching { TitleJson.read(JSONObject(it)) }.getOrNull() }
 
@@ -265,5 +336,12 @@ class VodDb(context: Context, name: String = "vod.db") : SQLiteOpenHelper(contex
         const val CREATE_LAST_RELEASE =
             "CREATE TABLE IF NOT EXISTS last_release(kind TEXT NOT NULL, id TEXT NOT NULL, addon TEXT NOT NULL, " +
                 "hash TEXT NOT NULL, file_idx INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(kind, id)) WITHOUT ROWID"
+
+        /**
+         * A title's US rating for kids profiles: key is [KidsRules.keys]' ("m|603", "s|tt0944947"), rating as TMDB gives
+         * it ("" for none), at when it was looked up. Made on first use, not by a version change.
+         */
+        const val CREATE_TITLE_RATING =
+            "CREATE TABLE IF NOT EXISTS title_rating(key TEXT PRIMARY KEY, rating TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID"
     }
 }

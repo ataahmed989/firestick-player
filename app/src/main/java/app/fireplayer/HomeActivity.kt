@@ -29,6 +29,7 @@ import app.fireplayer.data.GlassShades
 import app.fireplayer.data.Prefs
 import app.fireplayer.data.Settings
 import app.fireplayer.live.ChannelKey
+import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSync
 import app.fireplayer.live.ui.LivePage
 import app.fireplayer.live.ui.PipRules
@@ -210,6 +211,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         rail = NavRail(this, tokens)
         // Always as wide as the widened rail: it draws its window inside that, so widening lays nothing out.
         findViewById<FrameLayout>(R.id.rail_host).addView(rail, FrameLayout.LayoutParams(rail.viewWidth, ViewGroup.LayoutParams.MATCH_PARENT))
+        // A kids profile's Live TV may be hidden: no tab for it on the rail.
+        rail.setLiveShown(!liveHidden())
+        appliedKids = ProfileRules.kidsState(profiles.current())
+        appliedKidsPages = ProfileRules.kidsPagesState(profiles.current())
         rail.onTab = { tab ->
             // Chosen in the rail: Back from it goes to the rail, as from any tab.
             serviceFrom = null
@@ -469,7 +474,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
      * OK on one of Home's recent channels: Live TV opens on it, in the miniature, as the channel watched last does.
      */
     override fun openChannel(key: ChannelKey) {
-        if (rail.selected == NavRail.Tab.LIVE) return
+        if (rail.selected == NavRail.Tab.LIVE || liveHidden()) return
         // Remembered first: Live TV's start plays it when nothing is playing.
         live.openChannel(key)
         showTab(NavRail.Tab.LIVE)
@@ -500,6 +505,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Live TV search: the channel plays full screen ([at] null), or the guide shows it (a later programme). */
     override fun openLiveResult(key: ChannelKey, at: Long?) {
+        if (liveHidden()) return
         // Remembered first, so Live TV's start tunes this channel and not the one watched before.
         live.openChannel(key)
         showTab(NavRail.Tab.LIVE)
@@ -510,6 +516,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Back from Live TV search's starting view. */
     override fun backToLive() {
+        if (liveHidden()) return
         showTab(NavRail.Tab.LIVE)
         rail.focusSelected()
         focusPage()
@@ -622,7 +629,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Full screen is coming: a picture let go of out of sight asks for its video now.
         player.pictureComing()
         val key = ChannelKey.parse(player.currentKey)
-        if (!pipOn || key == null) return
+        if (!pipOn || key == null || liveHidden()) return
         if (panel.isOpen) panel.close()
         endPip()
         // Remembered first, as for a channel from Live TV search.
@@ -797,6 +804,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (pipOn) vodPages.current?.showNotice(text)
     }
 
+    override fun keptGone() {
+        if (pipOn) stopPip(closed = true)
+    }
+
     override fun keptSleep() {
         if (!pipOn) return
         val page = vodPages.current
@@ -836,6 +847,16 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private var pipUnderPickerMuted = false
     /** The profile this screen shows ([applyProfile]); null while the picker at the start waits for one. */
     private var appliedProfile: String? = null
+    /** Its kids settings as last applied ([ProfileRules.kidsState]): a change made in Edit profile is applied once. */
+    private var appliedKids: String? = null
+    /** The part of them the film pages and the rail were made for ([ProfileRules.kidsPagesState]). */
+    private var appliedKidsPages: String? = null
+
+    /** The current profile is a kids profile whose Live TV is hidden: no tab, no way in. */
+    private fun liveHidden(): Boolean = LiveLimit.hidden(Profiles.of(this).current())
+
+    override fun liveShown(): Boolean = !liveHidden()
+
     /** The rail's circle: the picture decoded for it, and for which profile and picture stamp. */
     private var railPicture: android.graphics.Bitmap? = null
     private var railPictureKey: String? = null
@@ -849,6 +870,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             ProfileChange.What.LIST -> {
                 showRailProfile()
                 refreshPicker()
+                // Its kids settings changed in Edit profile (with the picker up, it's applied when the picker goes).
+                if (picker == null) reapplyKids()
             }
             ProfileChange.What.START -> Unit
         }
@@ -924,6 +947,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         val pipBack = pipUnderPicker
         removePicker()
+        // Edit profile over the picker may have changed its kids settings (Live TV now hidden: Home shows instead).
+        reapplyKids()
         // Live TV starts again as when its tab is shown; the live picture comes back as with the screen (onStart).
         if (rail.selected == NavRail.Tab.LIVE) {
             showTab(NavRail.Tab.LIVE)
@@ -937,7 +962,13 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The picker goes, the current profile shown (a film's return to Search while it waited). */
     private fun takeCurrentProfile() {
         val now = Profiles.of(this).current().id
-        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) applyProfile(now) else removePicker()
+        if (ProfileRules.needsApply(now, appliedProfile, VodRepositories.existing()?.profile)) {
+            applyProfile(now)
+            return
+        }
+        removePicker()
+        // Edit profile over the picker may have changed its kids settings, as for [closePicker].
+        reapplyKids()
     }
 
     private fun removePicker() {
@@ -970,6 +1001,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             it.rowSettings.servicesReloaded()
         }
         showRailServices()
+        appliedKids = ProfileRules.kidsState(Profiles.of(this).current())
+        appliedKidsPages = ProfileRules.kidsPagesState(Profiles.of(this).current())
+        live.profileChanged()
         vodPages.releaseAll()
         filmMode.forgetSnapshot()
         val home = fromPicker || vodPages.isVodTab(rail.selected)
@@ -978,8 +1012,46 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             studio = null
             showTab(NavRail.Tab.HOME)
         }
+        if (rail.selected == NavRail.Tab.LIVE && liveHidden()) showTab(NavRail.Tab.HOME)
+        rail.setLiveShown(!liveHidden())
         showRailProfile()
         if (home && !panel.isOpen) focusPage()
+    }
+
+    /**
+     * The same profile's kids settings changed (Edit profile: Kids profile turned on or off, or its Live TV): Live TV,
+     * the rail and the film pages follow, once per change. Nothing happens for any other change of the list; a change
+     * of its chosen groups alone reaches only Live TV and Home's recent channels (each switch in the groups list is
+     * one, so the pages aren't made again under the window).
+     */
+    private fun reapplyKids() {
+        val p = Profiles.of(this).current()
+        val state = ProfileRules.kidsState(p)
+        if (state == appliedKids) return
+        appliedKids = state
+        val pagesState = ProfileRules.kidsPagesState(p)
+        if (pagesState == appliedKidsPages) {
+            live.profileChanged()
+            vodPages.refreshRecent()
+            return
+        }
+        appliedKidsPages = pagesState
+        val hidden = LiveLimit.hidden(p)
+        if (rail.selected == NavRail.Tab.LIVE && hidden) showTab(NavRail.Tab.HOME)
+        if (pipOn && hidden) stopPip(closed = true)
+        rail.setLiveShown(!hidden)
+        live.profileChanged()
+        showRailServices()
+        vodPages.releaseAll()
+        filmMode.forgetSnapshot()
+        if (rail.selected.isService) {
+            serviceFrom = null
+            studio = null
+            showTab(NavRail.Tab.HOME)
+        } else if (vodPages.isVodTab(rail.selected)) {
+            // Made again, with the kids rows or without them.
+            showTab(rail.selected)
+        }
     }
 
     /** The rail's profile row: the current profile, its picture decoded (small, off the main thread) when it has one. */
@@ -1019,7 +1091,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private fun showRailServices() {
         val prefs = Prefs(this)
         recentServices = Services.decode(prefs.recentServices)
-        railServices = Services.railSlots(prefs.serviceShortcuts, Services.decode(prefs.pinnedServices), recentServices)
+        // A kids profile has no service shortcuts (nor Home's Streaming Services row).
+        railServices = if (Profiles.of(this).current().kids) emptyList()
+            else Services.railSlots(prefs.serviceShortcuts, Services.decode(prefs.pinnedServices), recentServices)
         rail.setServices(railServices.map { s -> s?.let { NavRail.ServiceTab(it.label, iconOf(it), focusedIconOf(it)) } })
         val s = service
         if (s != null && rail.selected.isService) rail.setSelected(tabOf(s))
@@ -1115,6 +1189,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     // ---- Tabs -----------------------------------------------------------------------------------------------------
 
     private fun showTab(tab: NavRail.Tab) {
+        // A kids profile's Live TV hidden: every way in (the rail, the picker, Home's recents, search) comes to Home.
+        if (tab == NavRail.Tab.LIVE && liveHidden()) return showTab(NavRail.Tab.HOME)
         val from = rail.selected
         // A tab chosen anew shows its own page, never a studio's left open.
         studio = null
@@ -1360,7 +1436,13 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         stepBack(live.root, layer = false)
         liveSettings.openPlayerSettings(settingsPanels, onClose = {
             stepForward(live.root, layer = false)
-            if (onClosed != null) onClosed() else if (back != null && back.isShown) back.requestFocus() else focusPage()
+            when {
+                // Live TV went from under the window (Kids profile turned on there, its Live TV hidden): Home shows.
+                rail.selected != NavRail.Tab.LIVE -> focusPage()
+                onClosed != null -> onClosed()
+                back != null && back.isShown -> back.requestFocus()
+                else -> focusPage()
+            }
         })
     }
 

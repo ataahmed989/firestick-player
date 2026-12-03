@@ -227,6 +227,8 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
         }
     }
     private var okDown = false
+    /** The kinds offered ([setKinds]): every one, unless Live TV is hidden (a kids profile's). */
+    private var shown: List<SearchKind> = SearchKind.entries
 
     init {
         orientation = HORIZONTAL
@@ -248,6 +250,12 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
     }
 
     fun focus(kind: SearchKind): Boolean = pills[kind.ordinal].requestFocus()
+
+    /** Only [kinds]' pills shown; the others are gone (Left and Right pass over them). */
+    fun setKinds(kinds: List<SearchKind>) {
+        shown = kinds
+        pills.forEachIndexed { i, pill -> pill.visibility = if (SearchKind.entries[i] in kinds) View.VISIBLE else View.GONE }
+    }
 
     fun owns(v: View?): Boolean = v != null && v in pills
 
@@ -271,7 +279,7 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
                     KeyEvent.KEYCODE_DPAD_DOWN -> onDown?.invoke()
                     KeyEvent.KEYCODE_DPAD_UP -> Unit
                     else -> {
-                        val to = SearchRules.pillMove(kind, keyCode)
+                        val to = SearchRules.pillMove(kind, keyCode, shown)
                         if (to != null) focus(to) else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) onLeft?.invoke()
                     }
                 }

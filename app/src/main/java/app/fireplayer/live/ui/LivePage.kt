@@ -21,6 +21,7 @@ import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.GuideScope
 import app.fireplayer.live.LiveDb
+import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSearch
 import app.fireplayer.live.LiveSync
 import app.fireplayer.live.Playlist
@@ -114,6 +115,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         fun keptNotice(text: String) {}
         /** The sleep timer ran out while the channel played on Home or Search: the picture closes. */
         fun keptSleep() {}
+        /** The channel kept playing on Home or Search isn't one this (kids) profile may watch: the picture closes. */
+        fun keptGone() {}
     }
 
     private val t = host.tokens
@@ -217,6 +220,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         override fun lookUp(key: ChannelKey, then: (Channel, Playlist) -> Unit) {
             bg {
                 val ch = db.channel(key) ?: return@bg
+                if (limit?.allows(ch) == false) return@bg
                 val pl = db.playlist(ch.playlistId) ?: return@bg
                 main.post { if (!released) then(ch, pl) }
             }
@@ -289,7 +293,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         override fun column(then: (List<Playlist>, Map<String, List<ChannelGroup>>) -> Unit) = bg {
             val pls = runCatching { db.playlists() }.getOrDefault(emptyList())
             val groups = runCatching { pls.associate { it.id to db.groups(it.id) } }.getOrDefault(emptyMap())
-            main.post { if (!released) then(pls, groups) }
+            val (shownPls, shownGroups) = limit?.column(pls, groups) ?: (pls to groups)
+            main.post { if (!released) then(shownPls, shownGroups) }
         }
 
         override fun folds(): GroupColumn.Folds = sidebar.folds
@@ -355,6 +360,11 @@ class LivePage(private val activity: Activity, private val host: Host) {
     /** Group names by (playlist, group), for the details' "Playlist • Group" line. */
     private var groupNames: Map<Pair<String, String>, String> = emptyMap()
     private var scope: GuideScope = prefs.scope ?: GuideScope.AllPlaylists
+    /**
+     * A kids profile's chosen groups ([LiveLimit]): the column, every list and every channel opened go by it. Null for
+     * any other profile: everything as before. Background code reads it once into a local.
+     */
+    @Volatile private var limit: LiveLimit? = LiveLimit.of(Profiles.of(ctx).current())
     private var fullScreen = false
     private var sidebarOpen = true
     private var started = false
@@ -830,7 +840,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         logosAtOpen[1] = logos.fromNetwork
         logosAtOpen[2] = logos.failedCount
         // (A channel that was playing when the tab was left comes back whatever the setting says: that's carrying on.)
-        // Multiview's pictures come back instead, when it was showing.
+        // Multiview's pictures come back instead, when it was showing. A kids profile's never one outside its groups.
+        limit?.let { dropNotAllowed(it) }
         val resume = if (!player.onScreenStarted() && player.currentKey == null && prefs.playLastOnOpening && !multiview.isOpen) prefs.lastChannel else null
         multiview.resume()
         // Built now, while the channel is read, rather than when it arrives.
@@ -1028,8 +1039,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val serial = ++reloadSerial
         bg {
             val t0 = android.os.SystemClock.uptimeMillis()
-            val pls = db.playlists()
-            val groups = pls.associate { it.id to db.groups(it.id) }
+            val allPls = db.playlists()
+            val allGroups = allPls.associate { it.id to db.groups(it.id) }
+            // A kids profile's column: its chosen groups only (an unchosen scope is then not valid, so All playlists).
+            val (pls, groups) = limit?.column(allPls, allGroups) ?: (allPls to allGroups)
             // A guide counts as loading until its first import was attempted (worked or not).
             val withGuide = db.epgStatuses().map { it.source }.toSet()
             val readMs = android.os.SystemClock.uptimeMillis() - t0
@@ -1040,7 +1053,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 guide.loadingPlaylists = if (sync.busy) pls.map { it.id }.filter { it !in withGuide }.toSet() else emptySet()
                 val first = !loaded
                 loaded = true
-                showEmpty(pls.isEmpty())
+                // Playlists there, none with a group this kids profile may watch (renamed, hidden or deleted since).
+                showEmpty(pls.isEmpty(), limited = pls.isEmpty() && allPls.isNotEmpty())
                 if (pls.isNotEmpty()) {
                     if (!scopeValid(scope, pls, groups)) scope = GuideScope.AllPlaylists
                     sidebar.setData(pls, groups, scope)
@@ -1095,22 +1109,43 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun listFor(s: GuideScope, cancel: android.os.CancellationSignal? = null): Pair<List<Channel>, Int> {
         val version = db.listChanges.get()
         lists.get(s, version)?.let { return it to version }
+        // Read once: a list read under another profile's limit isn't kept ([profileChanged] has let the others go).
+        val l = limit
         if (s == GuideScope.AllPlaylists) {
             val all = ArrayList<Channel>()
             val parts = HashMap<GuideScope, IntRange>()
             for (p in db.playlists()) {
+                if (l != null && p.id !in l.playlists) continue
                 val part = GuideScope.AllChannels(p.id)
-                val one = lists.get(part, version) ?: db.channels(part, cancel)
+                val one = lists.get(part, version) ?: read(part, cancel, l)
                 parts[part] = all.size until all.size + one.size
                 all.addAll(one)
             }
-            lists.putWithParts(s, version, all, parts)
+            if (limit === l) lists.putWithParts(s, version, all, parts)
             return all to version
         }
         // Every other list read whole, every playlist's favorites too (a short list, no parts).
-        val list = db.channels(s, cancel)
-        lists.put(s, version, list)
+        val list = read(s, cancel, l)
+        if (limit === l) lists.put(s, version, list)
         return list to version
+    }
+
+    /**
+     * [s]'s channels from the database. A kids profile's ([l]): only its chosen groups' (a playlist's All channels is
+     * its chosen groups' channels one after another, in the playlist's order); any other profile's: as always.
+     */
+    private fun read(s: GuideScope, cancel: android.os.CancellationSignal?, l: LiveLimit?): List<Channel> {
+        if (l == null) return db.channels(s, cancel)
+        return when (s) {
+            GuideScope.AllPlaylists -> error("listFor reads every playlist's by its parts")
+            GuideScope.AllFavorites, is GuideScope.Favorites -> db.channels(s, cancel).filter(l::allows)
+            is GuideScope.AllChannels -> {
+                val chosen = l.groupsOf(s.playlistId)
+                val shown = db.groups(s.playlistId).map { it.id }.filter { it in chosen }
+                LiveLimit.merge(shown.map { db.channels(GuideScope.Group(s.playlistId, it), cancel) })
+            }
+            is GuideScope.Group -> if (l.allows(s.playlistId, s.groupId)) db.channels(s, cancel) else emptyList()
+        }
     }
 
     /**
@@ -1137,7 +1172,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
         // The channel the list will open on, as showChannels picks it.
         val wanted = focus ?: ChannelKey.parse(player.currentKey) ?: prefs.focus
         // A long list the guide doesn't show yet, with the viewer still in the column (or on the rail).
-        val firstScreen = (s == GuideScope.AllPlaylists || s is GuideScope.AllChannels) && shownScope != s && firstScreenOf != s && !guide.isFocused
+        // (Not a kids profile's: its lists are its chosen groups', short and read whole; the first screenful isn't.)
+        val firstScreen = limit == null && (s == GuideScope.AllPlaylists || s is GuideScope.AllChannels) && shownScope != s &&
+            firstScreenOf != s && !guide.isFocused
         bg {
             try {
                 val t0 = android.os.SystemClock.uptimeMillis()
@@ -1274,7 +1311,11 @@ class LivePage(private val activity: Activity, private val host: Host) {
         return false
     }
 
-    private fun showEmpty(noPlaylists: Boolean) {
+    /**
+     * Nothing to show ([noPlaylists]): a way to add a playlist; or, for a kids profile whose chosen groups are all gone
+     * ([limited]), where to choose others (a parent's job, so no button).
+     */
+    private fun showEmpty(noPlaylists: Boolean, limited: Boolean = false) {
         if (noPlaylists && fullScreen) {
             // The last playlist went (deleted from Settings over full screen): leave full screen for the empty page.
             fullScreen = false
@@ -1294,7 +1335,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         empty.visibility = if (noPlaylists) View.VISIBLE else View.GONE
         guideLayer.visibility = if (noPlaylists || fullScreen) View.INVISIBLE else View.VISIBLE
         if (noPlaylists) {
-            emptyText.text = "Add a playlist to watch Live TV"
+            emptyText.text = if (limited) NO_GROUPS_LEFT else "Add a playlist to watch Live TV"
+            emptyButton.visibility = if (limited) View.GONE else View.VISIBLE
             host.placeVideo(null, 0f, false)
         } else if (!fullScreen) {
             placeMini()
@@ -1477,6 +1519,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null, byViewer: Boolean = true): Boolean {
         // Multiview's pictures have the connections while it shows: the one live player waits for it to close.
         if (multiview.isOpen) return false
+        // A kids profile's never plays a channel outside its chosen groups, however it was reached.
+        if (limit?.allows(channel) == false) return false
         ++recallSerial // Any newer tune supersedes a pending previous-channel lookup.
         // Whatever a held key was heading for is overtaken.
         main.removeCallbacks(tunePending)
@@ -1525,7 +1569,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val serial = ++recallSerial
         val pressedAt = recentKey()
         bg {
-            val channel = db.channel(previous)
+            val channel = db.channel(previous)?.takeIf { limit?.allows(it) != false }
             val playlist = channel?.let { db.playlist(it.playlistId) }
             main.post {
                 // Never let a delayed read change channels after navigation, another tune, or multiview.
@@ -1548,6 +1592,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun resumeLast(key: ChannelKey) {
         bg {
             val ch = db.channel(key) ?: return@bg
+            if (limit?.allows(ch) == false) return@bg
             val pl = db.playlist(ch.playlistId) ?: return@bg
             // Timed from the tab's opening: that's the wait the viewer sees.
             main.post { if (started && player.currentKey == null) tune(ch, pl, pressedAt = openedAtForTune(), byViewer = false) }
@@ -1563,6 +1608,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (!started) return
         bg {
             val ch = db.channel(key) ?: return@bg
+            if (limit?.allows(ch) == false) return@bg
             val pl = db.playlist(ch.playlistId) ?: return@bg
             main.post { if (started && !released && player.currentKey != key.toString()) tune(ch, pl, pressedAt = openedAtForTune()) }
         }
@@ -1578,6 +1624,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (!started) return
         bg {
             val ch = db.channel(key) ?: return@bg
+            if (limit?.allows(ch) == false) return@bg
             val pl = db.playlist(ch.playlistId) ?: return@bg
             main.post {
                 if (!started || released) return@post
@@ -1594,6 +1641,68 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 wait.run()
             }
         }
+    }
+
+    /**
+     * The current profile changed, or its kids settings did (main thread): Live TV follows its [LiveLimit]. Between two
+     * profiles that aren't kids profiles nothing happens, as before. The lists kept are of the last limit, so they go;
+     * a channel playing, or kept to come back, that the new limit doesn't allow stops.
+     */
+    fun profileChanged() {
+        val next = LiveLimit.of(Profiles.of(ctx).current())
+        if (next == limit) return
+        limit = next
+        lists.clear()
+        shownScope = null
+        shownLists = -1
+        firstScreenOf = null
+        scope = prefs.scope ?: GuideScope.AllPlaylists
+        if (next != null) {
+            // Multiview's pictures may be of any group: it closes for good, as when the tab is left.
+            endMultiview()
+            dropNotAllowed(next)
+        }
+        // The playing channel's list (Channel ▲ / ▼, full screen's list) was read under the last limit: read again.
+        zapScope = null
+        zapList = null
+        zapLists = -1
+        zapReading = null
+        zapQueued = 0
+        ++zapSerial
+        invalidateZap()
+        if (started) {
+            reload(keepFocus = false)
+        } else {
+            // The last profile's channels and groups don't show (nor can be picked) until the next start reads them.
+            guide.setChannels(emptyList(), null)
+            sidebar.setData(emptyList(), emptyMap(), scope)
+            groupNames = emptyMap()
+        }
+    }
+
+    /**
+     * The channel playing (or remembered to play again with the screen) stops and is forgotten when [l] doesn't allow
+     * it: at once when its group is known here (or no group is chosen), else once it's read.
+     */
+    private fun dropNotAllowed(l: LiveLimit) {
+        val key = ChannelKey.parse(player.currentKey) ?: return
+        val known = playingChannel?.takeIf { it.key == key }
+        if (known != null || l.groups.isEmpty()) {
+            if (known == null || !l.allows(known)) stopNotAllowed()
+            return
+        }
+        bg {
+            val ch = db.channel(key)
+            if (ch != null && l.allows(ch)) return@bg
+            main.post { if (!released && limit === l && player.currentKey == key.toString()) stopNotAllowed() }
+        }
+    }
+
+    private fun stopNotAllowed() {
+        // Played on Home or Search: the picture closes first.
+        if (keeping) host.keptGone()
+        player.stop()
+        if (started) { if (fullScreen) toGuide() else placeMini() }
     }
 
     private var startedAt = 0L
@@ -2070,7 +2179,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun showHistory() {
         val profile = Profiles.of(ctx).current().id
         bg {
-            val recent = db.recent(profile).filter { it.key.toString() != player.currentKey }.take(HISTORY_SIZE)
+            val l = limit
+            val recent = db.recent(profile).filter { it.key.toString() != player.currentKey && l?.allows(it) != false }.take(HISTORY_SIZE)
             main.post {
                 // Left meanwhile (Back, the guide, the controls' time up): nothing to show it over.
                 if (released || !fullScreen || !controls.controlsShown || multiview.active) return@post
@@ -2639,6 +2749,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         private const val ZAP_SETTLE_MS = 250L
         /** Channel History: the last ten channels watched before the one playing (design-layout.md). */
         internal const val HISTORY_SIZE = 10
+        /** A kids profile's Live TV with none of its chosen groups left. */
+        const val NO_GROUPS_LEFT = "No channels are chosen for this profile. Choose groups in Edit profile."
         /**
          * A long list's first screenful: this many channels before the one it opens on and this many from it on, as
          * many rows as the guide asks listings for around its eight (two screens above, three below).
@@ -2704,11 +2816,20 @@ class LivePrefs(context: Context) {
 
         /** [playLastOnOpening]'s row in Settings › Live TV, as its category lists it. */
         const val PLAY_LAST_ON_OPENING = "Play the last channel on opening"
+
+        /**
+         * A kids profile's own guide scope ([ProfileRules.key]: "scope_kids", "scope_kids@2"), so it never changes the
+         * one every other profile shares ("scope"). A base of its own: the first profile's key for "scope" is "scope".
+         */
+        const val SCOPE_KIDS = "scope_kids"
     }
 
     var scope: GuideScope?
-        get() = GuideScope.decode(sp.getString("scope", null))
-        set(v) = sp.edit().putString("scope", v?.encode()).apply()
+        get() = GuideScope.decode(sp.getString(scopeKey(), null))
+        set(v) = sp.edit().putString(scopeKey(), v?.encode()).apply()
+
+    /** The guide scope's key: every profile shares "scope", except a kids profile, which has its own ([SCOPE_KIDS]). */
+    private fun scopeKey(): String = Profiles.of(appContext).current().let { p -> if (p.kids) ProfileRules.key(SCOPE_KIDS, p.id) else "scope" }
 
     var focus: ChannelKey?
         get() = ChannelKey.parse(sp.getString(own("focus"), null))

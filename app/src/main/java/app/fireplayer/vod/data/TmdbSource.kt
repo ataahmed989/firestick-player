@@ -33,6 +33,12 @@ interface TmdbSource {
     /** `discover/{movie|tv}` with [params] ([Discover.params]) as TMDB sends it. */
     fun discover(kind: Kind, params: List<Pair<String, String>>): String = "{}"
 
+    /**
+     * A light details read for a kids profile's US rating ([KidsRules]): `{movie|tv}/{id}` with `release_dates` (a film)
+     * or `content_ratings` (a show) appended, as TMDB sends it; null when TMDB has no such title.
+     */
+    fun rating(kind: Kind, tmdbId: Int): String? = null
+
     companion object {
         fun of(tmdb: Tmdb): TmdbSource = object : TmdbSource {
             override fun trending(kind: Kind) = tmdb.trendingThisWeek(kind == Kind.SERIES)
@@ -42,6 +48,8 @@ interface TmdbSource {
             override fun find(imdbId: String) = tmdb.findByImdb(imdbId)
             override fun curated(kind: Kind, tmdbId: Int) = tmdb.titleDetails(tmdbId, kind == Kind.SERIES, Curated.APPEND)
             override fun discover(kind: Kind, params: List<Pair<String, String>>) = tmdb.discover(kind == Kind.SERIES, params)
+            override fun rating(kind: Kind, tmdbId: Int) =
+                tmdb.titleDetails(tmdbId, kind == Kind.SERIES, if (kind == Kind.SERIES) "content_ratings" else "release_dates")
         }
     }
 }

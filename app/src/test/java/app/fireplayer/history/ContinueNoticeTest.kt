@@ -115,4 +115,25 @@ class ContinueNoticeTest {
         profiles.remove(added.id)
         assertEquals(listOf("profiles"), sent)
     }
+
+    @Test
+    fun aProfileMadeAKidsProfileHasItsRowsReadAgain() {
+        val profiles = Profiles(MemoryPrefs())
+        ContinueNotice.attachProfiles(profiles) { path -> sent += path }
+        val added = profiles.add("Bo")!!
+        sent.clear()
+        // The first profile's rows are at "items", which an older Glass Home watches alone.
+        profiles.update(profiles.list()[0].copy(kids = true))
+        assertEquals(listOf("profiles", "items"), sent)
+        sent.clear()
+        profiles.update(added.copy(kids = true))
+        assertEquals(listOf("profiles", "profiles/${added.id}"), sent)
+        // Its Live TV groups alone don't change its rows.
+        sent.clear()
+        profiles.update(added.copy(kids = true, liveGroups = emptyList()))
+        assertEquals(listOf("profiles"), sent)
+        sent.clear()
+        profiles.update(added.copy(kids = false))
+        assertEquals(listOf("profiles", "profiles/${added.id}"), sent)
+    }
 }

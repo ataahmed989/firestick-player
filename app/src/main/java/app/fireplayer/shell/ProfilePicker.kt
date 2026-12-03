@@ -152,6 +152,11 @@ class ProfilePicker(
         item.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = t.dp(NAME_GAP_DP) - room.toInt()
         })
+        // A kids profile says so under its name (the items are top-aligned: the circles stay in one line).
+        if (p?.kids == true) item.addView(t.label(context, KIDS_SP, t.regular, t.textMuted).apply {
+            text = "Kids"
+            gravity = Gravity.CENTER_HORIZONTAL
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         row.addView(item, LinearLayout.LayoutParams(t.dp(ITEM_DP), LinearLayout.LayoutParams.WRAP_CONTENT))
         return item
     }
@@ -205,5 +210,6 @@ class ProfilePicker(
         const val ITEM_GAP_DP = 6
         const val NAME_SP = 18f
         const val NAME_GAP_DP = 12
+        const val KIDS_SP = 13f
     }
 }

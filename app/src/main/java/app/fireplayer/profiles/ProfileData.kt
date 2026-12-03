@@ -53,9 +53,10 @@ object ProfileData {
             if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
         }
         runCatching {
-            // Its last Live TV channel and guide place ([app.fireplayer.live.ui.LivePrefs]).
+            // Its last Live TV channel, guide place and (a kids profile's) guide scope ([app.fireplayer.live.ui.LivePrefs]).
             val sp = app.getSharedPreferences(LivePrefs.FILE, Context.MODE_PRIVATE)
-            sp.edit().remove(ProfileRules.key("last_channel", id)).remove(ProfileRules.key("focus", id)).apply()
+            sp.edit().remove(ProfileRules.key("last_channel", id)).remove(ProfileRules.key("focus", id))
+                .remove(ProfileRules.key(LivePrefs.SCOPE_KIDS, id)).apply()
         }
         runCatching { LiveDb.get(app).deleteRecents(id) }
         runCatching { picture(app, id).delete() }

@@ -136,6 +136,32 @@ class GridFeedTest {
     }
 
     @Test
+    fun aLibraryPagesPartsBeforeItsWholeAnswerDontEndIt() {
+        // A kids profile's library page: the titles passed so far (not fresh), then the whole page (fresh).
+        val all = FakeVodRepository.films(120)
+        val repo = object : app.fireplayer.vod.VodRepository by FakeVodRepository() {
+            override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (List<Card>, Boolean) -> Unit): app.fireplayer.vod.Cancel {
+                val page = all.drop(skip).take(limit)
+                onCards(page.take(3), false)
+                onCards(page, true)
+                return app.fireplayer.vod.Cancel { }
+            }
+        }
+        val mine = RowSpec("home.mylist", "My List", RowStyle.POSTER, Source.MyList)
+        val feed = GridFeed(repo, mine, emptyList()) { }
+        feed.loadNext()
+        assertFalse(feed.ended)
+        assertEquals(50, feed.cards.size)
+        feed.loadNext()
+        feed.loadNext()
+        assertEquals(120, feed.cards.size)
+        assertTrue(feed.ended)
+        // Asked again (the library changed): the parts don't end it either.
+        feed.reload()
+        assertEquals(120, feed.cards.size)
+    }
+
+    @Test
     fun stopsAtTheCap() {
         val repo = FakeVodRepository().apply { catalogs[source] = FakeVodRepository.films(400) }
         val feed = GridFeed(repo, spec, emptyList(), cap = 120) { }
@@ -177,5 +203,86 @@ class GridFeedTest {
         // Not in the grid: nothing changes.
         feed.replace("tt0") { it.copy(caption = "x") }
         assertEquals(1, changes)
+    }
+
+    /**
+     * A kids profile's repository: page [n]'s answer is [pages] (n), sent at once ([manual] false) or kept for [answer];
+     * [waiting] as [app.fireplayer.vod.VodRepository.kidsWaiting].
+     */
+    private class KidsRepo(private val pages: (Int) -> List<Card>) : app.fireplayer.vod.VodRepository by FakeVodRepository() {
+        var manual = false
+        var waiting = false
+        val skips = ArrayList<Int>()
+        val held = ArrayList<(List<Card>, Boolean) -> Unit>()
+        override fun kidsProfile() = true
+        override fun kidsWaiting() = waiting
+        override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (List<Card>, Boolean) -> Unit): app.fireplayer.vod.Cancel {
+            skips += skip
+            if (manual) held += onCards else onCards(pages(skip / limit), true)
+            return app.fireplayer.vod.Cancel { }
+        }
+    }
+
+    private val kidsShows = app.fireplayer.vod.data.KidsRows.browse(app.fireplayer.vod.Page.SHOWS)[0]
+
+    @Test
+    fun aKidsPageAsksForTheNextOnlyAfterItsWholeAnswer() {
+        val repo = KidsRepo { FakeVodRepository.films(50, from = 1000 + it * 50) }.apply { manual = true }
+        val feed = GridFeed(repo, kidsShows, emptyList()) { }
+        feed.loadNext()
+        // The titles passed so far: shown, but the next page waits for this one's look-ups.
+        repo.held[0](FakeVodRepository.films(3), false)
+        assertEquals(3, feed.cards.size)
+        assertTrue(feed.loading)
+        feed.loadNext()
+        assertEquals(listOf(0), repo.skips)
+        repo.held[0](FakeVodRepository.films(50), true)
+        assertFalse(feed.loading)
+        feed.loadNext()
+        assertEquals(listOf(0, 50), repo.skips)
+    }
+
+    @Test
+    fun aKidsPageWithNoTitleThatPassedIsntTheEnd() {
+        // Pages 1 and 2: none of their titles passed; page 3 has some.
+        val repo = KidsRepo { n -> if (n == 0 || n == 3) FakeVodRepository.films(if (n == 0) 50 else 20, from = 1000 + n * 50) else emptyList() }
+        val feed = GridFeed(repo, kidsShows, emptyList()) { }
+        feed.loadNext()
+        feed.loadNext()
+        assertEquals(listOf(0, 50, 100, 150), repo.skips)
+        assertEquals(70, feed.cards.size)
+        assertFalse(feed.ended)
+        // Three empty pages in a row: the end.
+        feed.loadNext()
+        assertTrue(feed.ended)
+        assertEquals(listOf(0, 50, 100, 150, 200, 250, 300), repo.skips)
+        feed.loadNext()
+        assertEquals(7, repo.skips.size)
+    }
+
+    @Test
+    fun aKidsPageThatCouldntBeCheckedIsAskedForAgain() {
+        var checked = false
+        val repo = KidsRepo { if (checked) FakeVodRepository.films(20) else emptyList() }.apply { waiting = true }
+        val feed = GridFeed(repo, kidsShows, FakeVodRepository.films(5)) { }
+        feed.loadNext()
+        assertFalse(feed.ended)
+        assertEquals(5, feed.cards.size)
+        // TMDB back: the same page again.
+        repo.waiting = false
+        checked = true
+        feed.loadNext()
+        assertEquals(listOf(0, 0), repo.skips)
+        assertEquals(20, feed.cards.size)
+    }
+
+    @Test
+    fun aKidsLibraryPageThatsEmptyIsTheEnd() {
+        val repo = KidsRepo { emptyList() }
+        val mine = RowSpec("home.mylist", "My List", RowStyle.POSTER, Source.MyList)
+        val feed = GridFeed(repo, mine, emptyList()) { }
+        feed.loadNext()
+        assertTrue(feed.ended)
+        assertEquals(listOf(0), repo.skips)
     }
 }

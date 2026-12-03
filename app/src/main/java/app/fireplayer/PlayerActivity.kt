@@ -791,7 +791,16 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 null
             }
             if (request == null) {
-                val why = if (chosen) "This episode can't be played just now." else "This title can't be played from where it was left."
+                // A kids profile's row Glass Home still showed from before: said plainly.
+                val notForKids = runCatching {
+                    val profiles = app.fireplayer.profiles.Profiles.of(this)
+                    VodContinue.notForKids(this, rowId, profiles.current().id)
+                }.getOrDefault(false)
+                val why = when {
+                    notForKids -> "Not available in a kids profile."
+                    chosen -> "This episode can't be played just now."
+                    else -> "This title can't be played from where it was left."
+                }
                 Toast.makeText(this, why, Toast.LENGTH_LONG).show()
                 finish()
                 return

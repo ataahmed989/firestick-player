@@ -9,8 +9,10 @@ import app.fireplayer.vod.VodRepository
  * See all's titles, page by page (pure, unit-tested with a fake repository): it starts with the row's own cards, then
  * asks for page 0, 1, 2… of [spec] ([PAGE] titles each: Cinemeta's skip is a position in its list, so it moves on by
  * the page asked for, not by what a page held). Each page's answer (cached, then fresh) replaces that page's part;
- * repeats are dropped by kind and id, keeping the first. It ends at an empty final page, or at [cap] titles.
- * [onChange] gets the whole list after every change. Main thread (the repository answers there).
+ * repeats are dropped by kind and id, keeping the first. It ends at an empty final page, or at [cap] titles. A kids
+ * profile's list checked as it comes ends only as [RowRules.emptyMore] says, and asks for its next page once the last
+ * one's whole answer is in. [onChange] gets the whole list after every change. Main thread (the repository answers
+ * there).
  */
 internal class GridFeed(
     private val repo: VodRepository,
@@ -28,7 +30,16 @@ internal class GridFeed(
     /** A list of the library on this TV ([RowRules.isLibrary]): it's asked for again as it changes ([reload]). */
     val isLibrary: Boolean = RowRules.isLibrary(spec.source)
 
-    /** Waiting for a page's first useful answer. */
+    /** A kids profile's: each page comes in parts before its whole answer ([RowRules.kidsParts]). */
+    private val kidsParts = RowRules.kidsParts(repo.kidsProfile(), spec.source)
+
+    /** A kids profile's list checked as it comes ([RowRules.kidsChecked]): an empty page may not be its end. */
+    private val checked = RowRules.kidsChecked(repo.kidsProfile(), spec.source)
+
+    /** Pages in a row that came back empty ([RowRules.emptyMore]). */
+    private var emptyMore = 0
+
+    /** Waiting for a page's first useful answer (a kids profile's: its whole answer, [kidsParts]). */
     var loading = false
         private set
 
@@ -53,15 +64,28 @@ internal class GridFeed(
         cancels += repo.load(spec, skip = page * PAGE, limit = PAGE) { list, fresh ->
             if (closed) return@load
             if (!RowRules.isFinal(spec.source, list.isEmpty(), fresh)) return@load
-            loading = false
+            // A kids profile's page comes in parts (the titles passed so far) before its whole answer: the next page is
+            // asked for after that, not while this one's look-ups run.
+            if (fresh || !kidsParts) loading = false
             if (list.isEmpty()) {
-                // The end; what shows stays (a first page that failed keeps the row's own cards).
-                ended = true
+                // The end; what shows stays (a first page that failed keeps the row's own cards). A kids profile's list
+                // checked as it comes may go on past a page none of whose titles passed (its empty answers are fresh).
+                when (RowRules.emptyMore(checked, checked && repo.kidsWaiting(), emptyMore)) {
+                    RowRules.EmptyMore.END -> ended = true
+                    // Asked for again as the viewer next nears the bottom.
+                    RowRules.EmptyMore.AGAIN -> if (page == asked - 1) asked = page
+                    RowRules.EmptyMore.NEXT -> {
+                        emptyMore++
+                        loadNext()
+                    }
+                }
                 return@load
             }
+            emptyMore = 0
             pages[page] = list
-            // The library answers in full: a short page is its last.
-            if (library && list.size < PAGE) ended = true
+            // The library answers in full: a short page is its last. (A kids profile's answer comes in parts first,
+            // not fresh, each the titles passed so far: only the whole one, fresh, can say so.)
+            if (library && fresh && list.size < PAGE) ended = true
             update()
         }
     }
@@ -101,11 +125,12 @@ internal class GridFeed(
         for (c in reloads) c.cancel()
         val last = asked - 1
         reloads = (0..last).map { page ->
-            repo.load(spec, skip = page * PAGE, limit = PAGE) { list, _ ->
+            repo.load(spec, skip = page * PAGE, limit = PAGE) { list, fresh ->
                 if (closed || page >= pages.size) return@load
                 pages[page] = list
-                // The library answers in full: a short last page is the end, a full one may have more after it.
-                if (page == last) ended = list.size < PAGE
+                // The library answers in full: a short last page is the end, a full one may have more after it (a kids
+                // profile's parts before its whole answer can't tell).
+                if (page == last && fresh) ended = list.size < PAGE
                 update()
             }
         }

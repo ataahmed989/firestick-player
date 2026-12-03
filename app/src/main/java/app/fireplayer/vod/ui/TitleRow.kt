@@ -104,6 +104,8 @@ class TitleRow(
     var asked = 0
     var loadingMore = false
     var ended = false
+    /** A kids profile's row: how many answers for more in a row came back empty ([RowRules.emptyMore]). */
+    var emptyMore = 0
     var moreCancel: Cancel? = null
     /** Answered at least once with something to go by (cards, or a final "none"). */
     var answered = false

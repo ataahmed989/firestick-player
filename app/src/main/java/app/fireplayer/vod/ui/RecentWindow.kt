@@ -19,6 +19,7 @@ import android.widget.TextView
 import app.fireplayer.R
 import app.fireplayer.live.Channel
 import app.fireplayer.live.LiveDb
+import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.Programme
 import app.fireplayer.live.ui.LogoCache
 import app.fireplayer.live.ui.LogoView
@@ -331,11 +332,14 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
         if (released) return
         val gen = ++generation
         val ctx = context.applicationContext
-        val profile = Profiles.of(ctx).current().id
+        val current = Profiles.of(ctx).current()
+        val profile = current.id
+        // A kids profile's chosen groups only.
+        val limit = LiveLimit.of(current)
         pool.execute {
             val result = try {
                 val db = LiveDb.get(ctx)
-                val channels = db.recent(profile).filter { !it.blocked }.take(VodSizes.RECENT_MAX)
+                val channels = db.recent(profile).filter { !it.blocked && limit?.allows(it) != false }.take(VodSizes.RECENT_MAX)
                 val now = System.currentTimeMillis()
                 val progs = db.programmes(channels, now, now + 1)
                 channels to progs

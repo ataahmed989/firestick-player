@@ -32,14 +32,16 @@ object SearchRules {
         else -> Back.RAIL
     }
 
-    /** Left or Right on a kind's pill: the pill it goes to, or null (none that way). */
-    fun pillMove(from: SearchKind, keyCode: Int): SearchKind? {
-        val i = from.ordinal + when (keyCode) {
+    /** Left or Right on a kind's pill: the pill it goes to among those [shown], or null (none that way). */
+    fun pillMove(from: SearchKind, keyCode: Int, shown: List<SearchKind> = SearchKind.entries): SearchKind? {
+        val at = shown.indexOf(from)
+        if (at < 0) return null
+        val i = at + when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> -1
             KeyEvent.KEYCODE_DPAD_RIGHT -> 1
             else -> return null
         }
-        return SearchKind.entries.getOrNull(i)
+        return shown.getOrNull(i)
     }
 
     /**

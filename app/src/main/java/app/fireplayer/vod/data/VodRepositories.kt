@@ -65,6 +65,11 @@ object VodRepositories {
                 else VodDb(app, ProfileRules.vodDbName(id)) to KeptTracks.of(app, id)
             },
             startProfile = startProfile,
+            // Kids profiles' ratings, kept for every profile beside the ids (the first profile's file). The two
+            // threads start with the first look-up: a TV with no kids profile never has them.
+            ratingStore = db,
+            ratings = Executors.newFixedThreadPool(2, threads("FirePlayerVodRatings", Process.THREAD_PRIORITY_BACKGROUND)),
+            kidsOf = { id -> Profiles.of(app).list().firstOrNull { it.id == id }?.kids == true },
         ).also { repo ->
             made = repo
             // Glass Home's Continue Watching rows are made from the libraries (history/ContinueProvider): it's told of

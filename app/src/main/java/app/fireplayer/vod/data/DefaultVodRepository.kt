@@ -9,6 +9,7 @@ import app.fireplayer.vod.CuratedTitle
 import app.fireplayer.vod.Episode
 import app.fireplayer.vod.EpisodeRef
 import app.fireplayer.vod.HeaderFeed
+import app.fireplayer.vod.KidsVerdict
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.LastPlayed
 import app.fireplayer.vod.Page
@@ -28,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -43,6 +45,10 @@ import java.util.concurrent.atomic.AtomicLong
  * TMDB's id lookups and Cinemeta metas for a Top 10 side by side, and a title page's TMDB details beside its meta; every
  * callback goes through [main] and is dropped once its [Cancel] is called. The same page, list, meta or details asked
  * for by several at once is fetched once.
+ *
+ * Kids profiles ([kidsOf]): their rows are [KidsRows]', and every title they're shown has passed [KidsRules], its US
+ * rating looked up once (on [ratings], at most [KidsRules.askFor] per answer, only for the cards in it) and kept for
+ * every profile ([RatingMap]). Nothing of this runs for any other profile.
  *
  * Privacy: no address is logged (TMDB's carries the key), only what kind of failure it was.
  */
@@ -68,6 +74,12 @@ class DefaultVodRepository(
     private val stores: (id: String) -> Pair<LibraryStore, KeptWithCopy?> = { libraryStore to keptWithCopy },
     /** The profile in use at first ([useProfile]). */
     startProfile: String = ProfileRules.FIRST,
+    /** Where kids profiles' ratings are kept, for every profile ([RatingMap]). */
+    ratingStore: RatingStore = RatingStore.NONE,
+    /** Kids profiles' rating look-ups for rows: threads of their own, so they never hold up Top 10 or a title page. */
+    private val ratings: Executor = lookups,
+    /** Whether profile [id] is a kids profile. */
+    private val kidsOf: (id: String) -> Boolean = { false },
 ) : VodRepository {
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -162,6 +174,7 @@ class DefaultVodRepository(
     @Volatile private var newInContinueSeen: List<Boolean>? = null
 
     private val ids = IdMap(idStore, clock, io)
+    private val ratingMap = RatingMap(ratingStore, clock, io)
     private val pages = Lru<String, Stored<Cinemeta.Page>>(PAGES_KEPT)
     private val byId = Lru<String, Title>(TITLES_KEPT)
     private val byTmdb = Lru<String, Title>(TITLES_KEPT)
@@ -174,6 +187,8 @@ class DefaultVodRepository(
     @Volatile private var manifest: Stored<Cinemeta.Manifest>? = null
     @Volatile private var refusedKey: String? = null
     @Volatile private var tmdbPausedUntil = 0L
+    /** Kids look-ups wait until then: TMDB couldn't be reached lately ([KidsRules.UNREACHABLE_RETRY_MS]). */
+    @Volatile private var ratingsPausedUntil = 0L
 
     init {
         io.execute {
@@ -188,7 +203,8 @@ class DefaultVodRepository(
     override fun rows(page: Page): List<RowSpec> {
         val m = manifest
         if (m == null || !m.isFresh(clock())) refreshManifest()
-        return rowSettings.rows(page)
+        val normal = rowSettings.rows(page)
+        return if (kidsOn()) KidsRows.rows(page, normal) else normal
     }
 
     override fun addRowsListener(listener: () -> Unit) = rowSettings.addListener(listener)
@@ -199,19 +215,21 @@ class DefaultVodRepository(
 
     override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
         val req = Req()
-        val sink: (List<Card>, Boolean) -> Unit = { cards, fresh -> post(req) { onCards(cards, fresh) } }
+        val posted: (List<Card>, Boolean) -> Unit = { cards, fresh -> post(req) { onCards(cards, fresh) } }
+        val kids = kidsOn()
+        val sink = if (kids && KidsRules.gated(row.source)) kidsSink(req, KidsRules.askFor(limit), posted) else posted
         when (val s = row.source) {
             is Source.Catalog -> catalogCards(resolve(s), skip, limit, req) { titles, fresh -> sink(titles.map { Card(it) }, fresh) }
             is Source.Trending -> s.kind?.let { trendingCards(it, skip, limit, req, sink) } ?: trendingBoth(skip, limit, req, sink)
             is Source.ContinueWatching -> {
                 // With the caught-up shows' new episodes where the row's page has its Next Episodes row off.
                 val withNew = RowLayouts.pageOf(row.key)?.let { newInContinue(it) } ?: false
-                local(req, skip, limit, sink) { library.continueWatching(s.kind, withNew) }
+                libraryCards(req, skip, limit, posted, kids) { library.continueWatching(s.kind, withNew) }
             }
-            Source.MyList -> local(req, skip, limit, sink) { library.myList().map { Card(it) } }
-            is Source.MyListOf -> local(req, skip, limit, sink) { library.myList().filter { it.kind == s.kind }.map { Card(it) } }
+            Source.MyList -> libraryCards(req, skip, limit, posted, kids) { library.myList().map { Card(it) } }
+            is Source.MyListOf -> libraryCards(req, skip, limit, posted, kids) { library.myList().filter { it.kind == s.kind }.map { Card(it) } }
             is Source.Search -> searchCards(s, skip, limit, req, sink)
-            is Source.NextEpisodes -> local(req, skip, limit, sink) { nextEpisodes() }
+            is Source.NextEpisodes -> libraryCards(req, skip, limit, posted, kids) { nextEpisodes() }
             // Chips come from genres().
             is Source.Genres -> local(req, skip, limit, sink) { emptyList() }
             // The title page fills these rows itself (details(), moreLikeThis()).
@@ -250,6 +268,16 @@ class DefaultVodRepository(
             Page.SHOWS -> listOf(Kind.SERIES)
         }
         val mix = HeaderMix(kinds) { feed -> post(req) { onFeed(feed) } }
+        if (kidsOn()) {
+            // A kids profile's: its family films and kids shows, each checked as its rows' are.
+            for (kind in kinds) {
+                val sink = kidsSink(req, KidsRules.MAX_ASK) { cards, fresh ->
+                    mix.update(kind, cards.map { it.title }.filter { it.hasImdbId }, fresh)
+                }
+                discoverCards(KidsRows.headerSource(kind), 0, TmdbTrending.WANTED, req, sink)
+            }
+            return req
+        }
         for (kind in kinds) headerTitles(kind, req) { titles, fresh -> mix.update(kind, titles, fresh) }
         return req
     }
@@ -305,6 +333,231 @@ class DefaultVodRepository(
     }
 
     override fun hasTmdbKey(): Boolean = usableKey()
+
+    // ---- Kids profiles ----
+
+    private fun kidsOn(): Boolean = kidsOf(profile)
+
+    override fun kidsProfile(): Boolean = kidsOn()
+
+    override fun kidsPassed(title: Title): Boolean = !kidsOn() || kidsMay(title, memoryOnly = true)
+
+    override fun kidsRated(title: Title): Boolean = !kidsOn() || verdictStored(title, memoryOnly = true) == KidsVerdict.ALLOWED
+
+    override fun kidsRetry() {
+        if (!kidsOn()) return
+        ratingMap.clearFailed()
+        ratingsPausedUntil = 0L
+    }
+
+    override fun kidsWaiting(): Boolean = kidsOn() && clock().let { it < ratingsPausedUntil || it < tmdbPausedUntil }
+
+    /** Whether profile [profileId] is a kids profile (Glass Home's rows, [app.fireplayer.history.VodContinue]). */
+    fun isKids(profileId: String): Boolean = kidsOf(profileId)
+
+    /**
+     * Whether a kids profile may see [title] by what's stored here alone (Glass Home's rows and plays): never a look-up,
+     * so a title not checked yet is left out until FirePlayer checks it. Any thread.
+     */
+    fun kidsAllowedStored(title: Title): Boolean = kidsMay(title, memoryOnly = false)
+
+    /**
+     * Whether [title] may show by what's known: its rating says yes; or none is known now and a kids row let it through
+     * (its rating said yes then) while the app runs. A rating that says no always wins over a row's pass. [memoryOnly]:
+     * never a read of the store.
+     */
+    private fun kidsMay(title: Title, memoryOnly: Boolean): Boolean = when (verdictStored(title, memoryOnly)) {
+        KidsVerdict.ALLOWED -> true
+        KidsVerdict.DENIED -> false
+        KidsVerdict.UNKNOWN -> ratingMap.passed(title)
+    }
+
+    override fun kidsCheck(title: Title, onVerdict: (KidsVerdict, Boolean) -> Unit): Cancel {
+        if (!kidsOn()) {
+            onVerdict(KidsVerdict.ALLOWED, true)
+            return Cancel {}
+        }
+        val req = Req()
+        io.execute {
+            if (req.cancelled) return@execute
+            val stored = verdictStored(title)
+            if (stored != KidsVerdict.UNKNOWN) return@execute post(req) { onVerdict(stored, true) }
+            // A kids row let it through this session (its rating said yes then): playable now, still looked up.
+            val passed = ratingMap.passed(title)
+            if (passed) post(req) { onVerdict(KidsVerdict.ALLOWED, false) }
+            lookups.execute {
+                if (req.cancelled) return@execute
+                pageRating(title)
+                val v = verdictStored(title)
+                // A look-up that failed doesn't take a row's pass back; a rating that says no does.
+                post(req) { onVerdict(if (v == KidsVerdict.UNKNOWN && passed) KidsVerdict.ALLOWED else v, true) }
+            }
+        }
+        return req
+    }
+
+    /**
+     * A kids profile's gate in front of [out] for one load: each answer's cards whose stored rating passes go on at
+     * once; those not checked yet are looked up on [ratings] (at most [ask]), the cards allowed so far sent again as they
+     * pass ([KidsRules.Batch], not fresh), and the answer once more, as fresh as it came, when they all have been. No
+     * row's query is taken for a rating: TMDB's G-to-PG filter for films matches any of a film's US releases, not the
+     * theatrical one [KidsRules] reads. A newer answer supersedes an older one's look-ups. Never blocks; called on
+     * worker threads.
+     */
+    private fun kidsSink(req: Req, ask: Int, out: (List<Card>, Boolean) -> Unit): (List<Card>, Boolean) -> Unit {
+        val serial = AtomicInteger()
+        val lock = Any()
+        return { cards, fresh ->
+            val my = serial.incrementAndGet()
+            val live = { !req.cancelled && my == serial.get() }
+            val split = KidsRules.split(cards, ask) { verdictStored(it) }
+            split.allowed.forEach { ratingMap.pass(it.title) }
+            val first = KidsRules.firstSend(split, fresh)
+            first?.let { (c, f) -> synchronized(lock) { if (live()) out(c, f) } }
+            if (split.unknown.isNotEmpty()) {
+                val started = clock()
+                val batch = KidsRules.Batch(split.unknown.size, sent = first != null)
+                for (t in split.unknown) {
+                    ratings.execute {
+                        var rating: String? = null
+                        if (live()) rating = ratingOf(t)
+                        val step = batch.end(passed = rating != null && KidsRules.allows(t.kind, rating), read = rating != null)
+                        if (step == KidsRules.Batch.Step.NONE) return@execute
+                        synchronized(lock) {
+                            // A send that lost the race to the last one stays unsent: the whole answer is out already.
+                            if (!live() || (step == KidsRules.Batch.Step.SEND && batch.done)) return@synchronized
+                            val again = KidsRules.split(cards, ask) { verdictStored(it) }
+                            again.allowed.forEach { ratingMap.pass(it.title) }
+                            // Titles that couldn't be checked stay hidden.
+                            out(again.allowed, step == KidsRules.Batch.Step.LAST && fresh)
+                            if (step == KidsRules.Batch.Step.LAST) {
+                                Log.i(TAG, "Kids: ${split.unknown.size} titles checked, ${batch.notRead} not read, ${clock() - started} ms")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A library row's cards ([cards]) to [out]: as they are, cut to [skip] and [limit]; a kids profile's ([kids]) go
+     * through [kidsSink] whole first and are cut after, so the row's count, See all and the grid's pages go by the
+     * titles that can show (its look-ups reach as far as the cut). A partial answer whose cut is still empty isn't sent.
+     */
+    private fun libraryCards(req: Req, skip: Int, limit: Int, out: (List<Card>, Boolean) -> Unit, kids: Boolean, cards: () -> List<Card>) {
+        if (!kids) return local(req, skip, limit, out, cards)
+        val gate = kidsSink(req, KidsRules.askFor(skip.coerceAtLeast(0) + limit)) { allowed, fresh ->
+            val cut = allowed.window(skip, limit)
+            if (cut.isNotEmpty() || fresh) out(cut, fresh)
+        }
+        io.execute { if (!req.cancelled) gate(cards(), true) }
+    }
+
+    /**
+     * What's stored of whether a kids profile may see [title]: never a look-up. [memoryOnly]: what's in memory alone
+     * (the main thread's), never a read of the store.
+     */
+    private fun verdictStored(title: Title, memoryOnly: Boolean = false): KidsVerdict {
+        val keys = KidsRules.keys(title)
+        if (keys.isEmpty()) return KidsVerdict.DENIED
+        for (k in keys) (if (memoryOnly) ratingMap.peek(k) else ratingMap.get(k))?.let { return KidsRules.verdict(title.kind, it) }
+        return KidsVerdict.UNKNOWN
+    }
+
+    /** Whether a look-up for [keys] may go to TMDB now. */
+    private fun mayLookUp(keys: List<String>): Boolean =
+        keys.none { ratingMap.failedLately(it) } && usableKey() && clock() >= tmdbPausedUntil && clock() >= ratingsPausedUntil
+
+    /**
+     * A look-up for [keys] failed: they wait [retryMs] ([KidsRules.retryAfter]). TMDB not reached by a look-up, every
+     * look-up waits a moment as well ([tmdbFailed]), so the rest of an answer's titles don't each wait for their own
+     * timeout.
+     */
+    private fun ratingFailed(keys: List<String>, retryMs: Long) {
+        keys.forEach { ratingMap.failed(it, retryMs) }
+    }
+
+    /**
+     * [title]'s US rating ("" for none), looked up when it isn't kept and stored for every profile; null when it
+     * couldn't be checked (no usable key, TMDB paused or failing, offline), tried again after a while. Once per title
+     * however many ask. On [ratings] or [lookups].
+     */
+    private fun ratingOf(title: Title): String? {
+        val keys = KidsRules.keys(title)
+        if (keys.isEmpty()) return ""
+        for (k in keys) ratingMap.get(k)?.let { return it }
+        if (!mayLookUp(keys)) return null
+        return single("rating|${KidsRules.titleKey(title)}") { lookUpRating(title, keys) }
+    }
+
+    /**
+     * A title page's look-up of [title]'s rating: through its TMDB details when its id is known (the page asks for them
+     * too, and one request answers both), else as a row's ([ratingOf]). On [lookups].
+     */
+    private fun pageRating(title: Title): String? {
+        val keys = KidsRules.keys(title)
+        val tmdbId = title.tmdbId ?: MoreLikeThis.tmdbIdOfStandIn(title.id)
+        if (tmdbId != null && keys.none { ratingMap.get(it) != null } && mayLookUp(keys)) {
+            val stored = storedExtras(title.kind, tmdbId)
+            val usable = stored != null && (stored.value?.let { TmdbDetails.current(it) } ?: stored.isFresh(clock()))
+            // Fetched, a kids profile's rating is kept with them ([fetchExtras]).
+            if (!usable && fetchExtras(title.kind, tmdbId) == null) {
+                // Not read (offline, TMDB failing): tried again shortly.
+                ratingFailed(keys, KidsRules.UNREACHABLE_RETRY_MS)
+                return null
+            }
+        }
+        return ratingOf(title)
+    }
+
+    private fun lookUpRating(title: Title, keys: List<String>): String? {
+        for (k in keys) ratingMap.get(k)?.let { return it }
+        val kind = title.kind
+        val imdb = title.id.takeIf { it.startsWith("tt") }
+        val tmdbId = title.tmdbId ?: MoreLikeThis.tmdbIdOfStandIn(title.id)
+            ?: imdb?.let { tmdbIdKnown(kind, it) }
+            ?: imdb?.let { tt ->
+                tmdbIdOf(kind, tt, fetch = true) ?: run {
+                    // TMDB's find answered lately and has no such title: none. Nothing stored: the find failed.
+                    if (cache.read(TmdbDetails.findKey(tt))?.isFresh(clock()) == true) {
+                        ratingMap.put(keys, "")
+                        return ""
+                    }
+                    ratingFailed(keys, KidsRules.UNREACHABLE_RETRY_MS)
+                    return null
+                }
+            }
+        if (tmdbId == null) {
+            ratingMap.put(keys, "")
+            return ""
+        }
+        val stored = storedExtras(kind, tmdbId)
+        val rating = when {
+            stored != null && stored.value == null && stored.isFresh(clock()) -> ""
+            stored?.value != null && TmdbDetails.current(stored.value) -> stored.value.ageRating.orEmpty()
+            else -> try {
+                val text = tmdb.rating(kind, tmdbId)
+                if (text == null) {
+                    ""
+                } else {
+                    val o = JSONObject(text)
+                    if (o.optBoolean("adult")) "" else TmdbDetails.ageRating(o, kind).orEmpty()
+                }
+            } catch (t: Throwable) {
+                tmdbFailed(t, rating = true)
+                ratingFailed(keys, KidsRules.retryAfter(t))
+                return null
+            }
+        }
+        val known = imdb ?: (knownImdb(kind, tmdbId) as? TmdbTrending.Known.Hit)?.imdb
+        ratingMap.put((keys + KidsRules.keys(kind, tmdbId, known)).distinct(), rating)
+        return rating
+    }
+
+    /** A title's TMDB id as known here without asking: Cinemeta's pages, a stored meta. */
+    private fun tmdbIdKnown(kind: Kind, imdb: String): Int? =
+        byId["${kind.type}|$imdb"]?.tmdbId ?: storedMeta(kind, imdb)?.value?.title?.tmdbId
 
     // ---- Library ----
 
@@ -446,21 +699,24 @@ class DefaultVodRepository(
 
     override fun moreLikeThis(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
         val req = Req()
+        val posted: (List<Card>, Boolean) -> Unit = { cards, fresh -> post(req) { onCards(cards, fresh) } }
+        // A kids profile's: only titles that pass, as a row's.
+        val out = if (kidsOn()) kidsSink(req, KidsRules.MAX_ASK, posted) else posted
         io.execute {
             if (req.cancelled) return@execute
             val stored = Parts(fetch = false, req)
             val first = similarCards(title, stored)
             if (stored.allFresh) {
-                post(req) { onCards(first, true) }
+                out(first, true)
                 return@execute
             }
             // Built from stored parts that are only old: shown at once. With a part never stored (a first visit: no meta,
             // no TMDB details), the fresh answer would replace it (the director's films first, TMDB's picks): it waits.
-            if (first.isNotEmpty() && !stored.missing) post(req) { onCards(first, false) }
+            if (first.isNotEmpty() && !stored.missing) out(first, false)
             net.execute {
                 if (req.cancelled) return@execute
                 val cards = similarCards(title, Parts(fetch = true, req))
-                post(req) { onCards(cards, true) }
+                out(cards, true)
             }
         }
         return req
@@ -739,9 +995,12 @@ class DefaultVodRepository(
                 val now = clock()
                 if (text == null) {
                     cache.write(key, JSONObject().put(MISSING, true), TmdbDetails.MISSING_MS, now)
+                    if (kidsOn()) ratingMap.put(KidsRules.keys(kind, tmdbId, null), "")
                     return@single Stored<TmdbDetails.Extras?>(null, now, TmdbDetails.MISSING_MS).also { tmdbDetails[key] = it }
                 }
                 val got = TmdbDetails.parse(text, kind) ?: return@single null
+                // A kids profile keeps the rating it came with: no look-up of its own later.
+                if (kidsOn()) ratingMap.put(KidsRules.keys(kind, tmdbId, got.imdbId), got.ageRating.orEmpty())
                 cache.write(key, TmdbDetails.write(got), TmdbDetails.FRESH_MS, now)
                 if (got.originalLanguage != null) onOriginalLanguage?.let { main.execute(it) }
                 when {
@@ -1252,11 +1511,15 @@ class DefaultVodRepository(
 
     /**
      * What a TMDB failure means: a refused key is remembered (no Top 10, age ratings or TMDB More Like This until it
-     * changes), 429 pauses TMDB. Only the code or the kind of failure is logged, never an address.
+     * changes), 429 pauses TMDB, and TMDB not reached by a kids profile's rating look-up ([rating]) pauses the others a
+     * moment (a failure of another request, Top 10's or a title page's, doesn't). Only the code or the kind of failure
+     * is logged, never an address.
      */
-    private fun tmdbFailed(t: Throwable): List<Card>? {
+    private fun tmdbFailed(t: Throwable, rating: Boolean = false): List<Card>? {
         val code = (t as? Tmdb.HttpError)?.code
         Log.w(TAG, "TMDB not read: ${code ?: t.javaClass.simpleName}")
+        // Not reached: the rest of a kids profile's look-ups wait a moment, not each for its own timeout.
+        if (rating && KidsRules.unreachable(t)) ratingsPausedUntil = clock() + KidsRules.UNREACHABLE_RETRY_MS
         when (code) {
             401, 403 -> {
                 val hash = keyHash(tmdbKey())

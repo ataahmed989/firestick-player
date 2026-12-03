@@ -47,6 +47,75 @@ object ProfileRules {
         return array.toString()
     }
 
+    /**
+     * Which profiles are kids profiles, and each one's Live TV ([Profiles.KIDS]'s text, [encodeKids]'s):
+     * `{"2":{}, "3":{"live":[["p1","g7"],["p1","g9"]]}}`. An id listed is a kids profile; without a "live" array its
+     * Live TV is Hidden (null), with one it's those groups ("Chosen groups", even none). Pairs that aren't two non-blank
+     * texts are skipped and unknown fields ignored. Nothing or garbage gives no kids profiles. Kept apart from [encode]'s
+     * list, which an older FirePlayer rewrites with only the fields it knows.
+     */
+    fun decodeKids(text: String?): Map<String, List<GroupRef>?> {
+        val o = text?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyMap()
+        val out = LinkedHashMap<String, List<GroupRef>?>()
+        for (id in o.keys()) {
+            val entry = o.optJSONObject(id) ?: continue
+            val live = entry.optJSONArray("live")
+            out[id] = live?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    val pair = a.optJSONArray(i) ?: return@mapNotNull null
+                    val pid = pair.opt(0) as? String
+                    val gid = pair.opt(1) as? String
+                    if (pair.length() != 2 || pid.isNullOrBlank() || gid.isNullOrBlank()) null else GroupRef(pid, gid)
+                }.distinct()
+            }
+        }
+        return out
+    }
+
+    /** [decodeKids]' text for [list]'s kids profiles, in order, each one's groups once; null when there are none. */
+    fun encodeKids(list: List<Profile>): String? {
+        val kids = list.filter { it.kids }
+        if (kids.isEmpty()) return null
+        val o = JSONObject()
+        for (p in kids) {
+            val entry = JSONObject()
+            p.liveGroups?.let { groups ->
+                entry.put("live", JSONArray().apply { groups.distinct().forEach { put(JSONArray().put(it.playlistId).put(it.groupId)) } })
+            }
+            o.put(p.id, entry)
+        }
+        return o.toString()
+    }
+
+    /** [list] with [kids]' (from [decodeKids]) flags and Live TV groups; ids not listed are left out. */
+    fun withKids(list: List<Profile>, kids: Map<String, List<GroupRef>?>): List<Profile> =
+        if (kids.isEmpty()) list else list.map { p -> if (p.id in kids) p.copy(kids = true, liveGroups = kids[p.id]) else p }
+
+    /** What a profile's kids settings are, to notice a change: "" when not a kids profile. */
+    fun kidsState(p: Profile): String =
+        if (!p.kids) "" else "k|" + (p.liveGroups?.joinToString(",") { "${it.playlistId}/${it.groupId}" } ?: "-")
+
+    /**
+     * The part of [kidsState] the film pages, the rail and Search's pills go by: whether it's a kids profile, and
+     * whether its Live TV is hidden (Hidden, or Chosen groups with none). A change of its chosen groups alone leaves
+     * them as they are: only Live TV and Home's recent channels follow it.
+     */
+    fun kidsPagesState(p: Profile): String = when {
+        !p.kids -> ""
+        p.liveGroups.isNullOrEmpty() -> "k|no-live"
+        else -> "k|live"
+    }
+
+    /** Edit profile's "Live TV" value for a kids profile. */
+    fun liveValue(p: Profile): String {
+        val groups = p.liveGroups ?: return "Hidden"
+        return when (groups.size) {
+            0 -> "No groups chosen"
+            1 -> "1 group"
+            else -> "${groups.size} groups"
+        }
+    }
+
     /** An id as [Profiles.add] makes them: digits, never "0". */
     fun validId(id: String?): Boolean = !id.isNullOrEmpty() && id.length <= 9 && id.all { it in '0'..'9' } && id[0] != '0'
 
