@@ -47,6 +47,12 @@ object Perf {
         }
     }
 
+    /** A line under [TAG] (bench build only; made only there): counts and words, never addresses, titles or ids. */
+    inline fun log(line: () -> String) {
+        if (!BuildConfig.BENCH) return
+        Log.i(TAG, line())
+    }
+
     /** Every key the screen gets, first: OK's release is what a page opened next is timed from. */
     fun key(event: KeyEvent) {
         if (!BuildConfig.BENCH || event.action != KeyEvent.ACTION_UP) return

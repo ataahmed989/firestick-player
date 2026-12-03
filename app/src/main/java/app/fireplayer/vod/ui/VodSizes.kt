@@ -68,6 +68,11 @@ internal object VodSizes {
     /** Card corners, and the white ring round the chosen card (hugging its outside edge). */
     const val CARD_RADIUS = 10f
     const val RING = 3f
+    /**
+     * How far a row's or card's drawing may reach past its bounds, dp (the chosen card's ring and glow, a rank
+     * number's edge): a row or card is left undrawn only when this much round it is out of sight too ([VisibleSpan]).
+     */
+    const val CULL_SPILL = 24f
 
     // Top 10 (Glass Home's ranked shelf): fractions of the poster's height, from its 333 px poster.
     const val RANK_SLOT = 124f / 333f

@@ -2,9 +2,11 @@ package app.fireplayer.vod.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.SoftCull
 
 /**
  * A page's header and rows, one under the other: the header band ([headerH], 216 dp on the tab pages, the title page's
@@ -54,6 +56,8 @@ class PageColumn(
     private val headerH = t.dp(headerHDp)
     private val headerGap = t.dp(headerGapDp)
     private var tops = IntArray(0)
+    /** How far a row's drawing may reach past its bounds (a grown card's ring and glow), px. */
+    private val spillPx = t.dp(VodSizes.CULL_SPILL)
 
     init {
         clipChildren = false
@@ -93,5 +97,11 @@ class PageColumn(
         val moved = !now.contentEquals(tops)
         tops = now
         if (moved) onRowsMoved?.invoke()
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        // A software drawing (the page glass copy) leaves out the rows it can't show ([SoftCull]).
+        if (SoftCull.skip(canvas, child, spillPx.toFloat())) return false
+        return super.drawChild(canvas, child, drawingTime)
     }
 }

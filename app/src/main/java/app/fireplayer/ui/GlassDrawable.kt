@@ -113,6 +113,13 @@ class GlassDrawable(
     internal fun wantsBackdrop(): Boolean = overlay && backdropOn && isShown()
 
     /**
+     * What this glass shows of the page behind it, in [root]'s coordinates: set in [out], true; false when that can't
+     * be said (the page is copied whole). Null, the default: copied whole. The tab rail's says its strip along the
+     * screen's left edge, so a copy for it draws that part of the page only ([PageGlass]).
+     */
+    var backdropNeed: ((root: android.view.ViewGroup, out: Rect) -> Boolean)? = null
+
+    /**
      * Draws only the selected look, nothing while plain: a row inside a card of rows ([RowGroups]), where the card
      * draws the plain glass.
      */

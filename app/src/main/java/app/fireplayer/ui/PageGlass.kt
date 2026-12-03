@@ -10,9 +10,11 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import app.fireplayer.vod.ui.VisibleSpan
 import java.util.WeakHashMap
 
 /**
@@ -30,6 +32,12 @@ import java.util.WeakHashMap
  * A window that lies inside the page (a hold window) leaves itself out of the picture ([capturing]), so glass never
  * blurs itself. Everything here runs on the main thread: a copy is one small software drawing and a blur of some
  * twenty thousand pixels.
+ *
+ * When every window showing it says what part of the page it shows ([GlassDrawable.backdropNeed]: the tab rail, its strip
+ * along the left edge), a copy draws only that part and the blur's reach round it; what lies further off is left black,
+ * and the rows and cards there aren't drawn at all ([SoftCull]). Every pixel inside the part said is the same as a whole
+ * copy's (the blur reaches three radii, and the part drawn reaches further). A window that then wants more than the copy
+ * covers has it copied afresh before it's drawn ([coversAll]).
  */
 class PageGlass(
     private val root: View,
@@ -67,6 +75,10 @@ class PageGlass(
     private var failed = false
     /** No change under the windows is copied before this uptime ([holdUntil]). */
     private var heldUntil = 0L
+    /** The part of the page [shown] is true for, in [root]'s px; null: all of it. */
+    private var shownCovers: Rect? = null
+    private val need = Rect()
+    private val tmp = Rect()
 
     override val navigating = false
     override var screenScale = GlassStyle.BACKDROP_SCALE.toFloat()
@@ -106,8 +118,9 @@ class PageGlass(
 
     override fun onGlassDrawn() {
         active = true
-        // Drawn with nothing new to show (its copy was dropped, or it wasn't on screen when one was due): owed now.
-        if ((wanted || stale || shown == null) && !failed && !armed && running) {
+        // Drawn with nothing new to show (its copy was dropped, or it wasn't on screen when one was due), or shown more
+        // of the page than the copy holds: owed now.
+        if ((wanted || stale || shown == null || !coversAll()) && !failed && !armed && running) {
             wanted = true
             arm()
             redraw()
@@ -156,6 +169,7 @@ class PageGlass(
     /** Lets the pictures go (film mode, low memory); the next window is copied afresh. */
     fun trim() {
         shown = null
+        shownCovers = null
         before = null
         scratch = null
         scratchCanvas = null
@@ -194,6 +208,8 @@ class PageGlass(
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         disarm()
+        // A window shows more of the page than the copy it has holds (one that opened over the rail's): copied afresh.
+        if (!wanted && running && shown != null && shownCovers != null && !coversAll()) wanted = true
         if (wanted && running && anyShown()) {
             wanted = false
             // A window just opened: it starts on what's behind it now, not fading from what the last one showed.
@@ -215,6 +231,36 @@ class PageGlass(
         armed = false
         val observer = root.viewTreeObserver
         if (observer.isAlive) observer.removeOnPreDrawListener(preDraw)
+    }
+
+    /**
+     * The part of the page the windows showing the backdrop show, in [root]'s px, into [need]: false when one of them
+     * can't say (or none shows): the page is copied whole.
+     */
+    private fun partNeeded(): Boolean {
+        val r = root as? ViewGroup ?: return false
+        var any = false
+        need.setEmpty()
+        for (d in drawables.keys) {
+            if (!d.wantsBackdrop()) continue
+            val n = d.backdropNeed ?: return false
+            if (!n(r, tmp) || tmp.isEmpty) return false
+            if (any) need.union(tmp) else need.set(tmp)
+            any = true
+        }
+        return any
+    }
+
+    /** Whether the picture shown holds all that every window showing it shows ([shownCovers]). */
+    private fun coversAll(): Boolean {
+        val c = shownCovers ?: return true
+        val r = root as? ViewGroup ?: return false
+        for (d in drawables.keys) {
+            if (!d.wantsBackdrop()) continue
+            val n = d.backdropNeed ?: return false
+            if (!n(r, tmp) || !c.contains(tmp)) return false
+        }
+        return true
     }
 
     /** Whether a window showing the backdrop is shown (it may still be fading in). */
@@ -268,33 +314,51 @@ class PageGlass(
         val canvas = scratchCanvas ?: return false
         val sx = w / rw.toFloat()
         val sy = h / rh.toFloat()
+        val radius = GlassStyle.blurRadius(density, 1f / sx)
+        // Only the part the windows show, when they all say: that and the blur's reach round it are drawn.
+        val part = partNeeded()
+        var cols = w
         target.eraseColor(Color.BLACK)
         val count = canvas.save()
         capturing = true
         try {
+            if (part) {
+                // Three box passes reach 3 radii of small px; one more for rounding.
+                val outset = 3 * radius + 1
+                val c = VisibleSpan.captureClip(need.left, need.right, sx, outset, w)
+                val r = VisibleSpan.captureClip(need.top, need.bottom, sy, outset, h)
+                canvas.clipRect(c[0], r[0], c[1], r[1])
+                cols = c[1] - c[0]
+            }
             canvas.scale(sx, sy)
-            for (layer in layers) {
-                if (layer.visibility != View.VISIBLE || layer.width <= 0 || layer.height <= 0) continue
-                val inner = canvas.save()
-                canvas.translate(offsetX(layer), offsetY(layer))
-                layer.draw(canvas)
-                canvas.restoreToCount(inner)
+            Perf.trace("page glass draw") {
+                for (layer in layers) {
+                    if (layer.visibility != View.VISIBLE || layer.width <= 0 || layer.height <= 0) continue
+                    val inner = canvas.save()
+                    canvas.translate(offsetX(layer), offsetY(layer))
+                    layer.draw(canvas)
+                    canvas.restoreToCount(inner)
+                }
             }
         } catch (e: RuntimeException) {
             // Something in the page can't be drawn into a picture (one kept on the graphics chip, say): the windows
             // keep their dark fill from here on, as they had before the first copy.
             failed = true
             shown = null
+            shownCovers = null
             before = null
             return false
         } finally {
             capturing = false
             canvas.restoreToCount(count)
         }
-        target.getPixels(pixels, 0, w, 0, 0, w, h)
-        StillGlass.boxBlur3InPlace(pixels, work, w, h, GlassStyle.blurRadius(density, 1f / sx))
         // A new small picture each time (some 80 KB): one a window has drawn is never written to again.
-        val next = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        val next = Perf.trace("page glass blur") {
+            target.getPixels(pixels, 0, w, 0, 0, w, h)
+            StillGlass.boxBlur3InPlace(pixels, work, w, h, radius)
+            Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        }
+        Perf.log { "page glass copy partial=${if (part) 1 else 0} cols=$cols/$w" }
         val old = shown
         if (fade && old != null) {
             before = old
@@ -304,6 +368,7 @@ class PageGlass(
             fadeStart = 0L
         }
         shown = next
+        shownCovers = if (part) Rect(need) else null
         stale = false
         screenScale = 1f / sx
         screenScaleY = 1f / sy

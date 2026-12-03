@@ -2,6 +2,7 @@ package app.fireplayer.vod.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -12,6 +13,7 @@ import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
 import app.fireplayer.ui.ReorderMotion
 import app.fireplayer.ui.RowMotion
+import app.fireplayer.ui.SoftCull
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.RowSpec
@@ -148,6 +150,8 @@ class TitleRow(
 
     private val stripTop = t.dp(VodSizes.stripTop(header))
     private val pageX = t.dp(VodSizes.PAGE_X)
+    /** How far a child's drawing may reach past its bounds (a grown card's ring and glow), px. */
+    private val spillPx = t.dpf(VodSizes.CULL_SPILL)
     private val band = t.dp(VodSizes.bandH(spec.style, header, gapBelow, large, labelled))
 
     private val focusWatch = OnFocusChangeListener { v, has ->
@@ -390,6 +394,12 @@ class TitleRow(
         v.onFocusChangeListener = focusWatch
         v.setOnKeyListener(keyWatch)
         return v
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        // A software drawing (the page glass copy) leaves out what it can't show ([SoftCull]).
+        if (SoftCull.skip(canvas, child, spillPx)) return false
+        return super.drawChild(canvas, child, drawingTime)
     }
 
     /** A chip's surface: flat in both looks (glass in a moving strip would show the wrong wallpaper). */

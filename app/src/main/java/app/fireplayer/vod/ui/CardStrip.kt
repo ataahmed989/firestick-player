@@ -2,10 +2,12 @@ package app.fireplayer.vod.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.SoftCull
 import app.fireplayer.vod.RowStyle
 import kotlin.math.roundToInt
 
@@ -34,6 +36,8 @@ class CardStrip(
     private val pivotX = if (VodSizes.still(style)) itemW / 2f else 0f
     private val chipGap = t.dp(VodSizes.CHIP_GAP)
     private val chips = VodSizes.isChips(style)
+    /** How far a card's drawing may reach past its bounds (its ring and glow), px. */
+    private val spillPx = t.dp(VodSizes.CULL_SPILL)
 
     init {
         clipChildren = false
@@ -101,4 +105,10 @@ class CardStrip(
     override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean = true
 
     override fun shouldDelayChildPressedState(): Boolean = false
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        // A software drawing (the page glass copy) leaves out the cards it can't show ([SoftCull]).
+        if (SoftCull.skip(canvas, child, spillPx.toFloat())) return false
+        return super.drawChild(canvas, child, drawingTime)
+    }
 }

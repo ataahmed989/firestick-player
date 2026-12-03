@@ -780,6 +780,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                 watcher = Glass.overlayDrawable(context, Glass.Kind.POPUP).also {
                     it.backdropOn = false
                     it.callback = this
+                    it.backdropNeed = { root, out -> need(root, out) }
                 }
                 if (expanded) goLive()
             } else {
@@ -864,6 +865,34 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             } else if (shader0 != null || shader1 != null) {
                 forgetFilm()
             }
+        }
+
+        private val needAt = IntArray(2)
+        private val rootAt = IntArray(2)
+
+        /**
+         * What the rail shows of the page behind it ([GlassDrawable.backdropNeed]): its view, where it's laid out and
+         * where it's drawn just now (the two are the same unless something moves it), from the screen's left edge. On
+         * Live TV the page is copied whole, as it always was.
+         */
+        private fun need(root: ViewGroup, out: Rect): Boolean {
+            if (selected == Tab.LIVE) return false
+            val rail = this@NavRail
+            if (rail.width <= 0 || rail.height <= 0) return false
+            out.set(0, 0, rail.width, rail.height)
+            try {
+                root.offsetDescendantRectToMyCoords(rail, out)
+            } catch (e: IllegalArgumentException) {
+                // Not inside the root (never seen): copied whole.
+                return false
+            }
+            rail.getLocationInWindow(needAt)
+            root.getLocationInWindow(rootAt)
+            val x = needAt[0] - rootAt[0]
+            val y = needAt[1] - rootAt[1]
+            out.union(x, y, x + rail.width, y + rail.height)
+            out.left = 0
+            return true
         }
 
         private fun goLive() {
