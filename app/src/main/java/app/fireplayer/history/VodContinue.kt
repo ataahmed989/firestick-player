@@ -11,6 +11,7 @@ import app.fireplayer.vod.Episode
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.PlayRequest
+import app.fireplayer.vod.Title
 import app.fireplayer.vod.Sources
 import app.fireplayer.vod.sources.DefaultSourcesRepository
 import app.fireplayer.vod.TitleDetails
@@ -88,7 +89,8 @@ object VodContinue {
     /**
      * The provider's answer to items: Home's row ([rows]); asked with ?lists ([lists] true), Glass Home's three lists
      * ([lists]), Home's first, each row naming its list. Each row holds the values of [columns] (of [columns] ([lists])),
-     * in that order. Read from [profile]'s library ([library]), whatever profile is in use, which it never changes.
+     * in that order. Read from [profile]'s library ([library]), whatever profile is in use, which it never changes. A
+     * kids profile's hold only titles it may see by what's stored here ([DefaultVodRepository.kidsAllowedStored]).
      */
     internal fun items(
         repo: DefaultVodRepository,
@@ -97,7 +99,8 @@ object VodContinue {
         profile: String = ProfileRules.FIRST,
         library: VodLibrary = repo.libraryOf(profile),
     ): List<Array<Any?>> {
-        val answer = if (lists) lists(repo, library) else listOf(HOME to rows(repo, library))
+        val keep: (Title) -> Boolean = if (repo.isKids(profile)) repo::kidsAllowedStored else { _ -> true }
+        val answer = if (lists) lists(repo, library, keep) else listOf(HOME to rows(repo, library, keep))
         return answer.flatMap { (list, rows) ->
             rows.map { r ->
                 val values = mapOf(
@@ -131,8 +134,12 @@ object VodContinue {
      * the same episode and place; read from the library each time, never a copy kept. The first profile's unless
      * [library] is another's.
      */
-    internal fun rows(repo: DefaultVodRepository, library: VodLibrary = repo.libraryOf(ProfileRules.FIRST)): List<WatchHistory.Row> =
-        shown(library.continueEntries(null, withNew = repo.newInContinue(Page.HOME)))
+    internal fun rows(
+        repo: DefaultVodRepository,
+        library: VodLibrary = repo.libraryOf(ProfileRules.FIRST),
+        keep: (Title) -> Boolean = { true },
+    ): List<WatchHistory.Row> =
+        shown(library.continueEntries(null, withNew = repo.newInContinue(Page.HOME)), keep)
 
     /**
      * Glass Home's three lists ([ContinueProvider]'s items?lists), by name: Home's row ([rows]), then the Movies page's
@@ -145,8 +152,9 @@ object VodContinue {
     internal fun lists(
         repo: DefaultVodRepository,
         library: VodLibrary = repo.libraryOf(ProfileRules.FIRST),
+        keep: (Title) -> Boolean = { true },
     ): List<Pair<String, List<WatchHistory.Row>>> =
-        lists(library, homeNew = repo.newInContinue(Page.HOME), showsNew = repo.newInContinue(Page.SHOWS))
+        lists(library, homeNew = repo.newInContinue(Page.HOME), showsNew = repo.newInContinue(Page.SHOWS), keep)
 
     /**
      * [lists] from [library]: Home's with the caught-up shows' new episodes when [homeNew], the TV Shows page's when
@@ -155,21 +163,29 @@ object VodContinue {
      * entries in it are continueEntries(kind)'s, in the same order (each is worked out from its own record and its own
      * show's episodes alone). Films have no new episodes: the Movies list is Home's films either way.
      */
-    internal fun lists(library: VodLibrary, homeNew: Boolean, showsNew: Boolean): List<Pair<String, List<WatchHistory.Row>>> {
+    internal fun lists(
+        library: VodLibrary,
+        homeNew: Boolean,
+        showsNew: Boolean,
+        keep: (Title) -> Boolean = { true },
+    ): List<Pair<String, List<WatchHistory.Row>>> {
         val withNew = listOf(homeNew, showsNew).distinct()
         val read = library.continueLists(null, withNew)
         val home = read[withNew.indexOf(homeNew)]
         val shows = read[withNew.indexOf(showsNew)]
         return listOf(
-            HOME to shown(home),
-            MOVIES to shown(home.filter { it.title.kind == Kind.MOVIE }),
-            SHOWS to shown(shows.filter { it.title.kind == Kind.SERIES }),
+            HOME to shown(home, keep),
+            MOVIES to shown(home.filter { it.title.kind == Kind.MOVIE }, keep),
+            SHOWS to shown(shows.filter { it.title.kind == Kind.SERIES }, keep),
         )
     }
 
-    /** The cards a Continue Watching row shows of [entries] ([RowRules.shown]), as Glass Home rows. */
-    private fun shown(entries: List<Progress>): List<WatchHistory.Row> =
-        RowRules.shown(entries).mapNotNull { LibraryContinue.row(it) }
+    /**
+     * The cards a Continue Watching row shows of [entries] ([RowRules.shown]), as Glass Home rows; those [keep] takes
+     * (a kids profile's: as its row hides the others after taking its cards).
+     */
+    private fun shown(entries: List<Progress>, keep: (Title) -> Boolean): List<WatchHistory.Row> =
+        RowRules.shown(entries).filter { keep(it.title) }.mapNotNull { LibraryContinue.row(it) }
 
     /**
      * Takes a library row's title out of [profile]'s Continue Watching (its resume point stays); false for no such row.

@@ -151,6 +151,8 @@ class VodPage(
         fun pipFollow(dy: Float) {}
         /** The live picture's strip is showing (focus came to it): what's on is read again for it. */
         fun pipStripShown() {}
+        /** Whether Live TV can be reached: false for a kids profile whose Live TV is hidden (Home then has no corner). */
+        fun liveShown(): Boolean = true
     }
 
     private val t = host.tokens
@@ -159,6 +161,11 @@ class VodPage(
     private val page: Page? = tab.page
     private val myList = tab == VodTab.MY_LIST
     private val search = tab == VodTab.SEARCH
+    /**
+     * Home's top right corner: its recent channels' window, with the header narrowed beside it. Not when Live TV is
+     * hidden (a kids profile's): Home then lays out as Movies does. Pages are made again when that changes.
+     */
+    private val homeCorner = page == Page.HOME && host.liveShown()
     private var repoRef: VodRepository? = repoOf()
     override val repo: VodRepository? get() = repoRef
 
@@ -170,17 +177,17 @@ class VodPage(
     private val viewport = FrameLayout(ctx)
     private val column = if (search) PageColumn(ctx, t, VodSizes.searchTopH(), VodSizes.SEARCH_GAP) else PageColumn(ctx, t)
     private val headerBand = FrameLayout(ctx)
-    private val headerW = if (page == Page.HOME) VodSizes.homeHeaderW() else VodSizes.tabHeaderW()
+    private val headerW = if (homeCorner) VodSizes.homeHeaderW() else VodSizes.tabHeaderW()
     /** My List's banner holds still above its rows: shorter, and without buttons ([VodSizes.MY_LIST_HEADER_H]). */
     private val headerH = if (myList) VodSizes.MY_LIST_HEADER_H else VodSizes.HEADER_H
     /** Home's narrows beside the live picture's 16:9 window ([VodSizes.homeHeaderW] (pip), [topRight]). */
     private val header = VodHeader(
         ctx, t, headerW, headerH, actions = !myList,
-        narrowW = if (page == Page.HOME) VodSizes.homeHeaderW(pip = true) else headerW,
+        narrowW = if (homeCorner) VodSizes.homeHeaderW(pip = true) else headerW,
     )
     /** OK on one of the banner's buttons: its release acts on the title that showed when it went down. */
     private val headerPress = HeaderPress<VodHeader.Button, Card>()
-    private val window: RecentWindow? = if (page == Page.HOME) RecentWindow(ctx, t) else null
+    private val window: RecentWindow? = if (homeCorner) RecentWindow(ctx, t) else null
     /** Search: the bar and the trash button in the header's place, the history under them, kept on this TV. */
     private val searchBar: SearchBar? = if (search) SearchBar(ctx, t) else null
     private val historyList: SearchHistoryList? = if (search) SearchHistoryList(ctx, t) else null
@@ -243,7 +250,7 @@ class VodPage(
      * banner narrows beside it, [topRight]), on Search in the top right beside the page's name; shown while a channel
      * plays on in it ([setPip]). The picture is the shell's (behind the window).
      */
-    private val pipBox: PipBox? = if (page == Page.HOME || search) PipBox(ctx, t) else null
+    private val pipBox: PipBox? = if (homeCorner || search) PipBox(ctx, t) else null
     /** The live picture is on this page. */
     private var pipOn = false
     /** The part of the picture's box under the viewport's top, in the box ([placePipBox]). */
@@ -371,7 +378,7 @@ class VodPage(
         // The header band: the header card, and on Home the window beside it.
         headerBand.clipChildren = false
         // Home's reaches out towards the rail, its words in line with the rows' titles ([VodSizes.HOME_HEADER_X]).
-        val headerX = if (page == Page.HOME) t.dp(VodSizes.HOME_HEADER_X) else pageX
+        val headerX = if (homeCorner) t.dp(VodSizes.HOME_HEADER_X) else pageX
         headerBand.addView(header, FrameLayout.LayoutParams(t.dp(headerW), t.dp(headerH)).apply { leftMargin = headerX })
         window?.let {
             headerBand.addView(it, FrameLayout.LayoutParams(t.dp(VodSizes.WINDOW_W), t.dp(VodSizes.HEADER_H)).apply {
@@ -464,6 +471,8 @@ class VodPage(
             onLeft = { host.focusRail() }
         }
         pills?.apply {
+            // A kids profile's with Live TV hidden has Films & Shows' alone.
+            setKinds(if (host.liveShown()) SearchKind.entries else listOf(SearchKind.VOD))
             onPick = { k -> switchKind(k) }
             onDown = { searchBar?.focusBar() }
             onLeft = { host.focusRail() }
@@ -1204,6 +1213,8 @@ class VodPage(
      */
     private fun playContinue(card: Card, from: Origin) {
         val r = repo ?: return
+        // A kids profile's cards have passed already; one that hasn't (a race) goes by its title page's check.
+        if (r.kidsProfile() && !r.kidsPassed(card.title)) return openTitle(card, from, soon = true)
         val request = VodLaunch.fromContinueCard(card, r, sourcesOrNull()?.library)
         if (request == null) return openTitle(card, from, soon = true)
         // OK ends the rest at once (a link checked ahead stays for this play): never a second check beside the play's.
@@ -2061,8 +2072,10 @@ class VodPage(
      * Search: the other kind chosen on its pill. This kind's words are kept (and come back when it's chosen again), its
      * results go; the bar takes the other kind's hint, last words and results, and the history shows that kind's.
      */
-    private fun switchKind(to: SearchKind) {
+    private fun switchKind(asked: SearchKind) {
         val bar = searchBar ?: return
+        // Live TV hidden (a kids profile's): Films & Shows only.
+        val to = if (asked == SearchKind.LIVE && !host.liveShown()) SearchKind.VOD else asked
         if (to == kind) return
         lastWords.keep(kind, bar.text)
         bar.cancel()

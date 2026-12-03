@@ -35,6 +35,7 @@ import app.fireplayer.vod.play.PlayWait
 import app.fireplayer.vod.play.VodLaunch
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Episode
+import app.fireplayer.vod.KidsVerdict
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.PlayTarget
 import app.fireplayer.vod.RowSpec
@@ -167,6 +168,12 @@ class TitlePage(
 
     private var detailsCancel: Cancel? = null
     private var moreCancel: Cancel? = null
+    /**
+     * A kids profile's verdict on this title ([VodRepository.kidsCheck]): null while it's checked; ALLOWED at once for
+     * any other profile, which never asks. Anything but ALLOWED plays nothing and looks up no sources.
+     */
+    private var kids: KidsVerdict? = if (host.repo?.kidsProfile() == true) null else KidsVerdict.ALLOWED
+    private var kidsCancel: Cancel? = null
     private var resolveCancel: Cancel? = null
     /** The More Like This poster a pending [resolve] is for, or -1: it acts only while focus is still on it. */
     private var resolving = -1
@@ -312,7 +319,7 @@ class TitlePage(
         if (show) root.visibility = View.VISIBLE
         if (!paused || released) return
         paused = false
-        if (!detailsFresh || !moreFresh) startLoads()
+        if (!detailsFresh || !moreFresh || kidsPending()) startLoads()
         backdropUrl?.let { backdrop.show(it) }
         if (mode == TitleMode.LOGO) logoUrl?.let { loadLogo(it) }
         // Back from the player: a play that gave up says why, and focus waits on Sources.
@@ -368,6 +375,7 @@ class TitlePage(
     private fun startLoads() {
         val r = host.repo ?: return
         stopLoads()
+        if (kidsPending()) kidsCancel = r.kidsCheck(opened) { v -> if (!released) { kids = v; refreshAll() } }
         if (!detailsFresh) {
             detailsCancel = r.details(opened) { d, fresh -> if (!released) onDetails(d, fresh) }
         }
@@ -376,7 +384,12 @@ class TitlePage(
         }
     }
 
+    /** A kids profile's check still to make: not answered yet, or it couldn't be checked (asked again on return). */
+    private fun kidsPending() = kids != KidsVerdict.ALLOWED && kids != KidsVerdict.DENIED
+
     private fun stopLoads() {
+        kidsCancel?.cancel()
+        kidsCancel = null
         detailsCancel?.cancel()
         detailsCancel = null
         moreCancel?.cancel()
@@ -468,9 +481,12 @@ class TitlePage(
             filmWatched = r?.isWatched(opened.id) == true
             out = play.enabled
         }
-        buttons.setPlay(play)
-        buttons.setRestart(play.restart)
-        buttons.setSources(out)
+        // A kids profile's title not (yet) allowed: a dimmed Play saying why, and no Sources.
+        val blocked = TitleRules.kidsPlay(kids)
+        val shown = blocked ?: play
+        buttons.setPlay(shown)
+        buttons.setRestart(shown.restart)
+        buttons.setSources(out && blocked == null)
         buttons.setMyList(r?.inMyList(opened.id) == true)
         // The repository's rule for the one chip (the same one its tests check against the research's fixtures).
         val callout = Callouts.choose(details, filmWatched, { r?.isEpisodeWatched(it) == true }, target, now)
@@ -479,8 +495,15 @@ class TitlePage(
         header.show(TitleRules.facts(details), callout?.let { TitleRules.calloutText(it, year) }, story)
         if (mode == TitleMode.NAME) header.showName(details.title.name)
         if (isShow) refreshSeasons()
-        lookUpSources(play.enabled, play.restart)
+        lookUpSources(shown.enabled, shown.restart)
         showSourceLine()
+    }
+
+    /** False, after saying why, when a kids profile may not play this title (or it isn't checked yet). */
+    private fun kidsMayPlay(): Boolean {
+        val blocked = TitleRules.kidsPlay(kids) ?: return true
+        host.showNotice(blocked.label)
+        return false
     }
 
     // ---- Sources and playing ----------------------------------------------------------------------------------------
@@ -586,6 +609,7 @@ class TitlePage(
      * waits, the best so far plays. [fromButtons] when pressed on Play (its pill counts), else an episode card.
      */
     private fun play(tgt: SourceTarget, start: StartAt, fromButtons: Boolean) {
+        if (!kidsMayPlay()) return
         // OK ends the rest on Play at once (a link checked ahead stays for this play): never a second check beside the
         // play's own, whether its add-ons have answered by now or answer during its wait.
         ahead.pressed()
@@ -667,6 +691,7 @@ class TitlePage(
 
     /** The Sources panel for what Play would start (a show: its episode, named in the title). */
     private fun openSources() {
+        if (!kidsMayPlay()) return
         val s = sources ?: return
         val tgt = playTargetNow() ?: return
         val activity = ctx as? android.app.Activity ?: return
