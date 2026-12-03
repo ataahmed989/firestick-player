@@ -70,7 +70,8 @@ fun <T> reorderList(
 }
 
 /**
- * Where focus goes after entry [i] of [size] is moved to the top: to the entry that was under it (now at [i]), so the
- * viewer can carry on down the list; with nothing under it (the last entry), up to the top with it.
+ * Where focus goes after entry [i] of [size] is moved to the top: to the entry that was under it, so the viewer can
+ * carry on down the list. The entries above [i] each went one place down and the ones under it stayed, so that one is
+ * still at [i] + 1. With nothing under it (the last entry), focus goes up to the top with it; the top entry keeps it.
  */
-internal fun focusAfterTop(i: Int, size: Int): Int = if (i in 0 until size - 1) i else 0
+internal fun focusAfterTop(i: Int, size: Int): Int = if (i in 1 until size - 1) i + 1 else 0

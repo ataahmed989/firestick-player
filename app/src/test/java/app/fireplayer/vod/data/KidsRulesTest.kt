@@ -199,11 +199,7 @@ class KidsRulesTest {
     }
 
     @Test
-    fun onlyKidsFilmRowsAreTrusted() {
-        assertTrue(KidsRows.trusted(KidsRows.headerSource(Kind.MOVIE)))
-        assertFalse(KidsRows.trusted(KidsRows.headerSource(Kind.SERIES)))
-        assertFalse(KidsRows.trusted(Source.Discover(Kind.MOVIE, 8)))
-        assertFalse(KidsRows.trusted(Source.Catalog(Kind.MOVIE, "top")))
+    fun theHeaderTakesTheRowsTitles() {
         assertEquals(Kind.MOVIE, KidsRows.headerSource(Kind.MOVIE).kind)
         assertEquals(Kind.SERIES, KidsRows.headerSource(Kind.SERIES).kind)
         assertEquals(KidsRows.browse(Page.HOME)[0].source, KidsRows.headerSource(Kind.MOVIE))

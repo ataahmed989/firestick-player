@@ -251,8 +251,9 @@ object Discover {
 
     /**
      * A kids row's query: what's popular on TMDB in its genres, tied to no service; films rated G or PG in the US only
-     * (both ends: below G, TMDB sorts NR). TMDB's discover has no such filter for shows. A few votes at least keeps out
-     * obscure entries with no poster.
+     * (both ends: below G, TMDB sorts NR). TMDB matches that on any of a film's US releases, so each film is still
+     * checked by its own rating ([KidsRows]), as each show is: TMDB's discover has no such filter for shows. A few votes
+     * at least keeps out obscure entries with no poster.
      */
     private fun kidsParams(s: Source.Discover, kind: Kind, page: Int): List<Pair<String, String>> = listOfNotNull(
         "language" to "en-US",

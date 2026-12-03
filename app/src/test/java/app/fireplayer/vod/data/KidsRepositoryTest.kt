@@ -48,6 +48,8 @@ class KidsRepositoryTest {
         val ratingCalls = ArrayList<String>()
         val detailCalls = ArrayList<String>()
         var ratingError: Throwable? = null
+        /** Fails details alone (a title page's request), not ratings. */
+        var detailsError: Throwable? = null
         val details = HashMap<String, String>()
         val discovers = HashMap<String, String>()
         val finds = HashMap<String, String>()
@@ -62,7 +64,7 @@ class KidsRepositoryTest {
         @Synchronized
         override fun details(kind: Kind, tmdbId: Int): String? {
             detailCalls += "${kind.type}|$tmdbId"
-            ratingError?.let { throw it }
+            (detailsError ?: ratingError)?.let { throw it }
             return details["${kind.type}|$tmdbId"]
         }
         override fun find(imdbId: String): String = finds[imdbId] ?: """{"movie_results":[],"tv_results":[]}"""
@@ -235,6 +237,32 @@ class KidsRepositoryTest {
     }
 
     @Test
+    fun onlyALookUpNotReachingTmdbPausesTheOthers() {
+        val r = repo()
+        assertFalse(r.kidsWaiting())
+        // A title page's details not read (TMDB timed out there): the rows' look-ups carry on.
+        tmdb.detailsError = IOException("timed out")
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        r.kidsCheck(film(5)) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.UNKNOWN to true), got)
+        assertFalse(r.kidsWaiting())
+        tmdb.ratings["movie|1"] = filmRating("G")
+        r.list(film(1))
+        assertEquals(listOf(listOf("tt1") to true), r.answers(row(Source.MyList)))
+        // A look-up not reaching TMDB: the others wait a moment, and the pages know (an empty answer isn't the end).
+        tmdb.ratingError = IOException("timed out")
+        r.list(film(2), film(3))
+        r.answers(row(Source.MyList))
+        assertEquals(listOf("movie|1", "movie|3"), tmdb.ratingCalls)
+        assertTrue(r.kidsWaiting())
+        now += KidsRules.UNREACHABLE_RETRY_MS
+        assertFalse(r.kidsWaiting())
+        // Another profile never waits.
+        kids = false
+        assertFalse(repo().kidsWaiting())
+    }
+
+    @Test
     fun tooManyRequestsPausesLookUps() {
         tmdb.ratingError = Tmdb.HttpError(429, "too many")
         val r = repo()
@@ -289,14 +317,40 @@ class KidsRepositoryTest {
     }
 
     @Test
-    fun kidsFilmRowsPassByTheirQuery() {
-        tmdb.discovers["movie"] = discoverPage(10, 11, show = false)
+    fun kidsFilmRowsCheckEachFilm() {
+        tmdb.discovers["movie"] = discoverPage(10, 11, 12, show = false)
+        tmdb.ratings["movie|10"] = filmRating("G")
         stored("m|11", "PG-13")
+        // TMDB's G-to-PG query matches a film on any of its US releases: PG on disc, PG-13 in cinemas. The cinemas' counts.
+        tmdb.ratings["movie|12"] =
+            """{"id":12,"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"type":5,"certification":"PG"},{"type":3,"certification":"PG-13"}]}]}}"""
         val r = repo()
         val family = KidsRows.browse(Page.MOVIES)[0]
-        assertEquals(listOf(listOf("tt10") to true), r.answers(family))
-        assertTrue(tmdb.ratingCalls.isEmpty())
+        // Sent as it passed, then whole.
+        assertEquals(listOf(listOf("tt10") to false, listOf("tt10") to true), r.answers(family))
+        assertEquals(listOf("movie|10", "movie|12"), tmdb.ratingCalls.sorted())
         assertTrue(r.kidsPassed(film(10)))
+        assertFalse(r.kidsPassed(film(12)))
+        assertFalse(r.kidsAllowedStored(film(12)))
+    }
+
+    @Test
+    fun aFilmRowsTitleThatCouldntBeCheckedNeverShowsOrPlays() {
+        tmdb.discovers["movie"] = discoverPage(10, show = false)
+        tmdb.ratingError = IOException("offline")
+        val r = repo()
+        assertEquals(listOf(emptyList<String>() to true), r.answers(KidsRows.browse(Page.MOVIES)[0]))
+        var feed: List<String>? = null
+        r.header(Page.MOVIES) { feed = it.titles.map { t -> t.id } }
+        assertTrue("$feed", feed.isNullOrEmpty())
+        assertFalse(r.kidsPassed(film(10)))
+        assertFalse(r.kidsAllowedStored(film(10)))
+        // Its title page: TMDB still not reached, so it can't be checked, and it isn't played.
+        r.kidsRetry()
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        r.kidsCheck(film(10)) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.UNKNOWN to true), got)
+        assertFalse(app.fireplayer.history.VodContinue.kidsMay(r, "1", film(10)))
     }
 
     @Test
@@ -337,8 +391,10 @@ class KidsRepositoryTest {
 
     @Test
     fun theHeaderShowsKidsTitles() {
-        tmdb.discovers["movie"] = discoverPage(10, show = false)
+        tmdb.discovers["movie"] = discoverPage(10, 11, show = false)
         tmdb.discovers["series"] = discoverPage(20, show = true)
+        tmdb.ratings["movie|10"] = filmRating("PG")
+        tmdb.ratings["movie|11"] = filmRating("R")
         tmdb.ratings["series|20"] = showRating("TV-G")
         val r = repo()
         var feed: List<String> = emptyList()
@@ -372,18 +428,12 @@ class KidsRepositoryTest {
         """{"id":$id,"imdb_id":"tt$id","title":"Film $id",${filmRating(rating).removePrefix("{\"id\":1,").removeSuffix("}")}}"""
 
     @Test
-    fun aFilmRowsPassIsCheckedStill() {
-        tmdb.discovers["movie"] = discoverPage(10, show = false)
+    fun aTitlePagesCheckReadsTheDetailsItAsksFor() {
         tmdb.details["movie|10"] = filmDetails(10, "PG-13")
         val r = repo()
-        r.answers(KidsRows.browse(Page.MOVIES)[0])
-        assertTrue(r.kidsPassed(film(10)))
-        assertFalse(r.kidsRated(film(10)))
         val got = ArrayList<Pair<KidsVerdict, Boolean>>()
         r.kidsCheck(film(10)) { v, final -> got += v to final }
-        // Playable at once, then its own rating says no (stored: the row leaves it out next time).
-        assertEquals(listOf(KidsVerdict.ALLOWED to false, KidsVerdict.DENIED to true), got)
-        assertEquals(listOf(emptyList<String>() to true), r.answers(KidsRows.browse(Page.MOVIES)[0]))
+        assertEquals(listOf(KidsVerdict.DENIED to true), got)
         // Read through the details the title page asks for too: one request, no look-up of its own.
         assertEquals(listOf("movie|10"), tmdb.detailCalls)
         assertTrue(tmdb.ratingCalls.isEmpty())
@@ -392,11 +442,13 @@ class KidsRepositoryTest {
     @Test
     fun aRatingThatSaysNoWinsOverARowsPass() {
         tmdb.discovers["movie"] = discoverPage(10, show = false)
+        tmdb.ratings["movie|10"] = filmRating("PG")
         val r = repo()
         r.answers(KidsRows.browse(Page.MOVIES)[0])
         assertTrue(r.kidsPassed(film(10)))
         assertTrue(r.kidsAllowedStored(film(10)))
-        // Its own rating, read since (a title page, a library row): PG-13.
+        // Its rating, read again once the one kept is too old (a library row): PG-13 now.
+        now += KidsRules.FOUND_KEPT_MS
         r.list(film(10))
         tmdb.ratings["movie|10"] = filmRating("PG-13")
         r.answers(row(Source.MyList))
@@ -405,9 +457,11 @@ class KidsRepositoryTest {
         assertFalse(r.kidsRated(film(10)))
         // Glass Home's play of it is refused too.
         assertFalse(app.fireplayer.history.VodContinue.kidsMay(r, "1", film(10)))
-        // A failed look-up leaves a pass as it was.
+        // A row's pass (its rating said yes this run) stands while a look-up fails.
         tmdb.discovers["movie"] = discoverPage(11, show = false)
+        tmdb.ratings["movie|11"] = filmRating("G")
         r.answers(KidsRows.browse(Page.MOVIES)[1])
+        now += KidsRules.FOUND_KEPT_MS
         val got = ArrayList<Pair<KidsVerdict, Boolean>>()
         tmdb.ratingError = IOException("offline")
         r.kidsCheck(film(11)) { v, final -> got += v to final }

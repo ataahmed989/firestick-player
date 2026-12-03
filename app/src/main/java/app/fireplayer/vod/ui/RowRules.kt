@@ -3,6 +3,7 @@ package app.fireplayer.vod.ui
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Source
 import app.fireplayer.vod.Title
+import app.fireplayer.vod.data.KidsRules
 
 /**
  * What a row does with an answer from the repository (pure, unit-tested). The repository answers twice at most:
@@ -58,6 +59,46 @@ internal object RowRules {
 
     /** Whether an answer can be acted on: not an empty cached one that fresh data will follow. */
     fun isFinal(source: Source, empty: Boolean, fresh: Boolean): Boolean = !empty || fresh || isLibrary(source)
+
+    /**
+     * Whether a kids profile ([kids]) checks [source]'s titles as they come ([KidsRules.gated]): its answers come in
+     * parts (the titles passed so far, not fresh) before the whole, fresh one.
+     */
+    fun kidsParts(kids: Boolean, source: Source): Boolean = kids && KidsRules.gated(source)
+
+    /**
+     * Whether an empty answer of a kids profile's list may leave out titles its source still has ([emptyMore]): all
+     * that [kidsParts] but the library's, which are filtered whole before they're cut, so an empty one is their end.
+     */
+    fun kidsChecked(kids: Boolean, source: Source): Boolean = kidsParts(kids, source) && !isLibrary(source)
+
+    /** What an empty answer for more of a list that goes on (a row's next titles, See all's next page) means. */
+    enum class EmptyMore {
+        /** The list has ended: nothing more is asked for. */
+        END,
+
+        /** None of these titles passed: the next ones are asked for (at once while the viewer is near the end). */
+        NEXT,
+
+        /** These titles couldn't be checked yet: the same ones are asked for again when the viewer next comes near. */
+        AGAIN,
+    }
+
+    /**
+     * An empty (final) answer for more of a list: its end, unless the list is a kids profile's checked as it comes
+     * ([checked], [kidsChecked]). One TMDB page there may hold no title that passes (every one rated too old, or not
+     * rated): the list moves on, and ends after [KIDS_EMPTY_RUN] empty answers in a row ([emptyBefore] before this one).
+     * While its look-ups wait ([waiting], TMDB not reached lately) the answer is nothing to go by and isn't counted.
+     */
+    fun emptyMore(checked: Boolean, waiting: Boolean, emptyBefore: Int): EmptyMore = when {
+        !checked -> EmptyMore.END
+        waiting -> EmptyMore.AGAIN
+        emptyBefore + 1 >= KIDS_EMPTY_RUN -> EmptyMore.END
+        else -> EmptyMore.NEXT
+    }
+
+    /** A kids profile's list checked as it comes ends after this many empty answers for more in a row ([emptyMore]). */
+    const val KIDS_EMPTY_RUN = 3
 
     /**
      * Whether a row ends with a See all card: Cinemeta catalogs always (they go on and on), Top 10 never (it has only

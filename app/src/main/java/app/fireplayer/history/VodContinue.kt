@@ -253,8 +253,8 @@ object VodContinue {
 
     /**
      * Every aired episode of library row [id]'s show in [profile]'s Continue Watching, from its details (stored ones at
-     * once, else Cinemeta's, waited for up to [DETAILS_WAIT_S]), each where [profile] left it; empty for no such row or
-     * none to be had. Blocks: never on the main thread.
+     * once, else Cinemeta's, waited for up to [DETAILS_WAIT_S]), each where [profile] left it; empty for no such row,
+     * none to be had, or a show that profile, a kids profile, may not see ([kidsMay]). Blocks: never on the main thread.
      */
     fun episodes(context: Context, id: String, profile: String): List<ShowEpisodes.Row> {
         return try {
@@ -263,6 +263,8 @@ object VodContinue {
             val repo = VodRepositories.repository(context)
             val library = libraryFor(repo, profile)
             val entry = library.continueEntry(kind, titleId) ?: return emptyList()
+            // A kids profile's row Glass Home kept from before (or one it shouldn't have): no episodes ([notForKids]).
+            if (!kidsMay(repo, profile, entry.title)) return emptyList()
             val got = CountDownLatch(1)
             var details: TitleDetails? = null
             val cancel = repo.details(entry.title) { d, _ ->

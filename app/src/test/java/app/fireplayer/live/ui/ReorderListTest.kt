@@ -6,9 +6,12 @@ import org.junit.Test
 class ReorderListTest {
 
     @Test fun focusGoesToTheEntryThatWasUnderTheMovedOne() {
-        // Five entries; the third (index 2) goes to the top, and the one under it is now at index 2.
-        assertEquals(2, focusAfterTop(2, 5))
-        assertEquals(1, focusAfterTop(1, 5))
+        // Five entries (A B C D E); the third, C (index 2), goes to the top: C A B D E. D, the one under it, is still at
+        // index 3.
+        assertEquals(3, focusAfterTop(2, 5))
+        assertEquals(2, focusAfterTop(1, 5))
+        // Sports, News, Kids: News to the top gives News, Sports, Kids, and focus goes to Kids.
+        assertEquals(2, focusAfterTop(1, 3))
     }
 
     @Test fun theLastEntryTakesFocusToTheTopWithIt() {

@@ -582,9 +582,9 @@ interface VodRepository {
 
     /**
      * Whether a kids profile may see [title]: [onVerdict] on the main thread with what's stored at once, else after one
-     * look-up (UNKNOWN: it couldn't be checked). A title a kids row let through is ALLOWED at once, not [final], and
-     * then told again, final, once its own rating is read. ALLOWED and final at once for a profile that isn't a kids
-     * profile.
+     * look-up (UNKNOWN: it couldn't be checked). A title a kids row let through while the app runs (its rating said yes
+     * then) is ALLOWED at once, not [final], and then told again, final, once its own rating is read. ALLOWED and final at
+     * once for a profile that isn't a kids profile.
      */
     fun kidsCheck(title: Title, onVerdict: (verdict: KidsVerdict, final: Boolean) -> Unit): Cancel {
         onVerdict(KidsVerdict.ALLOWED, true)
@@ -597,11 +597,18 @@ interface VodRepository {
      */
     fun kidsPassed(title: Title): Boolean = true
 
-    /** Whether a kids profile's look-ups have rated [title] G/PG or TV-Y…TV-G (never only by a row's query). Main thread. */
+    /** Whether a kids profile's look-ups have rated [title] G/PG or TV-Y…TV-G, by what's in memory now. Main thread. */
     fun kidsRated(title: Title): Boolean = true
 
     /** Try again on a page: a kids profile's look-ups that failed lately are tried again at once. */
     fun kidsRetry() {}
+
+    /**
+     * Whether a kids profile's look-ups are waiting a moment (TMDB not reached by one lately, or "too many requests"):
+     * an empty answer of a list checked as it comes then says only that its titles couldn't be checked yet, not that
+     * the list has ended ([app.fireplayer.vod.ui.RowRules.emptyMore]). False for any other profile. Main thread.
+     */
+    fun kidsWaiting(): Boolean = false
 
     // ---- The user's library (stored on this TV only; no syncing) ----
 

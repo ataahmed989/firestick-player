@@ -9,8 +9,9 @@ import app.fireplayer.vod.Source
 /**
  * A kids profile's rows (pure). Home, Movies and TV Shows keep the profile's own Continue Watching, My List and Next
  * Episodes (as Settings › Rows has them, filtered by [KidsRules] as they load) and show TMDB's family, animated and kids
- * titles in place of every other row ([browse]). Films come rated G or PG by the query itself ([trusted]); TMDB's
- * discover has no such filter for shows, so each show is checked.
+ * titles in place of every other row ([browse]). Every title is checked by its own rating, as any row's: the films'
+ * query asks for G or PG, but TMDB matches that on any of a film's US releases (a disc's or a TV showing's too), not the
+ * theatrical one [KidsRules] reads, and TMDB's discover has no such filter for shows.
  *
  * Left out: Top 10, Cinemeta's catalogs and genres, the streaming services and Disney+'s brands. Their lists carry no
  * rating, so every card would need a look-up, and most would then be hidden.
@@ -53,9 +54,6 @@ object KidsRows {
 
     /** A kids profile's rows on [page]: the library rows of [normal] (Settings › Rows', in order), then [browse]'s. */
     fun rows(page: Page, normal: List<RowSpec>): List<RowSpec> = normal.filter { keeps(it.source) } + browse(page)
-
-    /** Whether a row's titles pass by its query alone: a kids row of films (rated G or PG by the query). */
-    fun trusted(source: Source): Boolean = source is Source.Discover && source.kids && source.kind == Kind.MOVIE
 
     /** Where a kids profile's header takes its [kind]'s titles from. */
     fun headerSource(kind: Kind): Source.Discover = if (kind == Kind.MOVIE) FAMILY_MOVIES else KIDS_SHOWS

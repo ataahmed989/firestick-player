@@ -2,6 +2,7 @@ package app.fireplayer.vod.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import app.fireplayer.vod.EpisodeRef
@@ -26,9 +27,9 @@ import org.json.JSONObject
  * A profile other than the first has its own file of the same schema ([app.fireplayer.profiles.ProfileRules.vodDbName]):
  * only the name differs.
  *
- * Kids profiles' ratings ([RatingStore]) are kept in the first profile's file, in `title_rating`, made the first time a
- * kids profile asks (`IF NOT EXISTS`, no new version: an older FirePlayer never looks at it, and a TV with no kids
- * profile never has it).
+ * Kids profiles' ratings ([RatingStore]) are kept in the first profile's file, in `title_rating`, made the first time
+ * one is kept (`IF NOT EXISTS`, no new version: an older FirePlayer never looks at it, and a TV with no kids profile
+ * never has it).
  */
 class VodDb(context: Context, name: String = "vod.db") :
     SQLiteOpenHelper(context, name, null, VERSION), LibraryStore, IdStore, RatingStore {
@@ -257,7 +258,10 @@ class VodDb(context: Context, name: String = "vod.db") :
 
     // ---- RatingStore ----
 
-    /** Whether `title_rating` is there and its old rows went (once while the app runs). */
+    /**
+     * Whether `title_rating` is there and its old rows went (once while the app runs, before the first rating is kept:
+     * on the thread that keeps them, never a reader's).
+     */
     @Volatile private var ratingsReady = false
 
     private fun ensureRatings(): SQLiteDatabase = if (ratingsReady) writableDatabase else makeRatings()
@@ -279,9 +283,24 @@ class VodDb(context: Context, name: String = "vod.db") :
         return db
     }
 
-    override fun rating(key: String): Pair<String, Long>? =
-        ensureRatings().rawQuery("SELECT rating, at FROM title_rating WHERE key = ?", arrayOf(key))
+    /** Whether `title_rating` is there to read: made by the first rating kept, in this run or an earlier one. */
+    @Volatile private var ratingsThere = false
+
+    /**
+     * A read only, never a write: Glass Home's checks read on the main thread ([app.fireplayer.history.VodContinue]).
+     * None before any rating was kept (no table yet); rows kept too long are left to [RatingMap], which doesn't count
+     * them, until the next rating kept clears them.
+     */
+    override fun rating(key: String): Pair<String, Long>? {
+        val db = readableDatabase
+        if (!ratingsThere) {
+            ratingsThere = ratingsReady ||
+                DatabaseUtils.queryNumEntries(db, "sqlite_master", "type = 'table' AND name = 'title_rating'") > 0
+            if (!ratingsThere) return null
+        }
+        return db.rawQuery("SELECT rating, at FROM title_rating WHERE key = ?", arrayOf(key))
             .use { c -> if (c.moveToFirst()) c.getString(0) to c.getLong(1) else null }
+    }
 
     override fun putRatings(rows: List<Triple<String, String, Long>>) {
         if (rows.isEmpty()) return

@@ -1218,8 +1218,8 @@ class VodPage(
      */
     private fun playContinue(card: Card, from: Origin) {
         val r = repo ?: return
-        // A kids profile plays at once only a title its own rating lets through: one a family row's query let through
-        // (the header's films), or one not checked yet, opens its title page, whose check answers first.
+        // A kids profile plays at once only a title its own rating lets through: one not checked yet opens its title
+        // page, whose check answers first.
         if (r.kidsProfile() && !r.kidsRated(card.title)) return openTitle(card, from, soon = true)
         val request = VodLaunch.fromContinueCard(card, r, sourcesOrNull()?.library)
         if (request == null) return openTitle(card, from, soon = true)
@@ -1569,6 +1569,7 @@ class VodPage(
             if (shownCards.isNotEmpty() && row.cards.size > shownCards.size && row.cards.take(shownCards.size) == shownCards) return
             row.asked = ROW_CARDS
             row.ended = RowRules.endsAt(row.spec.source, cards.size)
+            row.emptyMore = 0
         }
         if (search) {
             holdSearchAnswer(row, shownCards, seeAll)
@@ -1587,6 +1588,8 @@ class VodPage(
         val r = repo ?: return
         val gen = row.generation
         val skip = row.asked
+        // A kids profile's row checked as it comes: an empty answer may only mean none of those titles passed.
+        val checked = RowRules.kidsChecked(r.kidsProfile(), row.spec.source)
         row.loadingMore = true
         row.moreCancel = r.load(row.spec, skip, RowRules.ROW_MORE) { more, fresh ->
             if (released || gen != row.generation) return@load
@@ -1598,9 +1601,18 @@ class VodPage(
             if (row.isSeeAll(row.focusedIndex())) return@load
             if (fresh) row.asked = maxOf(row.asked, skip + RowRules.ROW_MORE)
             if (more.isEmpty()) {
-                if (fresh) row.ended = true
+                if (fresh) when (RowRules.emptyMore(checked, checked && r.kidsWaiting(), row.emptyMore)) {
+                    RowRules.EmptyMore.END -> row.ended = true
+                    // Asked for again as the viewer next nears the end.
+                    RowRules.EmptyMore.AGAIN -> row.asked = skip
+                    RowRules.EmptyMore.NEXT -> {
+                        row.emptyMore++
+                        if (RowRules.nearEnd(row.focusedIndex(), row.cards.size)) loadMore(row)
+                    }
+                }
                 return@load
             }
+            row.emptyMore = 0
             val cards = RowRules.more(row.cards, more)
             if (cards.size > row.cards.size) showCards(row, cards, row.hasSeeAll, mine = true)
         }
