@@ -2,11 +2,13 @@ package app.fireplayer.vod.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import org.json.JSONArray
 
 /**
- * The Search tab's history, kept on this TV only (its own small file): the searches made, newest first, at most
- * [SearchHistoryRules.MAX]. Main thread; reads and writes are a few bytes.
+ * The Search tab's history, kept on this TV only (its own small file) and for each profile apart ([of]): the searches
+ * made, newest first, at most [SearchHistoryRules.MAX]. Main thread; reads and writes are a few bytes.
  */
 class SearchHistory(private val prefs: SharedPreferences, private val key: String = KEY) {
 
@@ -31,9 +33,27 @@ class SearchHistory(private val prefs: SharedPreferences, private val key: Strin
         private const val FILE = "fireplayer_search"
         private const val KEY = "history"
 
-        /** The history under [key] (each kind of search keeps its own, [app.fireplayer.vod.ui.SearchKind.historyKey]). */
-        fun of(context: Context, key: String = KEY) =
-            SearchHistory(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE), key)
+        /**
+         * Profile [profileId]'s history under [key] (each kind of search keeps its own,
+         * [app.fireplayer.vod.ui.SearchKind.historyKey]; each profile its own, [ProfileRules.key]: the first profile's is
+         * today's, another's starts empty). The current profile's when none is named.
+         */
+        fun of(context: Context, key: String = KEY, profileId: String = Profiles.of(context).current().id) =
+            SearchHistory(prefs(context), ProfileRules.key(key, profileId))
+
+        /**
+         * Profile [id]'s histories, every kind's, gone: it's being deleted ([app.fireplayer.profiles.ProfileData.delete]).
+         * Never the first's.
+         */
+        fun forget(context: Context, id: String) = forget(prefs(context), id)
+
+        internal fun forget(sp: SharedPreferences, id: String) {
+            val gone = ProfileRules.ownKeys(sp.all.keys, id)
+            if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
+        }
+
+        private fun prefs(context: Context): SharedPreferences =
+            context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     }
 }
 
