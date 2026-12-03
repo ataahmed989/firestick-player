@@ -163,10 +163,10 @@ class TitleStack(private val ctx: Context, private val t: Tokens, private val ho
     }
 
     private fun build(title: Title, soon: Boolean = false): TitlePage = Perf.trace("title page build") {
-        val page = TitlePage(ctx, t, pageHost, title, soon)
+        val page = Perf.trace("title page views") { TitlePage(ctx, t, pageHost, title, soon) }
         container.addView(page.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         Perf.untilDrawn(Perf.TITLE_PAGE, page.root)
-        page.start()
+        Perf.trace("title page start") { page.start() }
         if (!running) page.pause(hide = false)
         page
     }
