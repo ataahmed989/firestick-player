@@ -59,9 +59,21 @@ object ImageLoader {
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "FirePlayerImages").apply { isDaemon = true }
     }
 
-    private val cache = object : LruCache<String, Bitmap>(12 shl 20) {
+    /** The decoded pictures' memory as it always was; more only while nothing plays ([budget], SpareRoom). */
+    const val BASE_BYTES = 12 shl 20
+
+    private val cache = object : LruCache<String, Bitmap>(BASE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    /**
+     * Pictures in memory only because nothing plays (decoded ahead, a closed title page's backdrop): they go the moment
+     * anything does ([dropSpareKept]). One a card or view then shows is a real use, and stays. Main thread.
+     */
+    private val spareKept = HashSet<String>()
+
+    /** Told when no picture is queued or on its way any more (spare time's decoding ahead goes on from there). */
+    var onIdle: (() -> Unit)? = null
 
     @Volatile private var disk: ImageDiskCache? = null
 
@@ -158,7 +170,55 @@ object ImageLoader {
      */
     fun drop(key: String) {
         cache.remove(key)
+        spareKept.remove(key)
     }
+
+    /**
+     * How much the decoded pictures may hold, bytes: [BASE_BYTES] as always, more while nothing plays. Made smaller,
+     * the least recently used go first, so what's left is what a cache of that size would hold for the same uses.
+     * Main thread.
+     */
+    fun budget(bytes: Int) {
+        if (bytes != cache.maxSize()) cache.resize(bytes)
+    }
+
+    /** What the decoded pictures hold now, and the most they may, bytes. */
+    fun usedBytes(): Int = cache.size()
+    fun budgetBytes(): Int = cache.maxSize()
+
+    /** [key]'s picture is held only because nothing plays: it goes when anything does ([dropSpareKept]). Main thread. */
+    fun keepWhileSpare(key: String) {
+        spareKept += key
+    }
+
+    /** [key]'s picture, if it was held only because nothing plays, goes now (a title warmed ahead let go of). */
+    fun dropSpare(key: String) {
+        if (spareKept.remove(key)) cache.remove(key)
+    }
+
+    /** Something plays: every picture held only for that goes. Their bytes. Main thread. */
+    fun dropSpareKept(): Long {
+        var bytes = 0L
+        for (key in spareKept) cache.remove(key)?.let { bytes += it.byteCount }
+        spareKept.clear()
+        return bytes
+    }
+
+    /** Something plays: pictures queued to decode ahead aren't fetched, and one on its way isn't kept. Main thread. */
+    fun cancelSpare() {
+        val it = jobs.values.iterator()
+        while (it.hasNext()) {
+            val job = it.next()
+            if (!job.spare || job.waiters.isNotEmpty()) continue
+            job.warm = false
+            job.wanted = false
+            job.dropped = true
+            if (pool.remove(job)) it.remove()
+        }
+    }
+
+    /** Nothing queued or on its way: a picture decoded ahead in spare time may go now, alone. Main thread. */
+    fun idleForSpare(): Boolean = jobs.isEmpty()
 
     /** The memory key of a picture loaded at an exact size. */
     fun keyOf(url: String, widthPx: Int, heightPx: Int, keySuffix: String = ""): String = "$url|${widthPx}x$heightPx$keySuffix"
@@ -178,20 +238,33 @@ object ImageLoader {
         transform: ((Bitmap) -> Bitmap)? = null,
         keySuffix: String = "",
         cropY: Float = 0.5f,
-    ) {
-        if (url.isNullOrEmpty() || widthPx <= 0 || heightPx <= 0) return
+        spare: Boolean = false,
+    ): Boolean {
+        if (url.isNullOrEmpty() || widthPx <= 0 || heightPx <= 0) return false
         val key = keyOf(url, widthPx, heightPx, keySuffix)
-        if (cache.get(key) != null) return
+        if (cache.get(key) != null) return false
         val existing = jobs[key]
         if (existing != null) {
             existing.warm = true
             existing.wanted = true
-            return
+            // Asked for by a real use too: kept as any picture is.
+            if (!spare && existing.spare) {
+                existing.spare = false
+                existing.dropped = false
+                spareKept.remove(key)
+            }
+            return false
         }
-        if (!mayAsk(url)) return
-        val job = Job(key, url, widthPx, heightPx, config, transform, cropY).apply { warm = true }
+        if (!mayAsk(url)) return false
+        val job = Job(key, url, widthPx, heightPx, config, transform, cropY).apply {
+            warm = true
+            this.spare = spare
+        }
         jobs[key] = job
+        // Spare time's: held only while nothing plays.
+        if (spare) spareKept += key else spareKept.remove(key)
         pool.execute(job)
+        return true
     }
 
     /** The target no longer shows a picture: its wait (if any) ends and it's cleared. Main thread. */
@@ -264,7 +337,12 @@ object ImageLoader {
      * their views and stay. Main thread.
      */
     fun trim(fraction: Float = 0f) {
-        if (fraction <= 0f) cache.evictAll() else cache.trimToSize((cache.maxSize() * fraction).toInt())
+        if (fraction <= 0f) {
+            cache.evictAll()
+            spareKept.clear()
+        } else {
+            cache.trimToSize((cache.maxSize() * fraction).toInt())
+        }
     }
 
     /**
@@ -310,6 +388,9 @@ object ImageLoader {
         @Volatile var wanted = true
         /** Decoded for memory only (no target asked). */
         @Volatile var warm = false
+        /** Decoded ahead in spare time ([warm]); [dropped] once something plays: not kept. Main thread. */
+        var spare = false
+        var dropped = false
         /** Main thread only. */
         val waiters = ArrayList<ImageTarget>(2)
 
@@ -347,6 +428,7 @@ object ImageLoader {
         val before = target.imageKey
         if (before != key) detach(target)
         target.imageKey = key
+        used(key)
         cache.get(key)?.let {
             target.setImage(it, true)
             return
@@ -370,6 +452,15 @@ object ImageLoader {
         pool.execute(job)
     }
 
+    /** A target shows [key] now: a real use, kept as any picture is, whatever spare time ahead decoded it. */
+    private fun used(key: String) {
+        if (spareKept.isNotEmpty()) spareKept.remove(key)
+        jobs[key]?.let {
+            it.spare = false
+            it.dropped = false
+        }
+    }
+
     private fun detach(target: ImageTarget) {
         val key = target.imageKey ?: return
         val job = jobs[key] ?: return
@@ -381,8 +472,15 @@ object ImageLoader {
         if (jobs[job.key] === job) jobs.remove(job.key)
         val wanting = job.waiters.filter { it.imageKey == job.key }
         if (bitmap != null) {
+            // Decoded ahead for spare time that ended meanwhile: not kept.
+            if (job.dropped && wanting.isEmpty()) {
+                spareKept.remove(job.key)
+                idle()
+                return
+            }
             cache.put(job.key, bitmap)
             Perf.trace("image set") { for (t in wanting) t.setImage(bitmap, false) }
+            idle()
             return
         }
         // No picture this time: the targets keep their placeholder and the next bind asks again (a card's bind does
@@ -392,10 +490,18 @@ object ImageLoader {
         if (skipped && (wanting.isNotEmpty() || job.warm)) {
             val again = Job(job.key, job.url, job.w, job.h, job.config, job.transform, job.cropY, job.inside, job.diskOnly)
             again.warm = job.warm
+            again.spare = job.spare
             again.waiters += wanting
             jobs[job.key] = again
             pool.execute(again)
+        } else if (job.spare) {
+            spareKept.remove(job.key)
         }
+        idle()
+    }
+
+    private fun idle() {
+        if (jobs.isEmpty()) onIdle?.invoke()
     }
 
     private fun mayAsk(url: String): Boolean {

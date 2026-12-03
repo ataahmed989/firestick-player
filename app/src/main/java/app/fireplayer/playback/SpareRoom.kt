@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.fireplayer.player.FilmMemory
 import app.fireplayer.player.FilmRoom
+import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.Perf
 import kotlin.math.max
 import kotlin.math.min
@@ -340,14 +341,26 @@ object SpareRoom {
             main.postAtTime(settle, now + SpareRules.RECHECK_MS)
             return
         }
+        // Less memory free than when it began: the pictures' cache shrinks with it (it grows only in the next spare time).
+        val budget = imageBudget()
+        if (budget < ImageLoader.budgetBytes()) ImageLoader.budget(budget)
         main.postAtTime(recheck, now + SpareRules.RECHECK_MS)
+    }
+
+    /** What the pictures' cache may hold while spare, from the memory free now. */
+    private fun imageBudget(): Int {
+        val a = app ?: return SpareRules.BASE_IMAGES
+        val m = FilmMemory.now(a)
+        return SpareRules.imageBudget(m.freeBytes, m.lowMarkBytes)
     }
 
     private fun toSpare() = Perf.trace("spare on") {
         state = SpareRules.State.SPARE
         waitingSaid = null
+        val budget = imageBudget()
+        ImageLoader.budget(budget)
         for (e in extras.toList()) e.spareOn()
-        Log.i(TAG, "Spare room: on")
+        Log.i(TAG, "Spare room: on, pictures up to ${budget shr 20} MiB")
     }
 
     private fun toBusy(why: String) = Perf.trace("spare release") {
@@ -358,11 +371,18 @@ object SpareRoom {
         main.removeCallbacks(quietPoke)
         quiet.clear()
         if (!SpareRules.releases(was, SpareRules.State.BUSY)) return@trace
+        val before = ImageLoader.usedBytes()
+        // In this order: the extras stop and let go (newest first), then the pictures held only for spare time go and
+        // the cache is back to its usual size, so what's left is what it would hold had there been no spare time.
         val parts = ArrayList<Pair<Int, String>>(extras.size)
         for (e in extras.asReversed().toList()) parts += e.spareOff() to e.what
-        val held = parts.any { it.first > 0 }
-        if (held) app?.let { FilmRoom.made(it, forFilm = why == "film" || why == "film starting") }
-        val what = SpareRules.letGoOf(parts, 0L)
+        ImageLoader.cancelSpare()
+        ImageLoader.dropSpareKept()
+        ImageLoader.budget(SpareRules.BASE_IMAGES)
+        val pictures = (before - ImageLoader.usedBytes()).toLong().coerceAtLeast(0L)
+        // Given back to the TV now (a film's buffer is sized by the memory free as its player is made).
+        if (pictures > 0L || parts.any { it.first > 0 }) app?.let { FilmRoom.made(it, forFilm = why == "film" || why == "film starting") }
+        val what = SpareRules.letGoOf(parts, pictures)
         Log.i(TAG, "Spare room: off ($why)" + if (what.isEmpty()) "" else "; let go of $what")
     }
 

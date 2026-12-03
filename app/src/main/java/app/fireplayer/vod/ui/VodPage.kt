@@ -24,6 +24,7 @@ import app.fireplayer.live.ui.LiveSearchView
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.PressHold
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.shell.HeaderClock
 import app.fireplayer.shell.RailMotion
 import app.fireplayer.shell.Tokens
@@ -632,6 +633,7 @@ class VodPage(
         finishTopRight()
         // Nothing is checked ahead for a page out of sight (a play taken from it already goes on).
         ahead.leave()
+        stopAhead()
         if (!resumed) return
         resumed = false
         repo?.removeLibraryListener(libraryListener)
@@ -891,6 +893,8 @@ class VodPage(
         if (card != null && (myList || followsContinue(row))) followCard(card) else if (!myList) header.unfollow()
         // A Continue card plays at OK: resting on it a moment has its link checked ahead.
         if (card != null && row.spec.continueRow && resumed) restOn(card) else ahead.leave()
+        // Any title card, while nothing plays: resting on it a moment fetches its title page's details ahead.
+        if (card != null && resumed) TitleWarm.rest(repo, card.title) else TitleWarm.leave()
         updateHeaderPause()
         updateImages()
         if (RowRules.nearEnd(index, row.cards.size)) loadMore(row)
@@ -1993,6 +1997,66 @@ class VodPage(
             for (i in end + 1..end + 2) row.cards.getOrNull(i)?.let { ImageLoader.prefetch(pictureOf(row, it)) }
         }
         vis.getOrNull(k + 2)?.let { row -> row.cards.take(8).forEach { ImageLoader.prefetch(pictureOf(row, it)) } }
+        // While nothing plays, the pictures the next moves would bind are decoded into memory ahead.
+        if (SpareRoom.spare) decodeAhead(vis, k, bound) else stopAhead()
+    }
+
+    // ---- Spare time: decoded ahead ([SpareRoom]) -----------------------------------------------------------------------
+
+    /** The cards whose pictures are decoded ahead, nearest need first; one at a time ([pumpAhead]). */
+    private val aheadCards = ArrayList<CardView>()
+
+    /**
+     * Spare time only: the cards the next moves would bind ([bindPictures]) have their pictures decoded into memory
+     * ahead, with the very keys their binding uses, held only while nothing plays: the focused row's next two past its
+     * window, then the row just below the rows bound now, as it would be bound. Main thread.
+     */
+    private fun decodeAhead(vis: List<TitleRow>, k: Int, bound: Set<Int>) {
+        aheadCards.clear()
+        vis.getOrNull(k)?.let { row ->
+            val end = boundCards(row).last
+            for (i in end + 1..end + 2) row.cardViewAt(i)?.let { aheadCards += it }
+        }
+        bound.maxOrNull()?.let { last ->
+            vis.getOrNull(last + 1)?.let { row ->
+                for (i in boundCards(row)) row.cardViewAt(i)?.let { aheadCards += it }
+            }
+        }
+        pumpAhead()
+    }
+
+    /**
+     * The next picture to decode ahead, once nothing else is queued (a card's own picture always goes first): at most
+     * one at a time. [VodPages] calls it again as the queue empties. Main thread.
+     */
+    fun pumpAhead() {
+        if (aheadCards.isEmpty()) return
+        if (!resumed || titles.isOpen || released || !SpareRoom.spare) {
+            aheadCards.clear()
+            return
+        }
+        while (aheadCards.isNotEmpty() && ImageLoader.idleForSpare()) {
+            if (aheadCards.removeAt(0).warmAhead()) return
+        }
+    }
+
+    /** Spare time began with this page shown: what its next moves would bind is decoded ahead from now. */
+    fun spareBegan() {
+        if (resumed) updateImages()
+    }
+
+    /** Nothing more is decoded ahead for this page (what was is let go of with the rest of spare time's pictures). */
+    fun stopAhead() {
+        aheadCards.clear()
+    }
+
+    /**
+     * Made ahead in spare time, hidden ([VodPages]): its rows' titles load now, as a first open would load them; its
+     * pictures wait until it shows. Main thread.
+     */
+    fun preload() {
+        if (released || lastLoad != 0L) return
+        loadAll()
     }
 
     /** How tall the rows' viewport is, px: on My List, from under its fixed rows' top to the screen's bottom. */

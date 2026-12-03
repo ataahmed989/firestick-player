@@ -513,7 +513,7 @@ internal object GlassBakes {
 
     private const val TOGGLE = -1
 
-    private data class Key(
+    internal data class Key(
         val style: Int, val focused: Boolean, val width: Int, val height: Int, val variant: Int, val density: Float, val tint: Int,
     )
 
@@ -528,7 +528,10 @@ internal object GlassBakes {
      * With no glass on screen for a while ([GlassBackdrop]'s idle release), every bitmap kept here goes; glass that
      * still exists keeps the ones it drew, and the rest are made again (a few milliseconds each) when next needed.
      */
-    fun trim() = cache.evictAll()
+    fun trim() {
+        cache.evictAll()
+        prebaked.clear()
+    }
 
     /** Every piece of glass made and still in use (held weakly: it goes with its view). */
     private val made = WeakHashMap<GlassDrawable, Boolean>()
@@ -592,11 +595,68 @@ internal object GlassBakes {
         val look = if (focused) FILM else variant
         val tint = if (focused) 0 else tintOf(kind, look)
         val key = Key(kind.ordinal, focused, w, h, look, density, tint)
-        cache.get(key)?.let { return it }
+        cache.get(key)?.let {
+            // Baked ahead ([GlassPrebake]) and used now: a real one, kept as any.
+            if (prebaked.isNotEmpty()) prebaked.remove(key)
+            return it
+        }
         val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
+        val started = SystemClock.elapsedRealtime()
         val bitmap = Perf.trace("glass bake") { Baker(density).glass(kind, focused, w, h, pad, look, tint) }
+        Perf.log { "glass bake ${kind.name.lowercase()}${if (focused) " focused" else ""} ${lookName(look)} ${w}x$h ${SystemClock.elapsedRealtime() - started} ms" }
         cache.put(key, bitmap)
         return bitmap
+    }
+
+    private fun lookName(look: Int) = when (look) {
+        FILM -> "film"
+        CALM -> "calm"
+        EDGE -> "edge"
+        else -> "pane"
+    }
+
+    // ---- Baked ahead while nothing plays ([GlassPrebake]) ------------------------------------------------------------
+
+    /** Drawings put here ahead of need that nothing has drawn yet: they go when spare time ends ([dropPrebaked]). */
+    private val prebaked = HashSet<Key>()
+
+    /** A drawing to bake ahead: the very key and drawing [glass] would make for it. */
+    internal class Ahead(
+        val key: Key, val kind: Glass.Kind, val focused: Boolean, val w: Int, val h: Int, val density: Float,
+        val look: Int, val tint: Int, val pad: Int,
+    )
+
+    /** What [glass] would bake for [kind] at this size, focused or plain in [variant]. Main thread (it reads the tint). */
+    fun ahead(kind: Glass.Kind, focused: Boolean, w: Int, h: Int, density: Float, variant: Int): Ahead {
+        val look = if (focused) FILM else variant
+        val tint = if (focused) 0 else tintOf(kind, look)
+        val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
+        return Ahead(Key(kind.ordinal, focused, w, h, look, density, tint), kind, focused, w, h, density, look, tint, pad)
+    }
+
+    /** Whether [a]'s drawing is here already (without counting as a use). Main thread. */
+    fun has(a: Ahead): Boolean = cache.snapshot().containsKey(a.key)
+
+    /** Bakes [a]'s drawing: any thread (its own [Baker], nothing shared). */
+    fun bakeAhead(a: Ahead): Bitmap = Baker(a.density).glass(a.kind, a.focused, a.w, a.h, a.pad, a.look, a.tint)
+
+    /**
+     * Puts [bitmap], baked ahead for [a]: only while its key is still absent, and only if it fits without pushing a
+     * real drawing out. Whether it was put. Main thread.
+     */
+    fun putAhead(a: Ahead, bitmap: Bitmap): Boolean {
+        if (has(a) || cache.size() + bitmap.byteCount > cache.maxSize()) return false
+        cache.put(a.key, bitmap)
+        prebaked += a.key
+        return true
+    }
+
+    /** Spare time ended: the drawings baked ahead that nothing drew go. How many. Main thread. */
+    fun dropPrebaked(): Int {
+        var n = 0
+        for (key in prebaked) if (cache.remove(key) != null) n++
+        prebaked.clear()
+        return n
     }
 
     /**

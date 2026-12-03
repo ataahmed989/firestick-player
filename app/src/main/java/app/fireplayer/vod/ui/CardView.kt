@@ -192,6 +192,20 @@ class CardView(
         ImageLoader.load(url, this, w, h)
     }
 
+    /**
+     * Spare time's decoding ahead ([VodPage.decodeAhead]): the picture [bindImage] would ask for, with the very memory
+     * key it would use, asked into memory and held only while nothing plays. True when it was asked for (not in memory
+     * or on its way already).
+     */
+    fun warmAhead(): Boolean {
+        if (kind == Kind.SEE_ALL) return false
+        val c = card ?: return false
+        val url = pictureOf(c) ?: return false
+        val (w, h) = decodeSize()
+        if (imageKey == ImageLoader.keyOf(url, w, h)) return false
+        return ImageLoader.warm(url, w, h, spare = true)
+    }
+
     /** Lets its picture go (the card shows its name until it's bound again). */
     fun releaseImage() {
         if (imageKey != null || bitmap != null) ImageLoader.release(this)

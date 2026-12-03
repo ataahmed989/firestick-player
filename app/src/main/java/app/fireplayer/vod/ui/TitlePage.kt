@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PressHold
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.Perf
@@ -353,13 +354,17 @@ class TitlePage(
         pause(hide = true)
         released = true
         glide.stop()
+        // While nothing plays they stay a while (Back to it, or opened again, shows them at once), and go the moment
+        // anything does (SpareRoom).
+        val spare = SpareRoom.spare
+        val letGo = { key: String -> if (spare) ImageLoader.keepWhileSpare(key) else ImageLoader.drop(key) }
         backdropUrl?.let { url ->
-            ImageLoader.drop(backdrop.keyFor(url))
+            letGo(backdrop.keyFor(url))
             VodArt.backgroundAt(url, VodArt.Size.SMALL)?.let { small ->
-                ImageLoader.drop(ImageLoader.keyOf(small, VodSizes.TITLE_PREVIEW_W, VodSizes.TITLE_PREVIEW_H, HeaderArt.ArtSpec.TITLE_PREVIEW.keySuffix))
+                letGo(ImageLoader.keyOf(small, VodSizes.TITLE_PREVIEW_W, VodSizes.TITLE_PREVIEW_H, HeaderArt.ArtSpec.TITLE_PREVIEW.keySuffix))
             }
         }
-        logoUrl?.let { ImageLoader.drop(logoKey(it)) }
+        logoUrl?.let { letGo(logoKey(it)) }
     }
 
     fun applyLook() {

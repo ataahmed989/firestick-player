@@ -122,6 +122,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private lateinit var live: LivePage
     /** Home, Movies and TV Shows. */
     private lateinit var vodPages: VodPages
+    private lateinit var glassPrebake: app.fireplayer.ui.GlassPrebake
     private lateinit var settingsPage: LinearLayout
     private var consumeBackUp = false
     private var lookOn = false
@@ -236,6 +237,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         pages.addView(live.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // Each film page is made the first time its tab opens.
         vodPages = VodPages(this, this, pages)
+        // What's made ahead while nothing plays, and let go of the moment anything does (SpareRoom): the next tabs'
+        // pages and the pictures their moves would bind, a title rested on, the title page's button glass.
+        glassPrebake = app.fireplayer.ui.GlassPrebake(resources.displayMetrics.density) {
+            app.fireplayer.vod.ui.TitleButtons.glassShapes(shellTokens)
+        }
+        SpareRoom.add(vodPages)
+        SpareRoom.add(app.fireplayer.vod.ui.TitleWarm)
+        SpareRoom.add(glassPrebake)
         settingsPage = buildSettingsPage()
         pages.addView(settingsPage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL).apply { leftMargin = tokens.dp(40) })
 
@@ -457,6 +466,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         player.removeListener(videoSizeListener)
         player.detach(surface)
         live.release()
+        SpareRoom.remove(glassPrebake)
+        SpareRoom.remove(app.fireplayer.vod.ui.TitleWarm)
+        SpareRoom.remove(vodPages)
         vodPages.release()
         liveSettings.release()
         film?.release()
