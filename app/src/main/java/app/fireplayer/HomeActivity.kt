@@ -1906,7 +1906,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     // ---- Keys -----------------------------------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        SpareRoom.keyAt = android.os.SystemClock.uptimeMillis()
+        SpareRoom.keyPressed()
         Perf.key(event)
         val isBack = event.keyCode == KeyEvent.KEYCODE_BACK
         if (!isBack && event.action == KeyEvent.ACTION_DOWN) consumeBackUp = false

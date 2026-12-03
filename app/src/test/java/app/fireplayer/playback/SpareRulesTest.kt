@@ -108,13 +108,37 @@ class SpareRulesTest {
         assertNull(SpareRules.busyReason(tight, now + SpareRules.TIGHT_MS))
     }
 
-    @Test fun roomIsExactlyOneTwentyEightMiBOverTheMark() {
+    @Test fun roomToStayIsExactlyOneTwentyEightMiBOverTheMark() {
         val mark = 144L shl 20
-        assertTrue(SpareRules.roomFor(mark + (128L shl 20), mark, false))
-        assertFalse(SpareRules.roomFor(mark + (128L shl 20) - 1, mark, false))
+        assertTrue(SpareRules.roomFor(mark + (128L shl 20), mark, false, staying = true))
+        assertFalse(SpareRules.roomFor(mark + (128L shl 20) - 1, mark, false, staying = true))
         assertFalse(SpareRules.roomFor(2L shl 30, mark, true))
         // Memory that couldn't be read (0) is no room.
         assertFalse(SpareRules.roomFor(0L, 0L, false))
+    }
+
+    @Test fun spareBeginsWithThirtyTwoMiBMoreThanItNeedsToStay() {
+        val mark = 144L shl 20
+        // To begin: 160 MiB over the mark.
+        assertEquals(160L shl 20, SpareRules.START_ROOM)
+        assertTrue(SpareRules.roomFor(mark + (160L shl 20), mark, false))
+        assertFalse(SpareRules.roomFor(mark + (160L shl 20) - 1, mark, false))
+        // Once spare, 128 MiB keeps it: the extras' own memory and a few MB of jitter don't end it.
+        assertTrue(SpareRules.roomFor(mark + (130L shl 20), mark, false, staying = true))
+        assertTrue(SpareRules.roomFor(mark + (128L shl 20), mark, false, staying = true))
+        assertFalse(SpareRules.roomFor(mark + (128L shl 20) - 1, mark, false, staying = true))
+        assertFalse(SpareRules.roomFor(2L shl 30, mark, true, staying = true))
+        // The pictures' cache grown at the bar to begin still leaves room to stay.
+        val room = SpareRules.START_ROOM
+        val grown = SpareRules.imageBudget(mark + room, mark) - SpareRules.BASE_IMAGES
+        assertTrue(SpareRules.roomFor(mark + room - grown, mark, false, staying = true))
+    }
+
+    @Test fun aSecondMemoryEndWithinFiveMinutesWaitsLonger() {
+        assertEquals(SpareRules.RECHECK_MS, SpareRules.memoryWait(0L, now))
+        assertEquals(SpareRules.TIGHT_MS, SpareRules.memoryWait(now - 1, now))
+        assertEquals(SpareRules.TIGHT_MS, SpareRules.memoryWait(now - SpareRules.FLAP_MS + 1, now))
+        assertEquals(SpareRules.RECHECK_MS, SpareRules.memoryWait(now - SpareRules.FLAP_MS, now))
     }
 
     @Test fun theBenchFlagIsAlwaysBusy() {

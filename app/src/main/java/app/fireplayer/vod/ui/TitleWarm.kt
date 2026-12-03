@@ -3,6 +3,7 @@ package app.fireplayer.vod.ui
 import android.os.Handler
 import android.os.Looper
 import app.fireplayer.playback.SpareRoom
+import app.fireplayer.playback.SpareRules
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.Perf
 import app.fireplayer.vod.Cancel
@@ -11,23 +12,30 @@ import app.fireplayer.vod.VodRepository
 import app.fireplayer.vod.hasImdbId
 
 /**
- * Spare time only ([SpareRoom]): a title card focus rests on a moment has its title page's details, More Like This
- * and backdrop fetched ahead, so OK opens the page with them there. The details and More Like This go where any
- * opening keeps them (the repository's stores, which have their own limits); the backdrop is decoded into memory and
- * kept only while spare ([ImageLoader.keepWhileSpare]), the logo's bytes put on disk. Two titles at most: a third
- * lets go of the oldest. A busy edge stops it all ([spareOff]). Main thread.
+ * Spare time only ([SpareRoom]): a title card focus rests on a moment (one whose OK opens its title page, not a
+ * Continue card, whose OK plays) has its title page's details, More Like This and backdrop fetched ahead, so OK opens
+ * the page with them there. One after the other, each only once the one before is in: the details (kept where any
+ * opening keeps them, the repository's few, [VodRepository.details]); then More Like This, on disk only
+ * ([VodRepository.moreLikeThisAhead]: the title page reads it there); and the backdrop, decoded into memory and kept
+ * only while spare ([ImageLoader.keepWhileSpare]), queued only once no picture is queued or on its way ([pumpArt]), so
+ * it never holds up a card's own. The logo's bytes go on disk. Two titles at most: a third lets go of the oldest. A
+ * busy edge stops it all ([spareOff]). Main thread.
  */
 object TitleWarm : SpareRoom.Extra {
-    /** Focus resting this long on a card warms its title. */
-    const val REST_MS = 400L
+    /** Focus resting this long on a card warms its title (a reading pace from card to card doesn't). */
+    const val REST_MS = 600L
     /** Titles warmed at once, at most. */
     const val KEEP = 2
 
     override val what = "titles"
 
-    private class Warm(val id: String) {
+    private class Warm(val title: Title) {
         var details: Cancel? = null
         var more: Cancel? = null
+        /** The backdrop to decode once the pictures' queue is empty; null when none is waiting. */
+        var art: String? = null
+        /** Its backdrop and logo were chosen (with the first details: once, as the title page decides its own). */
+        var artChosen = false
         val keys = ArrayList<String>(1)
     }
 
@@ -38,8 +46,8 @@ object TitleWarm : SpareRoom.Extra {
     /** Focus is on [title]'s card: warmed after [REST_MS] if it's still there then, and spare. */
     fun rest(repo: VodRepository?, title: Title) {
         leave()
-        if (repo == null || !title.hasImdbId || SpareRoom.state != app.fireplayer.playback.SpareRules.State.SPARE) return
-        if (warms.any { it.id == title.id }) return
+        if (repo == null || !title.hasImdbId || SpareRoom.state != SpareRules.State.SPARE) return
+        if (warms.any { it.title.id == title.id }) return
         val r = Runnable {
             pending = null
             warm(repo, title)
@@ -55,29 +63,44 @@ object TitleWarm : SpareRoom.Extra {
     }
 
     private fun warm(repo: VodRepository, title: Title) = Perf.trace("title warm") {
-        if (!SpareRoom.spare || warms.any { it.id == title.id }) return@trace
+        if (!SpareRoom.spare || warms.any { it.title.id == title.id }) return@trace
         while (warms.size >= KEEP) drop(warms.removeFirst())
-        val w = Warm(title.id)
+        val w = Warm(title)
         warms.addLast(w)
-        title.background?.let { art(w, it) }
-        w.details = repo.details(title) { d, _ ->
-            if (w in warms && SpareRoom.spare) {
-                (title.background ?: d.title.background)?.let { art(w, it) }
+        w.details = repo.details(title) { d, fresh ->
+            if (w !in warms || !SpareRoom.spare) return@details
+            if (!w.artChosen) {
+                w.artChosen = true
+                // The backdrop the title page shows: the card's own, else the details' (decided once, as the page does).
+                w.art = title.background ?: d.title.background
                 (title.logo ?: d.title.logo)?.let { ImageLoader.prefetch(it) }
+                pumpArt()
             }
+            // More Like This once the details are in (they share the meta and TMDB's details): never two at once.
+            if (fresh && w.more == null) w.more = repo.moreLikeThisAhead(title) { _, _ -> }
         }
-        w.more = repo.moreLikeThis(title) { _, _ -> }
     }
 
-    /** The backdrop as the title page decodes it, kept while spare. */
-    private fun art(w: Warm, url: String) {
-        val key = HeaderArt.ArtSpec.TITLE.warmSpare(url) ?: return
-        if (key !in w.keys) w.keys += key
+    /**
+     * The backdrop of the newest title warmed that waits for one, decoded now if no picture is queued or on its way
+     * (a card's own picture always goes first); else again when the queue empties ([ImageLoader.onIdle]). Main thread.
+     */
+    fun pumpArt() {
+        if (warms.isEmpty() || !SpareRoom.spare) return
+        while (ImageLoader.idleForSpare()) {
+            val w = warms.lastOrNull { it.art != null } ?: return
+            val url = w.art ?: return
+            w.art = null
+            val key = HeaderArt.ArtSpec.TITLE.warmSpare(url) ?: continue
+            if (key !in w.keys) w.keys += key
+            return
+        }
     }
 
     private fun drop(w: Warm) {
         w.details?.cancel()
         w.more?.cancel()
+        w.art = null
         for (k in w.keys) ImageLoader.dropSpare(k)
     }
 
@@ -90,6 +113,7 @@ object TitleWarm : SpareRoom.Extra {
         for (w in warms) {
             w.details?.cancel()
             w.more?.cancel()
+            w.art = null
         }
         warms.clear()
         return n

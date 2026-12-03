@@ -54,4 +54,23 @@ class IdMapTest {
         assertEquals(Known.Hit("tt0000009"), map.known(Kind.MOVIE, 9))
         assertEquals(Known.Hit("tt0000009"), IdMap(store, { now }, direct).known(Kind.MOVIE, 9))
     }
+
+    @Test
+    fun learntWithoutRememberingGoesToTheStoreAndIsReadFromThere() {
+        val store = CountingStore()
+        val map = IdMap(store, { now }, direct)
+        // A page made ahead in spare time: written, not held in memory.
+        map.learn(listOf(Title("tt0000010", Kind.MOVIE, "Ten", tmdbId = 10)), remember = false)
+        assertEquals(1, store.inner.size)
+        assertEquals(0, store.reads)
+        // Asked about later: read from the store once, as any id not held.
+        assertEquals(Known.Hit("tt0000010"), map.known(Kind.MOVIE, 10))
+        assertEquals(Known.Hit("tt0000010"), map.known(Kind.MOVIE, 10))
+        assertEquals(1, store.reads)
+        // One held already (asked about: "never seen") is brought up to date, not left saying nothing.
+        assertEquals(Known.Unknown, map.known(Kind.MOVIE, 11))
+        map.learn(listOf(Title("tt0000011", Kind.MOVIE, "Eleven", tmdbId = 11)), remember = false)
+        assertEquals(Known.Hit("tt0000011"), map.known(Kind.MOVIE, 11))
+        assertEquals(2, store.reads)
+    }
 }

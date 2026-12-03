@@ -168,6 +168,60 @@ class DefaultVodRepositoryTest {
     }
 
     @Test
+    fun aPageMadeAheadLoadsFromTheDiskAndNetworkWithoutKeepingInMemory() {
+        http.answers[movieTop] = Fixtures.text("cinemeta_catalog_movie_top.json")
+        val popular = row(Source.Catalog(Kind.MOVIE, "top"))
+        val r = repo()
+        val ahead = ArrayList<Pair<List<String>, Boolean>>()
+        r.loadAhead(popular, 16) { cards, fresh -> ahead += cards.map { it.title.id } to fresh }
+        // The same answer as a shown page's, fetched once and put on disk; its ids learnt in the store all the same.
+        assertEquals(listOf(popularIds to true), ahead)
+        assertEquals(1, http.count(movieTop))
+        assertTrue(ids.size > 0)
+        // Not held in memory: with the disk copy gone, the same repository has to fetch it again.
+        File(dir, "vod").deleteRecursively()
+        assertEquals(listOf(popularIds to true), r.answers(popular))
+        assertEquals(2, http.count(movieTop))
+        // A shown page's load keeps it: the disk copy gone again, nothing is fetched.
+        File(dir, "vod").deleteRecursively()
+        assertEquals(listOf(popularIds to true), r.answers(popular))
+        assertEquals(2, http.count(movieTop))
+        // Read from the disk ahead (fresh there, another start of FirePlayer put it there): nothing fetched, and still
+        // not held.
+        repo().answers(popular)
+        assertEquals(3, http.count(movieTop))
+        val r3 = repo()
+        val read = ArrayList<Pair<List<String>, Boolean>>()
+        r3.loadAhead(popular, 16) { cards, fresh -> read += cards.map { it.title.id } to fresh }
+        assertEquals(listOf(popularIds to true), read)
+        assertEquals(3, http.count(movieTop))
+        File(dir, "vod").deleteRecursively()
+        r3.answers(popular)
+        assertEquals(4, http.count(movieTop))
+    }
+
+    @Test
+    fun aHeaderMadeAheadKeepsNothingInMemory() {
+        http.answers[movieTop] = Fixtures.text("cinemeta_catalog_movie_top.json")
+        val r = repo()
+        val feeds = ArrayList<HeaderFeed>()
+        // No TMDB key: Cinemeta's Popular.
+        r.headerAhead(Page.MOVIES) { feeds += it }
+        assertEquals(1, http.count(movieTop))
+        assertTrue(feeds.isNotEmpty())
+        // The same feed a shown page gets, read from the disk.
+        assertEquals(repo().feeds(Page.MOVIES).last(), feeds.last())
+        assertEquals(1, http.count(movieTop))
+        // Not held: its disk copy gone, the same repository fetches it again; the shown page's header holds it.
+        File(dir, "vod").deleteRecursively()
+        assertEquals(feeds.last(), r.feeds(Page.MOVIES).last())
+        assertEquals(2, http.count(movieTop))
+        File(dir, "vod").deleteRecursively()
+        r.feeds(Page.MOVIES)
+        assertEquals(2, http.count(movieTop))
+    }
+
+    @Test
     fun aFailureWithNothingCachedIsOneEmptyFreshAnswer() {
         assertEquals(listOf(emptyList<String>() to true), repo().answers(row(Source.Catalog(Kind.MOVIE, "top"))))
     }

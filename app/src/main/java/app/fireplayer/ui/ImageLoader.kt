@@ -50,12 +50,8 @@ object ImageLoader {
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** The newest job first. */
-    private class LifoQueue : LinkedBlockingDeque<Runnable>() {
-        override fun offer(e: Runnable): Boolean = offerFirst(e)
-    }
-
-    private val pool = ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, LifoQueue()) { r ->
+    /** The newest job first; spare time's behind every other ([NewestFirstQueue]). Offered on the main thread. */
+    private val pool = ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS, NewestFirstQueue { it is Job && it.spare }) { r ->
         Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "FirePlayerImages").apply { isDaemon = true }
     }
 
@@ -191,9 +187,15 @@ object ImageLoader {
         spareKept += key
     }
 
-    /** [key]'s picture, if it was held only because nothing plays, goes now (a title warmed ahead let go of). */
+    /**
+     * [key]'s picture, if it was held only because nothing plays, goes now (a title warmed ahead let go of); still on
+     * its way, it isn't decoded or kept.
+     */
     fun dropSpare(key: String) {
-        if (spareKept.remove(key)) cache.remove(key)
+        if (!spareKept.remove(key)) return
+        cache.remove(key)
+        val job = jobs[key] ?: return
+        if (job.spare && job.waiters.isEmpty() && dropSpareJob(job)) jobs.remove(key)
     }
 
     /** Something plays: every picture held only for that goes. Their bytes. Main thread. */
@@ -204,17 +206,33 @@ object ImageLoader {
         return bytes
     }
 
-    /** Something plays: pictures queued to decode ahead aren't fetched, and one on its way isn't kept. Main thread. */
+    /**
+     * Something plays: pictures queued to decode ahead aren't fetched, and one on its way isn't decoded (its bytes still
+     * arriving) or kept. Main thread.
+     */
     fun cancelSpare() {
         val it = jobs.values.iterator()
         while (it.hasNext()) {
             val job = it.next()
             if (!job.spare || job.waiters.isNotEmpty()) continue
-            job.warm = false
-            job.wanted = false
-            job.dropped = true
-            if (pool.remove(job)) it.remove()
+            if (dropSpareJob(job)) it.remove()
         }
+    }
+
+    /** A spare job nobody waits for: not decoded, not kept, and out of the queue if not started (true then). */
+    private fun dropSpareJob(job: Job): Boolean {
+        job.warm = false
+        job.wanted = false
+        job.dropped = true
+        return pool.remove(job)
+    }
+
+    /** A spare job asked for by a real use: kept as any picture is, and moved up from behind the rest of the queue. */
+    private fun promote(job: Job) {
+        if (!job.spare) return
+        job.spare = false
+        job.dropped = false
+        if (pool.remove(job)) pool.execute(job)
     }
 
     /** Nothing queued or on its way: a picture decoded ahead in spare time may go now, alone. Main thread. */
@@ -249,8 +267,7 @@ object ImageLoader {
             existing.wanted = true
             // Asked for by a real use too: kept as any picture is.
             if (!spare && existing.spare) {
-                existing.spare = false
-                existing.dropped = false
+                promote(existing)
                 spareKept.remove(key)
             }
             return false
@@ -388,7 +405,10 @@ object ImageLoader {
         @Volatile var wanted = true
         /** Decoded for memory only (no target asked). */
         @Volatile var warm = false
-        /** Decoded ahead in spare time ([warm]); [dropped] once something plays: not kept. Main thread. */
+        /**
+         * Decoded ahead in spare time ([warm]): queued behind every other job ([NewestFirstQueue]); [dropped] once
+         * something plays: not kept. Main thread.
+         */
         var spare = false
         var dropped = false
         /** Main thread only. */
@@ -455,10 +475,7 @@ object ImageLoader {
     /** A target shows [key] now: a real use, kept as any picture is, whatever spare time ahead decoded it. */
     private fun used(key: String) {
         if (spareKept.isNotEmpty()) spareKept.remove(key)
-        jobs[key]?.let {
-            it.spare = false
-            it.dropped = false
-        }
+        jobs[key]?.let { promote(it) }
     }
 
     private fun detach(target: ImageTarget) {

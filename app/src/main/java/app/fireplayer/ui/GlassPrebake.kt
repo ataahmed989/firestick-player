@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.Process
 import app.fireplayer.playback.SpareRoom
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Spare time only ([SpareRoom]), Glass look only: the title page's buttons' glass drawings (its pills and its round
@@ -21,8 +22,11 @@ class GlassPrebake(
     override val what = "glass"
 
     private val main = Handler(Looper.getMainLooper())
-    /** Moves on at every busy edge: a drawing baked for spare time that has ended isn't put. */
-    private var round = 0
+    /**
+     * Moves on at every busy edge: the baking thread stops before its next drawing, and one baked for spare time that
+     * has ended isn't put. Read on both threads.
+     */
+    private val round = AtomicInteger()
     private var baking = false
 
     private val task = Runnable { start() }
@@ -32,7 +36,7 @@ class GlassPrebake(
     }
 
     override fun spareOff(): Int {
-        round++
+        round.incrementAndGet()
         return GlassBakes.dropPrebaked()
     }
 
@@ -47,17 +51,19 @@ class GlassPrebake(
             }
         }
         if (todo.isEmpty()) return@trace
-        val at = round
+        val at = round.get()
         baking = true
         worker.execute {
             for (a in todo) {
+                // Spare time over (a film or a channel starting): nothing more is baked alongside it.
+                if (round.get() != at) break
                 val bitmap = try {
                     Perf.trace("glass prebake") { GlassBakes.bakeAhead(a) }
                 } catch (e: Throwable) {
                     null
                 }
                 main.post {
-                    if (bitmap != null && at == round && SpareRoom.spare) GlassBakes.putAhead(a, bitmap)
+                    if (bitmap != null && at == round.get() && SpareRoom.spare) GlassBakes.putAhead(a, bitmap)
                 }
             }
             main.post { baking = false }

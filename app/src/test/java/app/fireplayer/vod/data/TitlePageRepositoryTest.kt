@@ -323,6 +323,37 @@ class TitlePageRepositoryTest {
     }
 
     @Test
+    fun moreLikeThisFetchedAheadIsOnDiskForTheTitlePageButNotHeldInMemory() {
+        serveDune()
+        val search = Cinemeta.searchUrl(Kind.MOVIE, "Denis Villeneuve")
+        http.answers[search] = Fixtures.text("cinemeta_search_director_villeneuve.json")
+        val genre = Cinemeta.catalogUrl(Kind.MOVIE, "top", "Action", 0)
+        http.answers[genre] = Fixtures.text("cinemeta_catalog_movie_genre_action_cut.json")
+        val r = repo()
+        val ahead = ArrayList<Pair<List<Card>, Boolean>>()
+        r.moreLikeThisAhead(dune) { cards, fresh -> ahead += cards to fresh }
+        assertEquals(listOf(true), ahead.map { it.second })
+        val cards = ahead.single().first.map { it.title.id }
+        assertEquals(15, cards.size)
+        assertEquals(1, http.count(search))
+        assertEquals(1, http.count(genre))
+        // The title page opened next (FirePlayer started again): the same cards from the disk, nothing fetched.
+        assertEquals(listOf(cards to true), repo().allSimilar(dune).map { (c, fresh) -> c.map { it.title.id } to fresh })
+        assertEquals(1, http.count(search))
+        // The director's search and the genre's page weren't held in memory: their disk copies gone, the same
+        // repository fetches them again.
+        File(dir, "vod").deleteRecursively()
+        assertEquals(cards, r.allSimilar(dune).last().first.map { it.title.id })
+        assertEquals(2, http.count(search))
+        assertEquals(2, http.count(genre))
+        // The title page's own lookup holds them.
+        File(dir, "vod").deleteRecursively()
+        r.allSimilar(dune)
+        assertEquals(2, http.count(search))
+        assertEquals(2, http.count(genre))
+    }
+
+    @Test
     fun moreLikeThisBuiltFromPartsNeverStoredWaitsForTheFreshAnswer() {
         val genre = Cinemeta.catalogUrl(Kind.MOVIE, "top", "Action", 0)
         http.answers[genre] = Fixtures.text("cinemeta_catalog_movie_genre_action_cut.json")

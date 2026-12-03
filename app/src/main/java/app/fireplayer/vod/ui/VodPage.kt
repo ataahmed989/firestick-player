@@ -38,6 +38,7 @@ import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Spring
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.Card
+import app.fireplayer.vod.HeaderFeed
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.PlayRequest
@@ -300,6 +301,11 @@ class VodPage(
     private var resumed = false
     private var released = false
     private var lastLoad = 0L
+    /**
+     * Made ahead in spare time and not shown yet ([preload]): its titles load from the repository's disk without being
+     * kept in its memory, so nothing is left behind when the page goes at the end of spare time.
+     */
+    private var madeAhead = false
     /** Focus was asked for before any row showed: it comes in with the first row. */
     private var focusPending = false
     /** What held focus when it was asked for (the rail's tab): focus moved on from it, the wait ends. */
@@ -528,6 +534,8 @@ class VodPage(
     /** The page's tab is selected: shown, and running while the screen is started. */
     fun show() {
         if (released) return
+        // Seen: loads from here on are kept as any page's.
+        madeAhead = false
         // Opened (shown after another page): Hulu's and the like start on the banner's Details ([takeFocus]).
         if (!shown && detailsFirst) openOnDetails = true
         shown = true
@@ -538,8 +546,10 @@ class VodPage(
     /** Another tab: hidden; the title pages, See all and the small window close, its pictures go. */
     fun hide() {
         dropCarry(animate = false)
+        // Seen, the viewer's moves lead from here. Never shown (made ahead, hidden), it keeps the place it's to stand at
+        // when it first shows ([placeShown]): its rows haven't been laid out yet.
+        if (shown) placeHeld = false
         shown = false
-        placeHeld = false
         focusPending = false
         pendingFrom = null
         openOnDetails = false
@@ -893,8 +903,9 @@ class VodPage(
         if (card != null && (myList || followsContinue(row))) followCard(card) else if (!myList) header.unfollow()
         // A Continue card plays at OK: resting on it a moment has its link checked ahead.
         if (card != null && row.spec.continueRow && resumed) restOn(card) else ahead.leave()
-        // Any title card, while nothing plays: resting on it a moment fetches its title page's details ahead.
-        if (card != null && resumed) TitleWarm.rest(repo, card.title) else TitleWarm.leave()
+        // Any title card whose OK opens its title page (not a Continue card: its OK plays), while nothing plays:
+        // resting on it a moment fetches its title page's details ahead.
+        if (card != null && resumed && !row.spec.continueRow) TitleWarm.rest(repo, card.title) else TitleWarm.leave()
         updateHeaderPause()
         updateImages()
         if (RowRules.nearEnd(index, row.cards.size)) loadMore(row)
@@ -1519,7 +1530,10 @@ class VodPage(
         headerCancel?.cancel()
         // My List's header only follows the focused title; Search has none.
         // A service page's follows its own rows' titles ([updateServiceFeed]).
-        headerCancel = page?.takeIf { service == null }?.let { p -> r.header(p) { feed -> if (!released) header.setFeed(feed.titles) } }
+        headerCancel = page?.takeIf { service == null }?.let { p ->
+            val feed: (HeaderFeed) -> Unit = { feed -> if (!released) header.setFeed(feed.titles) }
+            if (madeAhead) r.headerAhead(p, feed) else r.header(p, feed)
+        }
         // Search: every row waits for its new answer before any shows ([holdSearchAnswer]).
         heldAnswers.clear()
         searchOrderSettled = false
@@ -1562,10 +1576,9 @@ class VodPage(
             }
         } else {
             // One more than shown: whether there are more than 15 (a library row's See all).
-            r.load(row.spec, 0, ROW_CARDS + 1) { cards, fresh ->
-                if (released || gen != row.generation) return@load
-                onCards(row, cards, fresh)
-            }
+            val answer: (List<Card>, Boolean) -> Unit = { cards, fresh -> if (!released && gen == row.generation) onCards(row, cards, fresh) }
+            // Made ahead and not seen yet: what it loads isn't kept in the repository's memory (it goes with the page).
+            if (madeAhead) r.loadAhead(row.spec, ROW_CARDS + 1, answer) else r.load(row.spec, 0, ROW_CARDS + 1, answer)
         }
     }
 
@@ -2056,6 +2069,7 @@ class VodPage(
      */
     fun preload() {
         if (released || lastLoad != 0L) return
+        madeAhead = true
         loadAll()
     }
 

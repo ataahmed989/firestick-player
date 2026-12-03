@@ -4,6 +4,8 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.MessageQueue
@@ -21,13 +23,14 @@ import kotlin.math.min
  * pure). FirePlayer's memory is the film's and Live TV's first; only while neither plays, nor starts, nor Multiview
  * shows, nor the Live TV tab is in front, and the TV has room to spare, do the extras that make browsing quicker hold
  * memory (pictures kept and decoded ahead, the next tabs' pages made, a title's details and pictures fetched on a
- * rest, the title page's glass baked). The moment anything is to play they let go of all of it, synchronously, before
- * the film or channel is even asked for: what's left is what FirePlayer held before there were any.
+ * rest, the title page's glass baked). The moment anything is to play they stop and let go of all of it: what costs
+ * nothing to drop at once, before the film or channel is even asked for; the views of pages made ahead just after it
+ * has been, before Android collects what went. What's left is what FirePlayer held before there were any.
  */
 object SpareRules {
     /** Nothing playing this long (and room to spare) before the extras start. */
     const val SETTLE_MS = 3_000L
-    /** Memory and sound read again this often while spare, or while waiting for room. */
+    /** Memory and sound read again this often while spare, or while waiting for memory (another app's sound has edges). */
     const val RECHECK_MS = 10_000L
     /** After Fire OS says memory is getting short, no spare time for this long. */
     const val TIGHT_MS = 120_000L
@@ -35,8 +38,15 @@ object SpareRules {
     const val FILM_START_MAX_MS = 10_000L
     /** Work done in quiet moments waits this long after the last key press. */
     const val QUIET_MS = 2_000L
-    /** Free memory over Fire OS's low mark needed for spare time. */
+    /** Free memory over Fire OS's low mark needed to stay spare. */
     const val MIN_ROOM = 128L shl 20
+    /**
+     * ... and to begin: this much more, so the extras' own memory (the pages made ahead, the pictures' cache grown by a
+     * quarter of the room over [MIN_ROOM]) and the few MB free memory jitters by can't end the spare time they began.
+     */
+    const val START_ROOM = MIN_ROOM + (32L shl 20)
+    /** Spare time ended for want of memory a second time within this long: it waits [TIGHT_MS] before trying again. */
+    const val FLAP_MS = 5 * 60_000L
     /** The pictures' memory cache as it always was, and the most it grows to while spare. */
     const val BASE_IMAGES = 12 shl 20
     const val MAX_IMAGES = 40 shl 20
@@ -75,8 +85,18 @@ object SpareRules {
         else -> null
     }
 
-    /** Room to spare: Fire OS doesn't call memory low, and at least [MIN_ROOM] is free over the mark where it would. */
-    fun roomFor(availMem: Long, threshold: Long, low: Boolean): Boolean = !low && availMem - threshold >= MIN_ROOM
+    /**
+     * Room to spare: Fire OS doesn't call memory low, and at least [START_ROOM] is free over the mark where it would; once
+     * spare ([staying]), [MIN_ROOM] is enough.
+     */
+    fun roomFor(availMem: Long, threshold: Long, low: Boolean, staying: Boolean = false): Boolean =
+        !low && availMem - threshold >= if (staying) MIN_ROOM else START_ROOM
+
+    /**
+     * How long to wait before trying again after spare time ended for want of memory at [now], the time before at
+     * [lastAt] (0: none): [RECHECK_MS], or [TIGHT_MS] when it's the second time within [FLAP_MS].
+     */
+    fun memoryWait(lastAt: Long, now: Long): Long = if (lastAt > 0L && now - lastAt in 0 until FLAP_MS) TIGHT_MS else RECHECK_MS
 
     /** The pictures' cache while spare: [BASE_IMAGES] and a quarter of the room over [MIN_ROOM], up to [MAX_IMAGES]. */
     fun imageBudget(availMem: Long, threshold: Long): Int {
@@ -109,9 +129,10 @@ object SpareRules {
 
 /**
  * Whether there is spare time now ([spare], [state]), from the edges the app reports: a film asked for, started and
- * stopped, a channel opened and its status, Multiview, the Live TV tab, Home's screen shown and stopped, and Fire OS
- * short of memory. A busy edge lets go of every [Extra] at once, on the spot ([busy]); nothing playing for
- * [SpareRules.SETTLE_MS], with room, starts them again. Main thread; [state] alone may be read on any thread.
+ * stopped, a channel opened and its status, Multiview, the Live TV tab, Home's screen shown and stopped, Fire OS
+ * short of memory, and another app's sound starting or stopping. A busy edge lets go of every [Extra] at once, on the
+ * spot ([busy]; the slow part just after: [Extra.afterOff]); nothing playing for [SpareRules.SETTLE_MS], with room,
+ * starts them again. Main thread; [state] alone may be read on any thread.
  */
 object SpareRoom {
     private const val TAG = "FirePlayer"
@@ -122,8 +143,17 @@ object SpareRoom {
         val what: String
         /** Spare time began: it may start (in a quiet moment: [whenQuiet]). */
         fun spareOn()
-        /** Spare time ended: everything it holds goes now, and what it started stops. How many things it let go of. */
+        /**
+         * Spare time ended: what it started stops and what it holds is let go of now, the quick part only (nothing the
+         * film's or the channel's start would wait on). How many things it let go of.
+         */
         fun spareOff(): Int
+
+        /**
+         * The rest of letting go, the part that takes a while (views taken out of the screen's tree): just after the
+         * busy edge, once the film or channel has been asked for, and before Android collects what went. Main thread.
+         */
+        fun afterOff() {}
     }
 
     @Volatile
@@ -132,8 +162,9 @@ object SpareRoom {
 
     /** A Live TV channel plays or is opening (set by PlayerHost). */
     var live: () -> Boolean = { false }
-    /** The last key press, uptime ms (Home's dispatchKeyEvent): quiet work waits [SpareRules.QUIET_MS] after it. */
+    /** The last key press, uptime ms ([keyPressed]): quiet work waits [SpareRules.QUIET_MS] after it. */
     var keyAt = 0L
+        private set
     /** The film player's screens started now. */
     var filmScreens = 0
         private set
@@ -147,6 +178,16 @@ object SpareRoom {
     private var settleSince = 0L
     /** "memory" or "sound" said once while waiting for room. */
     private var waitingSaid: String? = null
+    /**
+     * Waiting while another app's sound plays: no timer, the next sound change ([soundChanged]) or key ([keyPressed])
+     * asks again.
+     */
+    private var waitingSound = false
+    /** When memory and sound were last read ([noRoom]), and when spare time last ended for want of memory. */
+    private var probedAt = 0L
+    private var memoryOffAt = 0L
+    /** [soundProbe] is posted. */
+    private var soundPosted = false
     private val extras = ArrayList<Extra>()
     private val quiet = ArrayDeque<Runnable>()
     private var lastQuiet = 0L
@@ -156,6 +197,7 @@ object SpareRoom {
     private val settle = Runnable { onSettle() }
     private val recheck = Runnable { onRecheck() }
     private val probe = Runnable { check() }
+    private val soundProbe = Runnable { onSound() }
     private val quietPoke = Runnable { armQuiet() }
     private val idler = MessageQueue.IdleHandler {
         idleArmed = false
@@ -176,7 +218,7 @@ object SpareRoom {
             return false
         }
 
-    /** Once per process (later calls do nothing): memory warnings come here too. */
+    /** Once per process (later calls do nothing): memory warnings come here too, and sound starting or stopping. */
     fun init(context: Context) {
         if (app != null) return
         val a = context.applicationContext
@@ -187,6 +229,35 @@ object SpareRoom {
             @Deprecated("Deprecated in Java")
             override fun onLowMemory() = trimmed(ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
         })
+        // Another app's sound starting or stopping is an edge too (Android 8 and later): nothing is polled for it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                (a.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.registerAudioPlaybackCallback(object : AudioManager.AudioPlaybackCallback() {
+                    override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) = soundChanged()
+                }, main)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Spare room: sound changes not followed (${e.javaClass.simpleName})")
+            }
+        }
+    }
+
+    /** A key was pressed (Home's dispatchKeyEvent). Waiting while another app's sound played, sound is read again soon. */
+    fun keyPressed() {
+        val now = now()
+        keyAt = now
+        // Without sound changes heard (before Android 8, or a TV that doesn't send them), at most every RECHECK_MS.
+        if (waitingSound && !soundPosted && state == SpareRules.State.SETTLING && now - probedAt >= SpareRules.RECHECK_MS) {
+            soundPosted = true
+            main.postAtTime(soundProbe, now + SOUND_WAIT_MS)
+        }
+    }
+
+    /** Some app's sound started, stopped or changed (ours too): read again once it has settled, unless busy anyway. */
+    private fun soundChanged() {
+        if (state == SpareRules.State.BUSY) return
+        soundPosted = true
+        main.removeCallbacks(soundProbe)
+        main.postAtTime(soundProbe, now() + SOUND_WAIT_MS)
     }
 
     fun add(e: Extra) {
@@ -293,11 +364,15 @@ object SpareRoom {
 
     private fun now() = SystemClock.uptimeMillis()
 
-    /** Room to spare: memory over Fire OS's low mark and no other app's sound; null with room, else why not. */
-    private fun noRoom(): String? {
+    /**
+     * Room to spare: memory over Fire OS's low mark ([SpareRules.roomFor]: [staying] spare needs less than beginning)
+     * and no other app's sound; null with room, else why not.
+     */
+    private fun noRoom(staying: Boolean): String? {
         val a = app ?: return "memory"
+        probedAt = now()
         val m = FilmMemory.now(a)
-        if (!SpareRules.roomFor(m.freeBytes, m.lowMarkBytes, m.low)) return "memory"
+        if (!SpareRules.roomFor(m.freeBytes, m.lowMarkBytes, m.low, staying)) return "memory"
         val audio = a.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (audio?.isMusicActive == true) return "sound"
         return null
@@ -310,8 +385,9 @@ object SpareRoom {
             toBusy(why)
             return
         }
-        val lack = noRoom()
+        val lack = noRoom(staying = false)
         val to = SpareRules.next(state, null, now, settleSince, lack == null)
+        waitingSound = false
         if (to == SpareRules.State.SPARE) {
             toSpare()
             main.postAtTime(recheck, now + SpareRules.RECHECK_MS)
@@ -320,7 +396,9 @@ object SpareRoom {
                 waitingSaid = lack
                 Log.i(TAG, "Spare room: waiting ($lack)")
             }
-            main.postAtTime(settle, now + if (lack != null) SpareRules.RECHECK_MS else settleSince + SpareRules.SETTLE_MS - now)
+            // Another app's sound: its stopping is an edge ([soundChanged], [keyPressed]), nothing to poll. Memory has none.
+            if (lack == "sound") waitingSound = true
+            else main.postAtTime(settle, now + if (lack != null) SpareRules.RECHECK_MS else settleSince + SpareRules.SETTLE_MS - now)
         }
     }
 
@@ -332,19 +410,52 @@ object SpareRoom {
             toBusy(why)
             return
         }
-        val lack = noRoom()
+        val lack = noRoom(staying = true)
         if (lack != null) {
-            toBusy(lack)
-            state = SpareRules.State.SETTLING
-            settleSince = now
-            waitingSaid = null
-            main.postAtTime(settle, now + SpareRules.RECHECK_MS)
+            noLongerRoom(lack, now)
             return
         }
         // Less memory free than when it began: the pictures' cache shrinks with it (it grows only in the next spare time).
         val budget = imageBudget()
         if (budget < ImageLoader.budgetBytes()) ImageLoader.budget(budget)
         main.postAtTime(recheck, now + SpareRules.RECHECK_MS)
+    }
+
+    /** Sound started or stopped somewhere: spare time ends at once for another app's sound, or begins once it stopped. */
+    private fun onSound() {
+        soundPosted = false
+        when (state) {
+            SpareRules.State.SPARE -> {
+                val now = now()
+                if (SpareRules.busyReason(inputs(), now) != null) return
+                noRoom(staying = true)?.let { noLongerRoom(it, now) }
+            }
+            // Waiting only for it: asked again now (the settling time is long over).
+            SpareRules.State.SETTLING -> if (waitingSound) {
+                waitingSound = false
+                main.removeCallbacks(settle)
+                onSettle()
+            }
+            SpareRules.State.BUSY -> Unit
+        }
+    }
+
+    /**
+     * Spare, but no longer room ([lack]): the extras let go, and it waits for room again; after memory ran short twice
+     * within [SpareRules.FLAP_MS], a while longer ([SpareRules.memoryWait]).
+     */
+    private fun noLongerRoom(lack: String, now: Long) {
+        toBusy(lack)
+        state = SpareRules.State.SETTLING
+        settleSince = now
+        waitingSaid = lack
+        if (lack == "sound") {
+            waitingSound = true
+            return
+        }
+        val wait = SpareRules.memoryWait(memoryOffAt, now)
+        memoryOffAt = now
+        main.postAtTime(settle, now + wait)
     }
 
     /** What the pictures' cache may hold while spare, from the memory free now. */
@@ -366,22 +477,33 @@ object SpareRoom {
     private fun toBusy(why: String) = Perf.trace("spare release") {
         val was = state
         state = SpareRules.State.BUSY
+        waitingSound = false
         main.removeCallbacks(settle)
         main.removeCallbacks(recheck)
         main.removeCallbacks(quietPoke)
+        main.removeCallbacks(soundProbe)
+        soundPosted = false
         quiet.clear()
         if (!SpareRules.releases(was, SpareRules.State.BUSY)) return@trace
         val before = ImageLoader.usedBytes()
         // In this order: the extras stop and let go (newest first), then the pictures held only for spare time go and
         // the cache is back to its usual size, so what's left is what it would hold had there been no spare time.
-        val parts = ArrayList<Pair<Int, String>>(extras.size)
-        for (e in extras.asReversed().toList()) parts += e.spareOff() to e.what
+        val leaving = extras.asReversed().toList()
+        val parts = ArrayList<Pair<Int, String>>(leaving.size)
+        for (e in leaving) parts += e.spareOff() to e.what
         ImageLoader.cancelSpare()
         ImageLoader.dropSpareKept()
         ImageLoader.budget(SpareRules.BASE_IMAGES)
         val pictures = (before - ImageLoader.usedBytes()).toLong().coerceAtLeast(0L)
-        // Given back to the TV now (a film's buffer is sized by the memory free as its player is made).
-        if (pictures > 0L || parts.any { it.first > 0 }) app?.let { FilmRoom.made(it, forFilm = why == "film" || why == "film starting") }
+        val collect = pictures > 0L || parts.any { it.first > 0 }
+        val forFilm = why == "film" || why == "film starting"
+        // The slower part (the pages made ahead taken out of the screen's tree) once the film or channel has been asked
+        // for: this runs before it, in the same turn of the main thread. Then the memory is given back to the TV,
+        // collected well before the film's player is made and sizes its buffer by the memory free.
+        main.post {
+            Perf.trace("spare release after") { for (e in leaving) e.afterOff() }
+            if (collect) app?.let { FilmRoom.made(it, forFilm) }
+        }
         val what = SpareRules.letGoOf(parts, pictures)
         Log.i(TAG, "Spare room: off ($why)" + if (what.isEmpty()) "" else "; let go of $what")
     }
@@ -412,4 +534,6 @@ object SpareRoom {
 
     /** Quiet tasks run at least this far apart, so none of them makes a frame late after another. */
     private const val QUIET_GAP_MS = 1_000L
+    /** Sound is read again this long after it changed (one read for a burst of changes) or after a key. */
+    private const val SOUND_WAIT_MS = 1_000L
 }

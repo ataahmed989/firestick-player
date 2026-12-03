@@ -51,7 +51,8 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         if (p != null) prebuiltUnseen.remove(p)
         val s = service?.takeIf { tab.isService }
         val b = studio?.takeIf { s != null }
-        for ((k, page) in pages) if (k != p) page.hide()
+        // Pages made ahead and not seen yet are hidden already: hiding them again would lose the place they stand at.
+        for ((k, page) in pages) if (k != p && k !in prebuiltUnseen) page.hide()
         for ((k, page) in servicePages) if (k != s || b != null) page.hide()
         for ((k, page) in studioPages) if (k != b) page.hide()
         val page = when {
@@ -112,6 +113,7 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     fun releaseAll() {
         // What's kept only while nothing plays goes first (it may hold these pages' pictures).
         SpareRoom.busy("pages released")
+        removeLeaving()
         for (page in all) {
             page.release()
             container.removeView(page.root)
@@ -128,6 +130,8 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
 
     /** Tabs whose pages were made ahead in spare time and haven't been seen yet: they go when it ends ([spareOff]). */
     private val prebuiltUnseen = EnumSet.noneOf(VodTab::class.java)
+    /** Pages made ahead let go of at a busy edge, their views still to be taken out of the screen ([afterOff]). */
+    private val leaving = ArrayList<VodPage>(PREBUILT.size)
     private val prebuild = Runnable { prebuildNext() }
 
     override val what = "pages"
@@ -138,13 +142,19 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
      */
     override fun spareOn() {
         SpareRoom.whenQuiet(prebuild)
-        ImageLoader.onIdle = { current?.pumpAhead() }
+        // As the pictures' queue empties: a title rested on has its backdrop decoded first, then the shown page's next
+        // moves' pictures, one at a time.
+        ImageLoader.onIdle = {
+            TitleWarm.pumpArt()
+            current?.pumpAhead()
+        }
         current?.spareBegan()
     }
 
     /**
      * Spare time ended: the pages made ahead and not yet seen go, the way a hidden page goes ([releaseHidden]: its
-     * place kept), as if they'd never been made; nothing more is decoded ahead. How many pages went.
+     * place kept), as if they'd never been made; nothing more is decoded ahead. Here only what's quick: their loads
+     * stop and they're let go of; their views leave the screen's tree just after ([afterOff]). How many pages went.
      */
     override fun spareOff(): Int {
         ImageLoader.onIdle = null
@@ -155,12 +165,20 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
             if (page === current) continue
             places[PagePlace.keyOf(page.tab, page.service, page.studio)] = page.place()
             page.release()
-            container.removeView(page.root)
             pages.remove(tab)
+            leaving += page
             count++
         }
         prebuiltUnseen.clear()
         return count
+    }
+
+    /** The pages let go of at the busy edge leave the screen's tree now (hundreds of views: after the film was asked for). */
+    override fun afterOff() = removeLeaving()
+
+    private fun removeLeaving() {
+        for (page in leaving) container.removeView(page.root)
+        leaving.clear()
     }
 
     /** One tab's page not made yet, made ahead (hidden, its titles loading, no pictures), then the next in another quiet moment. */
@@ -189,6 +207,7 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     }
 
     fun release() {
+        removeLeaving()
         for (page in all) page.release()
     }
 
