@@ -98,6 +98,32 @@ class RatingMapTest {
     }
 
     @Test
+    fun aFailureWaitsAsLongAsItsKindAndTryAgainClearsIt() {
+        map.failed("m|1", KidsRules.UNREACHABLE_RETRY_MS)
+        map.failed("m|2")
+        now += KidsRules.UNREACHABLE_RETRY_MS
+        assertFalse(map.failedLately("m|1"))
+        assertTrue(map.failedLately("m|2"))
+        map.clearFailed()
+        assertFalse(map.failedLately("m|2"))
+    }
+
+    @Test
+    fun peekNeverReadsTheStore() {
+        store.rows["m|1"] = "PG" to now
+        assertNull(map.peek("m|1"))
+        assertEquals(0, store.reads)
+        assertEquals("PG", map.get("m|1"))
+        assertEquals("PG", map.peek("m|1"))
+        assertEquals(1, store.reads)
+        // Kept too long: none, as get says.
+        now += KidsRules.FOUND_KEPT_MS
+        assertNull(map.peek("m|1"))
+        map.put(listOf("m|2"), "R")
+        assertEquals("R", map.peek("m|2"))
+    }
+
+    @Test
     fun passedByTitleOrItsIds() {
         val standIn = Title("tmdb:movie:5", Kind.MOVIE, "Five", tmdbId = 5)
         assertFalse(map.passed(standIn))

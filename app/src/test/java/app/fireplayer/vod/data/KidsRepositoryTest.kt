@@ -39,10 +39,14 @@ class KidsRepositoryTest {
         dir.deleteRecursively()
     }
 
-    /** TMDB from what a test sets: ratings and details by "movie|1", discover pages by kind; any IMDb id is "tt" + id. */
+    /**
+     * TMDB from what a test sets: ratings and details by "movie|1", discover pages by kind; any IMDb id is "tt" + id.
+     * [ratingError] fails ratings and details alike (offline).
+     */
     class RatingTmdb : TmdbSource {
         val ratings = HashMap<String, String>()
         val ratingCalls = ArrayList<String>()
+        val detailCalls = ArrayList<String>()
         var ratingError: Throwable? = null
         val details = HashMap<String, String>()
         val discovers = HashMap<String, String>()
@@ -55,11 +59,20 @@ class KidsRepositoryTest {
             return ratings["${kind.type}|$tmdbId"]
         }
 
-        override fun details(kind: Kind, tmdbId: Int): String? = details["${kind.type}|$tmdbId"]
+        @Synchronized
+        override fun details(kind: Kind, tmdbId: Int): String? {
+            detailCalls += "${kind.type}|$tmdbId"
+            ratingError?.let { throw it }
+            return details["${kind.type}|$tmdbId"]
+        }
         override fun find(imdbId: String): String = finds[imdbId] ?: """{"movie_results":[],"tv_results":[]}"""
         override fun trending(kind: Kind): String = """{"results":[]}"""
         override fun externalIds(kind: Kind, tmdbId: Int): String = """{"id":$tmdbId,"imdb_id":"tt$tmdbId"}"""
-        override fun discover(kind: Kind, params: List<Pair<String, String>>): String = discovers[kind.type] ?: "{}"
+        /** A kind's page: "series|2" when set, else the kind's one page. */
+        override fun discover(kind: Kind, params: List<Pair<String, String>>): String {
+            val page = params.firstOrNull { it.first == "page" }?.second
+            return discovers["${kind.type}|$page"] ?: discovers[kind.type] ?: "{}"
+        }
     }
 
     private fun repo(ratings: Executor = direct, kidsStore: RatingStore = store, cacheDir: String = "vod") = DefaultVodRepository(
@@ -165,9 +178,60 @@ class KidsRepositoryTest {
         assertEquals(1, tmdb.ratingCalls.size)
         tmdb.ratingError = null
         tmdb.ratings["movie|1"] = filmRating("PG")
-        now += KidsRules.FAILED_RETRY_MS
+        // TMDB not reached: tried again a minute on, not ten.
+        now += KidsRules.UNREACHABLE_RETRY_MS
         assertEquals(listOf(listOf("tt1") to true), r.answers(row(Source.MyList)))
         assertEquals(2, tmdb.ratingCalls.size)
+    }
+
+    @Test
+    fun aBadAnswerWaitsLonger() {
+        tmdb.ratings["movie|1"] = "not json"
+        val r = repo()
+        r.list(film(1))
+        r.answers(row(Source.MyList))
+        now += KidsRules.UNREACHABLE_RETRY_MS
+        r.answers(row(Source.MyList))
+        assertEquals(1, tmdb.ratingCalls.size)
+        now += KidsRules.FAILED_RETRY_MS
+        r.answers(row(Source.MyList))
+        assertEquals(2, tmdb.ratingCalls.size)
+    }
+
+    @Test
+    fun tmdbNotReachedStopsTheRestOfTheAnswer() {
+        tmdb.ratingError = IOException("timed out")
+        val r = repo()
+        r.list(film(1), film(2), film(3), film(4))
+        assertEquals(listOf(emptyList<String>() to true), r.answers(row(Source.MyList)))
+        // The first failed: the other three didn't each wait for their own timeout.
+        assertEquals(1, tmdb.ratingCalls.size)
+        // Try again asks at once.
+        tmdb.ratingError = null
+        (1..4).forEach { tmdb.ratings["movie|$it"] = filmRating("G") }
+        r.kidsRetry()
+        assertEquals(listOf("tt4", "tt3", "tt2", "tt1"), r.answers(row(Source.MyList)).last().first)
+        assertEquals(5, tmdb.ratingCalls.size)
+    }
+
+    @Test
+    fun cardsAreSentAsTheyPass() {
+        val queue = ArrayList<Runnable>()
+        val r = repo(ratings = Executor { queue += it })
+        val films = (1..10).map { film(it) }
+        r.list(*films.toTypedArray())
+        films.forEach { tmdb.ratings["movie|${it.tmdbId}"] = filmRating("PG") }
+        val got = ArrayList<Pair<List<String>, Boolean>>()
+        r.load(row(Source.MyList), 0, 16) { cards, fresh -> got += cards.map { it.title.id } to fresh }
+        assertTrue(got.isEmpty())
+        // The first to pass goes out at once, not after all ten.
+        queue[0].run()
+        assertEquals(listOf(listOf("tt10") to false), got)
+        // Then every few look-ups, and the whole answer, fresh, last.
+        queue.drop(1).forEach { it.run() }
+        assertEquals(films.reversed().map { it.id } to true, got.last())
+        assertTrue("${got.size}", got.size in 3..4)
+        assertTrue(got.dropLast(1).none { it.second })
     }
 
     @Test
@@ -216,8 +280,10 @@ class KidsRepositoryTest {
         r.load(catalog, 0, 16) { cards, fresh -> got += cards.map { it.title.id } to fresh }
         assertTrue(got.isEmpty())
         queue.toList().forEach { it.run() }
-        // The older answer's look-ups were skipped, each title asked once, and one answer sent: the newer one's.
-        assertEquals(listOf(listOf(first.id) to true), got)
+        // The older answer's look-ups were skipped, each title asked once, and only the newer one's cards sent: the
+        // one that passed (as it passed, then whole and fresh).
+        assertEquals(listOf(first.id) to true, got.last())
+        assertTrue(got.all { it.first == listOf(first.id) })
         assertEquals(tmdb.ratingCalls.distinct(), tmdb.ratingCalls)
         assertTrue(tmdb.ratingCalls.size <= KidsRules.MAX_ASK)
     }
@@ -239,8 +305,24 @@ class KidsRepositoryTest {
         tmdb.ratings["series|20"] = showRating("TV-Y")
         tmdb.ratings["series|21"] = showRating("TV-14")
         val r = repo()
-        assertEquals(listOf(listOf("tt20") to true), r.answers(KidsRows.browse(Page.SHOWS)[0]))
+        // Sent as it passed, then whole.
+        assertEquals(listOf(listOf("tt20") to false, listOf("tt20") to true), r.answers(KidsRows.browse(Page.SHOWS)[0]))
         assertEquals(listOf("series|20", "series|21"), tmdb.ratingCalls.sorted())
+    }
+
+    @Test
+    fun seeAllsPagesCheckEveryTitle() {
+        // TMDB's pages of 20.
+        val ids = (100 until 140).toList()
+        tmdb.discovers["series|1"] = discoverPage(*ids.take(20).toIntArray(), show = true, page = 1, pages = 2)
+        tmdb.discovers["series|2"] = discoverPage(*ids.drop(20).toIntArray(), show = true, page = 2, pages = 2)
+        ids.forEach { tmdb.ratings["series|$it"] = showRating("TV-Y") }
+        val r = repo()
+        val got = ArrayList<Pair<List<String>, Boolean>>()
+        r.load(KidsRows.browse(Page.SHOWS)[0], 0, 50) { cards, fresh -> got += cards.map { it.title.id } to fresh }
+        // All 40 looked up and shown, not the first 20 alone.
+        assertEquals(40, tmdb.ratingCalls.size)
+        assertEquals(ids.map { "tt$it" } to true, got.last())
     }
 
     @Test
@@ -270,41 +352,116 @@ class KidsRepositoryTest {
         stored("m|2", "PG-13")
         tmdb.ratingError = IOException("offline")
         val r = repo()
-        val got = ArrayList<KidsVerdict>()
-        for (t in listOf(film(1), film(2), film(3))) r.kidsCheck(t) { got += it }
-        assertEquals(listOf(KidsVerdict.ALLOWED, KidsVerdict.DENIED, KidsVerdict.UNKNOWN), got)
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        for (t in listOf(film(1), film(2), film(3))) r.kidsCheck(t) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.ALLOWED to true, KidsVerdict.DENIED to true, KidsVerdict.UNKNOWN to true), got)
         // Not on TMDB at all (a find that answered): none.
         tmdb.ratingError = null
+        r.kidsRetry()
         got.clear()
-        r.kidsCheck(Title("tt99", Kind.MOVIE, "Unknown")) { got += it }
-        assertEquals(listOf(KidsVerdict.DENIED), got)
+        r.kidsCheck(Title("tt99", Kind.MOVIE, "Unknown")) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.DENIED to true), got)
         // A service's card has no ids: never.
         got.clear()
-        r.kidsCheck(Title("service:netflix", Kind.MOVIE, "Netflix")) { got += it }
-        assertEquals(listOf(KidsVerdict.DENIED), got)
+        r.kidsCheck(Title("service:netflix", Kind.MOVIE, "Netflix")) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.DENIED to true), got)
     }
+
+    /** TMDB's details for film [id], with its US certification [rating]. */
+    private fun filmDetails(id: Int, rating: String) =
+        """{"id":$id,"imdb_id":"tt$id","title":"Film $id",${filmRating(rating).removePrefix("{\"id\":1,").removeSuffix("}")}}"""
 
     @Test
     fun aFilmRowsPassIsCheckedStill() {
         tmdb.discovers["movie"] = discoverPage(10, show = false)
-        tmdb.ratings["movie|10"] = filmRating("PG-13")
+        tmdb.details["movie|10"] = filmDetails(10, "PG-13")
         val r = repo()
         r.answers(KidsRows.browse(Page.MOVIES)[0])
-        val got = ArrayList<KidsVerdict>()
-        r.kidsCheck(film(10)) { got += it }
+        assertTrue(r.kidsPassed(film(10)))
+        assertFalse(r.kidsRated(film(10)))
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        r.kidsCheck(film(10)) { v, final -> got += v to final }
         // Playable at once, then its own rating says no (stored: the row leaves it out next time).
-        assertEquals(listOf(KidsVerdict.ALLOWED, KidsVerdict.DENIED), got)
+        assertEquals(listOf(KidsVerdict.ALLOWED to false, KidsVerdict.DENIED to true), got)
         assertEquals(listOf(emptyList<String>() to true), r.answers(KidsRows.browse(Page.MOVIES)[0]))
+        // Read through the details the title page asks for too: one request, no look-up of its own.
+        assertEquals(listOf("movie|10"), tmdb.detailCalls)
+        assertTrue(tmdb.ratingCalls.isEmpty())
+    }
+
+    @Test
+    fun aRatingThatSaysNoWinsOverARowsPass() {
+        tmdb.discovers["movie"] = discoverPage(10, show = false)
+        val r = repo()
+        r.answers(KidsRows.browse(Page.MOVIES)[0])
+        assertTrue(r.kidsPassed(film(10)))
+        assertTrue(r.kidsAllowedStored(film(10)))
+        // Its own rating, read since (a title page, a library row): PG-13.
+        r.list(film(10))
+        tmdb.ratings["movie|10"] = filmRating("PG-13")
+        r.answers(row(Source.MyList))
+        assertFalse(r.kidsPassed(film(10)))
+        assertFalse(r.kidsAllowedStored(film(10)))
+        assertFalse(r.kidsRated(film(10)))
+        // Glass Home's play of it is refused too.
+        assertFalse(app.fireplayer.history.VodContinue.kidsMay(r, "1", film(10)))
+        // A failed look-up leaves a pass as it was.
+        tmdb.discovers["movie"] = discoverPage(11, show = false)
+        r.answers(KidsRows.browse(Page.MOVIES)[1])
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        tmdb.ratingError = IOException("offline")
+        r.kidsCheck(film(11)) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.ALLOWED to false, KidsVerdict.ALLOWED to true), got)
     }
 
     @Test
     fun anotherProfileNeverChecks() {
         kids = false
-        val got = ArrayList<KidsVerdict>()
-        repo().kidsCheck(film(1)) { got += it }
-        assertEquals(listOf(KidsVerdict.ALLOWED), got)
+        val got = ArrayList<Pair<KidsVerdict, Boolean>>()
+        val r = repo()
+        r.kidsCheck(film(1)) { v, final -> got += v to final }
+        assertEquals(listOf(KidsVerdict.ALLOWED to true), got)
+        assertTrue(r.kidsRated(film(1)))
         assertTrue(tmdb.ratingCalls.isEmpty())
         assertEquals(0, store.reads)
+        assertTrue(app.fireplayer.history.VodContinue.kidsMay(r, "1", film(1)))
+    }
+
+    @Test
+    fun aLibraryRowIsFilteredWholeBeforeItsCut() {
+        // 30 films in My List, newest first; 5 of the first 16 rated PG-13.
+        val films = (1..30).map { film(it) }
+        val denied = setOf(30, 28, 25, 22, 20)
+        films.forEach { stored("m|${it.tmdbId}", if (it.tmdbId in denied) "PG-13" else "PG") }
+        val r = repo()
+        r.list(*films.toTypedArray())
+        val allowed = films.reversed().filter { it.tmdbId !in denied }.map { it.id }
+        // A row's 16 are 16 that may show, so it has See all; the grid's pages go on from there.
+        assertEquals(listOf(allowed.take(16) to true), r.answers(row(Source.MyList)))
+        val page = ArrayList<Pair<List<String>, Boolean>>()
+        r.load(row(Source.MyList), 16, 50) { cards, fresh -> page += cards.map { it.title.id } to fresh }
+        assertEquals(listOf(allowed.drop(16) to true), page)
+        assertTrue(tmdb.ratingCalls.isEmpty())
+    }
+
+    @Test
+    fun aLibraryGridLooksUpAsFarAsItsPage() {
+        val films = (1..60).map { film(it) }
+        films.forEach { tmdb.ratings["movie|${it.tmdbId}"] = filmRating("G") }
+        val r = repo()
+        r.list(*films.toTypedArray())
+        val got = ArrayList<Pair<List<String>, Boolean>>()
+        r.load(row(Source.MyList), 0, 50) { cards, fresh -> got += cards.map { it.title.id } to fresh }
+        assertEquals(50, tmdb.ratingCalls.size)
+        assertEquals(films.reversed().take(50).map { it.id } to true, got.last())
+        // A partial answer whose cut is still empty isn't sent: the grid would take it for the end.
+        got.clear()
+        val later = (61..70).map { film(it) }
+        later.forEach { tmdb.ratings["movie|${it.tmdbId}"] = filmRating("G") }
+        r.list(*later.toTypedArray())
+        r.load(row(Source.MyList), 50, 50) { cards, fresh -> got += cards.map { it.title.id } to fresh }
+        assertTrue(got.none { it.first.isEmpty() && !it.second })
+        assertEquals(films.reversed().drop(40).map { it.id } to true, got.last())
     }
 
     @Test
@@ -348,6 +505,6 @@ class KidsRepositoryTest {
         return """{"id":$id,"$name":"Title $id","poster_path":"/p$id.jpg","$date":"2020-01-01","vote_count":100}"""
     }
 
-    private fun discoverPage(vararg ids: Int, show: Boolean): String =
-        """{"page":1,"total_pages":1,"results":[${ids.joinToString(",") { item(it, show) }}]}"""
+    private fun discoverPage(vararg ids: Int, show: Boolean, page: Int = 1, pages: Int = 1): String =
+        """{"page":$page,"total_pages":$pages,"results":[${ids.joinToString(",") { item(it, show) }}]}"""
 }

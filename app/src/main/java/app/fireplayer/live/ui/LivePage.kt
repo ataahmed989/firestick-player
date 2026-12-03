@@ -1053,7 +1053,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 guide.loadingPlaylists = if (sync.busy) pls.map { it.id }.filter { it !in withGuide }.toSet() else emptySet()
                 val first = !loaded
                 loaded = true
-                showEmpty(pls.isEmpty())
+                // Playlists there, none with a group this kids profile may watch (renamed, hidden or deleted since).
+                showEmpty(pls.isEmpty(), limited = pls.isEmpty() && allPls.isNotEmpty())
                 if (pls.isNotEmpty()) {
                     if (!scopeValid(scope, pls, groups)) scope = GuideScope.AllPlaylists
                     sidebar.setData(pls, groups, scope)
@@ -1310,7 +1311,11 @@ class LivePage(private val activity: Activity, private val host: Host) {
         return false
     }
 
-    private fun showEmpty(noPlaylists: Boolean) {
+    /**
+     * Nothing to show ([noPlaylists]): a way to add a playlist; or, for a kids profile whose chosen groups are all gone
+     * ([limited]), where to choose others (a parent's job, so no button).
+     */
+    private fun showEmpty(noPlaylists: Boolean, limited: Boolean = false) {
         if (noPlaylists && fullScreen) {
             // The last playlist went (deleted from Settings over full screen): leave full screen for the empty page.
             fullScreen = false
@@ -1330,7 +1335,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         empty.visibility = if (noPlaylists) View.VISIBLE else View.GONE
         guideLayer.visibility = if (noPlaylists || fullScreen) View.INVISIBLE else View.VISIBLE
         if (noPlaylists) {
-            emptyText.text = "Add a playlist to watch Live TV"
+            emptyText.text = if (limited) NO_GROUPS_LEFT else "Add a playlist to watch Live TV"
+            emptyButton.visibility = if (limited) View.GONE else View.VISIBLE
             host.placeVideo(null, 0f, false)
         } else if (!fullScreen) {
             placeMini()
@@ -1513,6 +1519,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun tune(channel: Channel, known: Playlist? = null, pressedAt: Long = recentKey(), from: GuideScope? = null, byViewer: Boolean = true): Boolean {
         // Multiview's pictures have the connections while it shows: the one live player waits for it to close.
         if (multiview.isOpen) return false
+        // A kids profile's never plays a channel outside its chosen groups, however it was reached.
+        if (limit?.allows(channel) == false) return false
         ++recallSerial // Any newer tune supersedes a pending previous-channel lookup.
         // Whatever a held key was heading for is overtaken.
         main.removeCallbacks(tunePending)
@@ -1654,8 +1662,22 @@ class LivePage(private val activity: Activity, private val host: Host) {
             endMultiview()
             dropNotAllowed(next)
         }
+        // The playing channel's list (Channel ▲ / ▼, full screen's list) was read under the last limit: read again.
+        zapScope = null
+        zapList = null
+        zapLists = -1
+        zapReading = null
+        zapQueued = 0
+        ++zapSerial
         invalidateZap()
-        if (started) reload(keepFocus = false)
+        if (started) {
+            reload(keepFocus = false)
+        } else {
+            // The last profile's channels and groups don't show (nor can be picked) until the next start reads them.
+            guide.setChannels(emptyList(), null)
+            sidebar.setData(emptyList(), emptyMap(), scope)
+            groupNames = emptyMap()
+        }
     }
 
     /**
@@ -2727,6 +2749,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         private const val ZAP_SETTLE_MS = 250L
         /** Channel History: the last ten channels watched before the one playing (design-layout.md). */
         internal const val HISTORY_SIZE = 10
+        /** A kids profile's Live TV with none of its chosen groups left. */
+        const val NO_GROUPS_LEFT = "No channels are chosen for this profile. Choose groups in Edit profile."
         /**
          * A long list's first screenful: this many channels before the one it opens on and this many from it on, as
          * many rows as the guide asks listings for around its eight (two screens above, three below).

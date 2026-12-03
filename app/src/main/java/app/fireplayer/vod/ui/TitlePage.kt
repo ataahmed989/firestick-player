@@ -170,10 +170,15 @@ class TitlePage(
     private var moreCancel: Cancel? = null
     /**
      * A kids profile's verdict on this title ([VodRepository.kidsCheck]): null while it's checked; ALLOWED at once for
-     * any other profile, which never asks. Anything but ALLOWED plays nothing and looks up no sources.
+     * any other profile, which never asks, and for a title that passed its row (Play can take focus as the page opens;
+     * the check still runs, and a stricter answer wins). Anything but ALLOWED plays nothing and looks up no sources.
      */
-    private var kids: KidsVerdict? = if (host.repo?.kidsProfile() == true) null else KidsVerdict.ALLOWED
+    private var kids: KidsVerdict? = host.repo.let { r -> if (r == null || !r.kidsProfile() || r.kidsPassed(opened)) KidsVerdict.ALLOWED else null }
+    /** The check gave its last answer (never asked for another profile); UNKNOWN is asked again on return. */
+    private var kidsSettled = host.repo?.kidsProfile() != true
     private var kidsCancel: Cancel? = null
+    /** The button focus went to as the page opened, Play not allowed yet: Play takes it once allowed, if it's still there. */
+    private var openedOn: TitleButtons.Which? = null
     private var resolveCancel: Cancel? = null
     /** The More Like This poster a pending [resolve] is for, or -1: it acts only while focus is still on it. */
     private var resolving = -1
@@ -375,7 +380,7 @@ class TitlePage(
     private fun startLoads() {
         val r = host.repo ?: return
         stopLoads()
-        if (kidsPending()) kidsCancel = r.kidsCheck(opened) { v -> if (!released) { kids = v; refreshAll() } }
+        if (kidsPending()) kidsCancel = r.kidsCheck(opened) { v, final -> if (!released) onKidsVerdict(v, final) }
         if (!detailsFresh) {
             detailsCancel = r.details(opened) { d, fresh -> if (!released) onDetails(d, fresh) }
         }
@@ -384,8 +389,29 @@ class TitlePage(
         }
     }
 
-    /** A kids profile's check still to make: not answered yet, or it couldn't be checked (asked again on return). */
-    private fun kidsPending() = kids != KidsVerdict.ALLOWED && kids != KidsVerdict.DENIED
+    /** A kids profile's check still to make: not answered for good yet, or it couldn't be checked (asked again on return). */
+    private fun kidsPending() = !kidsSettled
+
+    /**
+     * The kids check's answer: the page follows. Not allowed (any more), a play waiting for the add-ons ends; allowed
+     * now, Play takes the focus the page opened with, unless the viewer moved it.
+     */
+    private fun onKidsVerdict(v: KidsVerdict, final: Boolean) {
+        val was = kids
+        kids = v
+        kidsSettled = final && v != KidsVerdict.UNKNOWN
+        if (v != KidsVerdict.ALLOWED && wait?.isWaiting == true) {
+            wait.release()
+            endWait()
+        }
+        refreshAll()
+        val on = openedOn
+        if (v == KidsVerdict.ALLOWED && was != KidsVerdict.ALLOWED && on != null && !paused && part == Part.BUTTONS &&
+            buttons.focusedButton() == on) {
+            buttons.focus(TitleButtons.Which.PLAY)
+        }
+        if (v == KidsVerdict.ALLOWED) openedOn = null
+    }
 
     private fun stopLoads() {
         kidsCancel?.cancel()
@@ -501,7 +527,9 @@ class TitlePage(
 
     /** False, after saying why, when a kids profile may not play this title (or it isn't checked yet). */
     private fun kidsMayPlay(): Boolean {
-        val blocked = TitleRules.kidsPlay(kids) ?: return true
+        // Allowed by a row's pass, then its own rating said no (read elsewhere meanwhile): no.
+        val v = if (kids == KidsVerdict.ALLOWED && host.repo?.kidsPassed(opened) == false) KidsVerdict.DENIED else kids
+        val blocked = TitleRules.kidsPlay(v) ?: return true
         host.showNotice(blocked.label)
         return false
     }
@@ -672,6 +700,8 @@ class TitlePage(
     }
 
     private fun hand(request: PlayRequest) {
+        // A kids profile's title may have been found not to pass while the add-ons answered (or the Sources panel was open).
+        if (!kidsMayPlay()) return
         ahead.pressed()
         handedOff = request.target
         host.play(request)
@@ -903,6 +933,8 @@ class TitlePage(
     fun takeFocus() {
         part = Part.BUTTONS
         if (!buttons.focusFirst()) root.requestFocus()
+        // A kids profile's Play not allowed yet: it takes focus once it is ([onKidsVerdict]).
+        openedOn = if (kids != KidsVerdict.ALLOWED) buttons.focusedButton() else null
     }
 
     /** Back into the page (from the rail): where focus was. */

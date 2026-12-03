@@ -136,6 +136,32 @@ class GridFeedTest {
     }
 
     @Test
+    fun aLibraryPagesPartsBeforeItsWholeAnswerDontEndIt() {
+        // A kids profile's library page: the titles passed so far (not fresh), then the whole page (fresh).
+        val all = FakeVodRepository.films(120)
+        val repo = object : app.fireplayer.vod.VodRepository by FakeVodRepository() {
+            override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (List<Card>, Boolean) -> Unit): app.fireplayer.vod.Cancel {
+                val page = all.drop(skip).take(limit)
+                onCards(page.take(3), false)
+                onCards(page, true)
+                return app.fireplayer.vod.Cancel { }
+            }
+        }
+        val mine = RowSpec("home.mylist", "My List", RowStyle.POSTER, Source.MyList)
+        val feed = GridFeed(repo, mine, emptyList()) { }
+        feed.loadNext()
+        assertFalse(feed.ended)
+        assertEquals(50, feed.cards.size)
+        feed.loadNext()
+        feed.loadNext()
+        assertEquals(120, feed.cards.size)
+        assertTrue(feed.ended)
+        // Asked again (the library changed): the parts don't end it either.
+        feed.reload()
+        assertEquals(120, feed.cards.size)
+    }
+
+    @Test
     fun stopsAtTheCap() {
         val repo = FakeVodRepository().apply { catalogs[source] = FakeVodRepository.films(400) }
         val feed = GridFeed(repo, spec, emptyList(), cap = 120) { }

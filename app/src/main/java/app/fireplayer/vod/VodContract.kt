@@ -582,16 +582,26 @@ interface VodRepository {
 
     /**
      * Whether a kids profile may see [title]: [onVerdict] on the main thread with what's stored at once, else after one
-     * look-up (UNKNOWN: it couldn't be checked). It may be called a second time with a stricter answer. ALLOWED at once
-     * for a profile that isn't a kids profile.
+     * look-up (UNKNOWN: it couldn't be checked). A title a kids row let through is ALLOWED at once, not [final], and
+     * then told again, final, once its own rating is read. ALLOWED and final at once for a profile that isn't a kids
+     * profile.
      */
-    fun kidsCheck(title: Title, onVerdict: (KidsVerdict) -> Unit): Cancel {
-        onVerdict(KidsVerdict.ALLOWED)
+    fun kidsCheck(title: Title, onVerdict: (verdict: KidsVerdict, final: Boolean) -> Unit): Cancel {
+        onVerdict(KidsVerdict.ALLOWED, true)
         return Cancel {}
     }
 
-    /** Whether [title] passed a kids profile's check while the app runs (always for any other profile). Main thread. */
+    /**
+     * Whether [title] may play in a kids profile now, by what's known here without asking (always for any other
+     * profile): its rating says yes, or a kids row let it through while the app runs and no rating says no. Main thread.
+     */
     fun kidsPassed(title: Title): Boolean = true
+
+    /** Whether a kids profile's look-ups have rated [title] G/PG or TV-Y…TV-G (never only by a row's query). Main thread. */
+    fun kidsRated(title: Title): Boolean = true
+
+    /** Try again on a page: a kids profile's look-ups that failed lately are tried again at once. */
+    fun kidsRetry() {}
 
     // ---- The user's library (stored on this TV only; no syncing) ----
 

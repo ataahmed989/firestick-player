@@ -220,6 +220,8 @@ object VodContinue {
         val (kind, titleId) = LibraryContinue.parse(id) ?: return null
         val repo = VodRepositories.repository(context)
         val entry = repo.libraryOf(profile).continueEntry(kind, titleId) ?: return null
+        // A kids profile's row Glass Home kept from before (or one it shouldn't have): never played ([notForKids]).
+        if (!kidsMay(repo, profile, entry.title)) return null
         val episode = if (episodeId == null) entry.episode else {
             if (kind != Kind.SERIES) return null
             LibraryContinue.parseEpisodeId(episodeId) ?: return null
@@ -232,6 +234,22 @@ object VodContinue {
         // As OK on the Continue card; no page to bring back, so no film mode (the player is alone in its task).
         return VodLaunch.fromContinueCard(Card(title = entry.title, episode = episode), repo, library)
     }
+
+    /**
+     * Whether library row [id] of [profile]'s Continue Watching is a title that profile, a kids profile, may not see by
+     * what's stored here ([DefaultVodRepository.kidsAllowedStored]): Glass Home's row from before the profile became one,
+     * or not checked yet. Its play ([request]) is null then. Main thread.
+     */
+    fun notForKids(context: Context, id: String?, profile: String): Boolean {
+        val (kind, titleId) = LibraryContinue.parse(id) ?: return false
+        val repo = VodRepositories.repository(context)
+        val entry = repo.libraryOf(profile).continueEntry(kind, titleId) ?: return false
+        return !kidsMay(repo, profile, entry.title)
+    }
+
+    /** Whether [profile] may see [title]: any profile but a kids profile, which by what's stored only. */
+    internal fun kidsMay(repo: DefaultVodRepository, profile: String, title: Title): Boolean =
+        !repo.isKids(profile) || repo.kidsAllowedStored(title)
 
     /**
      * Every aired episode of library row [id]'s show in [profile]'s Continue Watching, from its details (stored ones at

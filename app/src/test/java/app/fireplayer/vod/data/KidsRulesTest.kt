@@ -98,6 +98,54 @@ class KidsRulesTest {
     }
 
     @Test
+    fun aLongerPageLooksUpEveryTitle() {
+        assertEquals(KidsRules.MAX_ASK, KidsRules.askFor(16))
+        assertEquals(50, KidsRules.askFor(50))
+        val cards = (1..50).map { card("u$it") }
+        assertEquals(50, KidsRules.split(cards, KidsRules.askFor(50)) { KidsVerdict.UNKNOWN }.unknown.size)
+    }
+
+    @Test
+    fun aFailureNotReachingTmdbIsTriedAgainSooner() {
+        assertTrue(KidsRules.unreachable(java.io.IOException("timeout")))
+        assertTrue(KidsRules.unreachable(java.net.SocketTimeoutException()))
+        assertTrue(KidsRules.unreachable(app.fireplayer.subs.Tmdb.HttpError(503, "down")))
+        assertFalse(KidsRules.unreachable(app.fireplayer.subs.Tmdb.HttpError(429, "too many")))
+        assertFalse(KidsRules.unreachable(org.json.JSONException("bad")))
+        assertEquals(KidsRules.UNREACHABLE_RETRY_MS, KidsRules.retryAfter(java.io.IOException()))
+        assertEquals(KidsRules.FAILED_RETRY_MS, KidsRules.retryAfter(org.json.JSONException("bad")))
+        assertTrue(KidsRules.UNREACHABLE_RETRY_MS < KidsRules.FAILED_RETRY_MS)
+    }
+
+    @Test
+    fun aBatchSendsTheFirstPassAtOnceThenEveryFew() {
+        val b = KidsRules.Batch(10, sent = false)
+        val steps = listOf(false, true, true, true, true, true, false, false, false, true).map { b.end(passed = it, read = true) }
+        assertEquals(
+            listOf(
+                KidsRules.Batch.Step.NONE, // nothing passed yet
+                KidsRules.Batch.Step.SEND, // the first to pass
+                KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE,
+                KidsRules.Batch.Step.SEND, // four on
+                KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE,
+                KidsRules.Batch.Step.LAST,
+            ),
+            steps,
+        )
+        assertTrue(b.done)
+        // Cards sent before the look-ups began: the next send waits its turn; with none passed since, there's none.
+        val c = KidsRules.Batch(6, sent = true)
+        assertEquals(
+            listOf(KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.NONE, KidsRules.Batch.Step.SEND, KidsRules.Batch.Step.NONE),
+            listOf(true, false, false, false, false).map { c.end(passed = it, read = true) },
+        )
+        assertEquals(KidsRules.Batch.Step.LAST, c.end(passed = false, read = false))
+        assertEquals(1, c.notRead)
+        // A single look-up is the last at once.
+        assertEquals(KidsRules.Batch.Step.LAST, KidsRules.Batch(1, sent = false).end(passed = true, read = true))
+    }
+
+    @Test
     fun firstSendNeverAnEmptyAnswerMoreWouldFollow() {
         val a = listOf(card("a"))
         val t = Title("u", Kind.MOVIE, "u")

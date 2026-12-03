@@ -99,6 +99,20 @@ class ProfileKidsTest {
         assertEquals("3 groups", ProfileRules.liveValue(p.copy(kids = true, liveGroups = listOf(g1, g2, g3))))
     }
 
+    @Test
+    fun thePagesFollowTheFlagAndWhetherLiveTvIsHiddenOnly() {
+        val p = Profile("2", "Bo")
+        val one = p.copy(kids = true, liveGroups = listOf(g1))
+        val two = p.copy(kids = true, liveGroups = listOf(g1, g2))
+        // Another group chosen: Live TV follows, the film pages stay as they are.
+        assertFalse(ProfileRules.kidsState(one) == ProfileRules.kidsState(two))
+        assertEquals(ProfileRules.kidsPagesState(one), ProfileRules.kidsPagesState(two))
+        // Kids on or off, or Live TV hidden or shown: the pages are made again.
+        val states = listOf(p, p.copy(kids = true), p.copy(kids = true, liveGroups = emptyList()), one).map(ProfileRules::kidsPagesState)
+        assertEquals(listOf("", "k|no-live", "k|no-live", "k|live"), states)
+        assertEquals("", ProfileRules.kidsPagesState(p.copy(liveGroups = listOf(g1))))
+    }
+
     // ---- Profiles ----
 
     private val sp = MemoryPrefs()

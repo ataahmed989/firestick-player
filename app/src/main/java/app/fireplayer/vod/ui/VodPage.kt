@@ -593,6 +593,11 @@ class VodPage(
         main.removeCallbacksAndMessages(null)
     }
 
+    /** Home's recent channels read again (a kids profile's chosen groups changed); a page out of sight reads them as it shows. */
+    fun refreshRecent() {
+        if (resumed) window?.refresh()
+    }
+
     private fun resume() {
         if (!shown || !started || resumed || released) return
         resumed = true
@@ -1213,8 +1218,9 @@ class VodPage(
      */
     private fun playContinue(card: Card, from: Origin) {
         val r = repo ?: return
-        // A kids profile's cards have passed already; one that hasn't (a race) goes by its title page's check.
-        if (r.kidsProfile() && !r.kidsPassed(card.title)) return openTitle(card, from, soon = true)
+        // A kids profile plays at once only a title its own rating lets through: one a family row's query let through
+        // (the header's films), or one not checked yet, opens its title page, whose check answers first.
+        if (r.kidsProfile() && !r.kidsRated(card.title)) return openTitle(card, from, soon = true)
         val request = VodLaunch.fromContinueCard(card, r, sourcesOrNull()?.library)
         if (request == null) return openTitle(card, from, soon = true)
         // OK ends the rest at once (a link checked ahead stays for this play): never a second check beside the play's.
@@ -1485,6 +1491,8 @@ class VodPage(
     }
 
     private fun retry() {
+        // A kids profile's look-ups that failed lately are tried again too.
+        repo?.kidsRetry()
         buildRows()
         loadAll()
         checkEmpty()
@@ -1583,12 +1591,14 @@ class VodPage(
         row.moreCancel = r.load(row.spec, skip, RowRules.ROW_MORE) { more, fresh ->
             if (released || gen != row.generation) return@load
             if (!RowRules.isFinal(row.spec.source, more.isEmpty(), fresh)) return@load
-            row.loadingMore = false
+            // A kids profile's answer comes in parts (the cards passed so far, not fresh) before the whole: each adds
+            // its cards, and only the whole one moves on, so no second load starts while its look-ups run.
+            if (fresh) row.loadingMore = false
             // On See all: the cards before it stay as they are (it would move away under the viewer); asked again later.
             if (row.isSeeAll(row.focusedIndex())) return@load
-            row.asked = skip + RowRules.ROW_MORE
+            if (fresh) row.asked = maxOf(row.asked, skip + RowRules.ROW_MORE)
             if (more.isEmpty()) {
-                row.ended = true
+                if (fresh) row.ended = true
                 return@load
             }
             val cards = RowRules.more(row.cards, more)
@@ -1846,11 +1856,19 @@ class VodPage(
         val filler = { r: TitleRow -> r.style == RowStyle.GENRES || (VodSizes.isLogo(r.style) && titleRows) }
         val nothing = repo == null || (rows.all { it.answered } && rows.none { it.visibility == View.VISIBLE && !filler(it) })
         if (nothing) for (r in rows) if (filler(r)) hideRow(r)
-        // Every row switched off in Settings › Rows: say so (there's nothing to try again).
+        // Every row switched off in Settings › Rows: say so (there's nothing to try again). Nor is there for a kids
+        // profile with no TMDB key: every title it may see is checked there.
+        val noKey = nothing && repo?.let { it.kidsProfile() && !it.hasTmdbKey() } == true
         if (!myList) {
             val none = rows.isEmpty()
-            emptyText.text = if (none) NO_ROWS else LOAD_FAILED
-            emptyButton.visibility = if (none) View.GONE else View.VISIBLE
+            emptyText.text = when {
+                none -> NO_ROWS
+                noKey -> KIDS_NO_KEY
+                else -> LOAD_FAILED
+            }
+            emptyButton.visibility = if (none || noKey) View.GONE else View.VISIBLE
+        } else {
+            emptyText.text = if (noKey) KIDS_NO_KEY else MY_LIST_EMPTY
         }
         val was = empty.visibility != View.GONE
         if (!nothing && was && empty.hasFocus()) {
@@ -2585,6 +2603,8 @@ class VodPage(
         const val LOAD_FAILED = "Couldn't load titles. Check the connection."
         /** Home, Movies or TV Shows with every row switched off. */
         const val NO_ROWS = "Every row on this page is off. Switch some on in Settings › Rows."
+        /** A kids profile with no TMDB key: its titles are all checked on TMDB, so none can show. */
+        const val KIDS_NO_KEY = "A kids profile needs a TMDB key. Add one in Settings › Accounts & services."
         /** Rows are asked again when the page comes back after this long (the repository answers from its cache). */
         private const val RELOAD_MS = 10L * 60 * 1000
     }

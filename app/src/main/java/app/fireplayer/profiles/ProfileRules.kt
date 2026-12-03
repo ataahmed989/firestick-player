@@ -95,6 +95,17 @@ object ProfileRules {
     fun kidsState(p: Profile): String =
         if (!p.kids) "" else "k|" + (p.liveGroups?.joinToString(",") { "${it.playlistId}/${it.groupId}" } ?: "-")
 
+    /**
+     * The part of [kidsState] the film pages, the rail and Search's pills go by: whether it's a kids profile, and
+     * whether its Live TV is hidden (Hidden, or Chosen groups with none). A change of its chosen groups alone leaves
+     * them as they are: only Live TV and Home's recent channels follow it.
+     */
+    fun kidsPagesState(p: Profile): String = when {
+        !p.kids -> ""
+        p.liveGroups.isNullOrEmpty() -> "k|no-live"
+        else -> "k|live"
+    }
+
     /** Edit profile's "Live TV" value for a kids profile. */
     fun liveValue(p: Profile): String {
         val groups = p.liveGroups ?: return "Hidden"

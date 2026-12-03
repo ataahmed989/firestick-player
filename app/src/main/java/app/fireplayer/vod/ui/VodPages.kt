@@ -125,6 +125,11 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         for (page in all) page.applyLook()
     }
 
+    /** Home's recent channels read again on the page shown (the others read theirs as they show). */
+    fun refreshRecent() {
+        current?.refreshRecent()
+    }
+
     /** Memory is short: the shown page keeps only its chosen row's pictures (hidden pages hold none). */
     fun trimImages() {
         current?.trimImages()

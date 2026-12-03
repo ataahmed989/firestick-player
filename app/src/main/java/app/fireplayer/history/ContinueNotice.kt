@@ -56,9 +56,22 @@ class ContinueNotice(private val post: (Runnable) -> Unit, private val notify: (
             }
         }
 
-        /** Glass Home told when a profile is added, renamed, given another colour or picture, or deleted ([PROFILES_PATH]). */
+        /**
+         * Glass Home told when a profile is added, renamed, given another colour or picture, or deleted ([PROFILES_PATH]);
+         * and, at its own address ([pathOf]: "items" for the first, which an older Glass Home's rows watch alone), when a
+         * profile becomes a kids profile or stops being one: its rows then hold other titles. Main thread.
+         */
         fun attachProfiles(profiles: Profiles, notify: (path: String) -> Unit) {
-            profiles.addListener { change -> if (change.what == ProfileChange.What.LIST) notify(PROFILES_PATH) }
+            val kids = HashMap<String, Boolean>()
+            profiles.list().forEach { kids[it.id] = it.kids }
+            profiles.addListener { change ->
+                if (change.what != ProfileChange.What.LIST) return@addListener
+                notify(PROFILES_PATH)
+                for (p in profiles.list()) {
+                    val was = kids.put(p.id, p.kids)
+                    if (was != null && was != p.kids) notify(pathOf(p.id))
+                }
+            }
         }
     }
 }

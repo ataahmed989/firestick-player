@@ -60,8 +60,9 @@ internal class GridFeed(
                 return@load
             }
             pages[page] = list
-            // The library answers in full: a short page is its last.
-            if (library && list.size < PAGE) ended = true
+            // The library answers in full: a short page is its last. (A kids profile's answer comes in parts first,
+            // not fresh, each the titles passed so far: only the whole one, fresh, can say so.)
+            if (library && fresh && list.size < PAGE) ended = true
             update()
         }
     }
@@ -101,11 +102,12 @@ internal class GridFeed(
         for (c in reloads) c.cancel()
         val last = asked - 1
         reloads = (0..last).map { page ->
-            repo.load(spec, skip = page * PAGE, limit = PAGE) { list, _ ->
+            repo.load(spec, skip = page * PAGE, limit = PAGE) { list, fresh ->
                 if (closed || page >= pages.size) return@load
                 pages[page] = list
-                // The library answers in full: a short last page is the end, a full one may have more after it.
-                if (page == last) ended = list.size < PAGE
+                // The library answers in full: a short last page is the end, a full one may have more after it (a kids
+                // profile's parts before its whole answer can't tell).
+                if (page == last && fresh) ended = list.size < PAGE
                 update()
             }
         }

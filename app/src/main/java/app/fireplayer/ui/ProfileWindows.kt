@@ -122,16 +122,17 @@ class ProfileWindows(private val activity: Activity) {
             refresh()
         }
         // On starts with Live TV hidden; Off forgets the Live TV choice. Focus stays here as the rows under it come and go.
+        header(KIDS_HEADING, null)
         row(KIDS, if (p.kids) "On" else "Off") {
             save(p.copy(kids = !p.kids, liveGroups = null))
             refresh()
         }
         if (p.kids) {
-            textBlock("Films rated G or PG and shows rated TV-Y, TV-Y7 or TV-G only. Titles that don't pass are hidden, not removed.")
+            cardNote("Films rated G or PG and shows rated TV-Y, TV-Y7 or TV-G only. Titles that don't pass are hidden, not removed.")
+            row(LIVE, ProfileRules.liveValue(p)) { openLive(this, p.id) }
             if (VodRepositories.existing()?.hasTmdbKey() == false) {
                 message("A kids profile finds its films and shows on TMDB: add a TMDB API key in Settings › Accounts & services.", accent = true)
             }
-            row(LIVE, ProfileRules.liveValue(p)) { readLive { data -> openSub(LIVE, wide = true) { kidsLive(this, p.id, data) } } }
         }
         if (p.id != ProfileRules.FIRST) row("Delete profile") {
             FireDialog.ask(
@@ -144,21 +145,41 @@ class ProfileWindows(private val activity: Activity) {
         }
     }
 
-    /** Every Live TV playlist, in order, with its shown groups (a group hidden in Manage groups is never in the guide). */
-    private class LiveData(val lists: List<Pair<Playlist, List<ChannelGroup>>>) {
-        val refs: Set<GroupRef> = lists.flatMapTo(HashSet()) { (pl, gs) -> gs.map { GroupRef(pl.id, it.id) } }
-    }
+    /**
+     * Every Live TV playlist, in order, with its shown groups (a group hidden in Manage groups is never in the guide);
+     * [existing]: every group there is, hidden ones too (a chosen group hidden for now is kept, not let go of).
+     */
+    private class LiveData(val lists: List<Pair<Playlist, List<ChannelGroup>>>, val existing: Set<GroupRef>)
 
-    /** Reads [LiveData] behind the screen, then [then] with it on the main thread. */
-    private fun readLive(then: (LiveData) -> Unit) {
+    /** A read for the Live TV window is on its way (a second OK meanwhile does nothing). */
+    private var liveReading = false
+
+    /**
+     * Edit profile's Live TV row: its window, once the playlists and groups are read behind the screen. Only into the
+     * window it was asked from: a late answer with another window showing (Back, another profile) opens nothing.
+     */
+    private fun openLive(panel: SidePanel, id: String) {
+        if (liveReading) return
+        liveReading = true
+        val from = panel.session
         liveIo.execute {
             val data = try {
                 val db = LiveDb.get(activity)
-                LiveData(db.playlists().map { it to db.groups(it.id) })
+                val pls = db.playlists()
+                val existing = HashSet<GroupRef>()
+                val lists = pls.map { pl ->
+                    db.allGroups(pl.id).forEach { existing += GroupRef(pl.id, it.id) }
+                    pl to db.groups(pl.id)
+                }
+                LiveData(lists, existing)
             } catch (e: RuntimeException) {
-                LiveData(emptyList())
+                LiveData(emptyList(), emptySet())
             }
-            main.post { if (!activity.isFinishing && !activity.isDestroyed) then(data) }
+            main.post {
+                liveReading = false
+                if (activity.isFinishing || activity.isDestroyed || !panel.isOpen || panel.session != from) return@post
+                panel.openSub(LIVE, wide = true) { kidsLive(this, id, data) }
+            }
         }
     }
 
@@ -176,7 +197,7 @@ class ProfileWindows(private val activity: Activity) {
         choice(LIVE, LIVE_CHOICES, if (chosen) 1 else 0) { i -> pickLive(id, i) }
         message(
             if (!chosen) "Live TV isn't on the rail for ${p.name}, and its channels can't be opened."
-            else "No Live TV playlists yet. Add one in Settings › Live TV.",
+            else "No Live TV playlists yet. Add one in Settings › ${SettingsCategory.PLAYLISTS_EPG.title}.",
             maxLines = 3,
         )
     }
@@ -189,7 +210,7 @@ class ProfileWindows(private val activity: Activity) {
 
     /** Chosen groups' window: Live TV's choice, a note, then each playlist's shown groups as switches under its name. */
     private inner class KidsGroupSwitches(private val panel: SidePanel, private val id: String, data: LiveData) : LongList {
-        private val refs = data.refs
+        private val existing = data.existing
         /** Every entry after the first two: a playlist's heading (group null) or one of its groups. */
         private val items: List<Pair<Playlist, ChannelGroup?>> = data.lists.flatMap { (pl, gs) -> listOf(pl to null) + gs.map { pl to it } }
 
@@ -222,8 +243,9 @@ class ProfileWindows(private val activity: Activity) {
             val g = items.getOrNull(index - FIRST_ITEM)?.takeIf { it.second != null } ?: return
             val p = profile() ?: return
             val ref = GroupRef(g.first.id, g.second!!.id)
-            // Groups gone since (deleted, or renamed by the provider) are let go of as the list is saved.
-            val kept = p.liveGroups.orEmpty().filter { it in refs }
+            // Groups gone since (deleted, or renamed by the provider) are let go of as the list is saved; one only hidden
+            // in Manage groups stays chosen.
+            val kept = p.liveGroups.orEmpty().filter { it in existing }
             save(p.copy(liveGroups = if (ref in kept) kept - ref else kept + ref))
             panel.changed(index)
         }
@@ -341,6 +363,8 @@ class ProfileWindows(private val activity: Activity) {
         const val EDIT = "Edit profile"
         const val ADD = "Add profile"
         const val KIDS = "Kids profile"
+        /** Edit profile's heading over Kids profile and its Live TV. */
+        private const val KIDS_HEADING = "Kids"
         private const val LIVE = "Live TV"
         private val LIVE_CHOICES = listOf("Hidden", "Chosen groups")
         /** Kids Live TV's window: its choice and note come before the playlists and groups. */

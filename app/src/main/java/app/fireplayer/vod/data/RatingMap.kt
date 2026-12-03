@@ -28,13 +28,14 @@ interface RatingStore {
  * [writer] (only this map writes them). Only a kids profile ever asks, so nothing here is read or written for anyone
  * else.
  *
- * In memory only: look-ups that failed lately ([failedLately]: not asked again for [KidsRules.FAILED_RETRY_MS]) and the
- * titles a kids profile's rows let through while the app runs ([passed]).
+ * In memory only: look-ups that failed lately ([failedLately]: not asked again for a while, [KidsRules.retryAfter]) and
+ * the titles a kids profile's rows let through while the app runs ([passed]).
  */
 class RatingMap(private val store: RatingStore, private val clock: () -> Long, private val writer: Executor) {
 
     private val memory = ConcurrentHashMap<String, Pair<String, Long>>()
-    private val failed = ConcurrentHashMap<String, Long>()
+    /** When each failed look-up failed, and how long it waits. */
+    private val failed = ConcurrentHashMap<String, Pair<Long, Long>>()
     private val passedTitles: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
 
     /** The rating kept under [key] while it still counts ([KidsRules.fresh]); null when none. May read the store. */
@@ -44,6 +45,13 @@ class RatingMap(private val store: RatingStore, private val clock: () -> Long, p
             // Something put meanwhile wins.
             memory.putIfAbsent(key, read) ?: read
         }
+        return counting(entry)
+    }
+
+    /** [get] from memory alone (main thread: never a read of the store); null when it isn't in memory. */
+    fun peek(key: String): String? = memory[key]?.let(::counting)
+
+    private fun counting(entry: Pair<String, Long>): String? {
         if (entry === NONE) return null
         val (rating, at) = entry
         return rating.takeIf { KidsRules.fresh(it, at, clock()) }
@@ -61,12 +69,17 @@ class RatingMap(private val store: RatingStore, private val clock: () -> Long, p
         writer.execute { runCatching { store.putRatings(rows) } }
     }
 
-    /** [key]'s look-up failed: not tried again for a while. */
-    fun failed(key: String) {
-        failed[key] = clock()
+    /** [key]'s look-up failed: not tried again for [retryMs] ([KidsRules.retryAfter]). */
+    fun failed(key: String, retryMs: Long = KidsRules.FAILED_RETRY_MS) {
+        failed[key] = clock() to retryMs
     }
 
-    fun failedLately(key: String): Boolean = failed[key]?.let { clock() - it in 0 until KidsRules.FAILED_RETRY_MS } == true
+    fun failedLately(key: String): Boolean = failed[key]?.let { (at, retry) -> clock() - at in 0 until retry } == true
+
+    /** Every failed look-up may be tried again now (Try again). */
+    fun clearFailed() {
+        failed.clear()
+    }
 
     /** A kids profile's row showed [title] while the app runs: kept by its [KidsRules.titleKey] and its rating keys. */
     fun pass(title: Title) {
