@@ -34,8 +34,9 @@ import kotlin.math.roundToInt
  *
  * It works only for glass on screen, and only when there is something new to show:
  *  - a window appearing ([onGlassAppeared]) is copied for just before it's first drawn, so it opens as true glass; one
- *    that may show its new copy a frame late ([GlassDrawable.backdropMayLag]: the tab rail, whose first frame of
- *    widening barely shows it) has it made just after that frame instead, so no frame waits for the copy;
+ *    that may show its new copy late ([GlassDrawable.backdropMayLag]: the tab rail, whose first frame of widening
+ *    barely shows it) has it made just after that frame instead, so no frame waits for the copy, and is told it's
+ *    still on its way ([copyOwed]) until it has come;
  *  - while one shows, a change under it ([contentChanged], told by the [GlassLayer]s) is copied once it has settled,
  *    a couple of times a second at most ([GlassStyle.nextCaptureAt]) and only once the page holds still
  *    ([GlassStyle.stillAt]), just after a frame, and fades in;
@@ -153,6 +154,14 @@ class PageGlass(
         private set
 
     override fun frame(kind: GlassBackdrop.Kind): Bitmap? = shown
+
+    /** The rail's copy ([Copy.lag]) is posted, waiting for a layout or blurring, or one is to follow the copy blurring. */
+    override val copyOwed: Boolean
+        get() = running && !failed && (again || when (step) {
+            Step.IDLE -> false
+            Step.DRAW_POSTED -> stepLag
+            Step.BLURRING -> inFlight?.lag == true
+        })
 
     override fun previous(kind: GlassBackdrop.Kind): Bitmap? = if (fadeFraction() < 1f) before else null
 
@@ -315,7 +324,8 @@ class PageGlass(
                 // A window just opened: it starts on what's behind it now, not fading from what the last one showed.
                 !allMayLag() -> copyNow()
                 // Only the rail's: its picture is made just after this frame, which shows the one it has (or the dark
-                // fill) at the little strength the widening's first frame gives it.
+                // fill) at the little strength the widening's first frame gives it; the rail keeps it that weak until
+                // the new one has come ([copyOwed]), however many frames that takes.
                 step == Step.IDLE -> {
                     stepLag = true
                     stepFade = false
@@ -347,7 +357,7 @@ class PageGlass(
     private val drawStep: Runnable = Runnable {
         if (step != Step.DRAW_POSTED) return@Runnable
         if (!running || failed || !anyShown()) {
-            step = Step.IDLE
+            noCopy()
             return@Runnable
         }
         if (root.isLayoutRequested && layoutWaits < MAX_LAYOUT_WAITS) {
@@ -359,7 +369,7 @@ class PageGlass(
         layoutWaits = 0
         val c = Perf.trace("page glass copy") { drawCopy(stepFade, stepLag) }
         if (c == null) {
-            step = Step.IDLE
+            noCopy()
             return@Runnable
         }
         step = Step.BLURRING
@@ -367,6 +377,12 @@ class PageGlass(
         blurThread.execute { blurOff(c) }
         // The rail's: the next frame may wait for it a moment ([join]).
         if (c.lag) arm()
+    }
+
+    /** The copy posted won't be made: the rail, holding its film weak for it ([copyOwed]), is drawn again as it is. */
+    private fun noCopy() {
+        step = Step.IDLE
+        if (stepLag) redraw()
     }
 
     /** On [blurThread]: the copy's blur, then back to the main thread with its picture. */
@@ -403,7 +419,8 @@ class PageGlass(
             pixels = c.px
             work = c.work
         }
-        apply(c, redraw = true)
+        // The rail's that brought no picture (out of memory, or outdated): it no longer waits for one ([copyOwed]).
+        if (!apply(c, redraw = true) && c.lag) redraw()
         if (step == Step.IDLE && again && running) {
             again = false
             wanted = true
@@ -414,11 +431,11 @@ class PageGlass(
 
     /**
      * Shows [c]'s picture (main thread, the only place one is swapped in): faded in over the one shown for a refresh, at
-     * once otherwise. A copy outdated meanwhile (a newer one shown, or the page stopped since) is dropped.
+     * once otherwise. A copy outdated meanwhile (a newer one shown, or the page stopped since) is dropped: false.
      */
-    private fun apply(c: Copy, redraw: Boolean) {
-        val next = c.picture ?: return
-        if (c.gen != generation || c.serial <= applied) return
+    private fun apply(c: Copy, redraw: Boolean): Boolean {
+        val next = c.picture ?: return false
+        if (c.gen != generation || c.serial <= applied) return false
         applied = c.serial
         val old = shown
         // A fade needs both pictures lined up the same (a part copied and a whole one both start at the page's corner).
@@ -437,6 +454,7 @@ class PageGlass(
         originX = c.originX
         originY = c.originY
         if (redraw) redraw()
+        return true
     }
 
     /**

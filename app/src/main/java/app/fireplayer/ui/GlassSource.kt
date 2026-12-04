@@ -48,6 +48,13 @@ interface GlassSource {
      */
     fun onGlassAppeared() {}
 
+    /**
+     * A copy made for a window that may show it late ([GlassDrawable.backdropMayLag]: the tab rail) is on its way:
+     * posted, waiting for a layout, or blurring. Until it has come, the picture [frame] gives is the one held from
+     * before (perhaps of rows since moved), or none: the rail shows it only as weakly as its widening's first frame.
+     */
+    val copyOwed: Boolean get() = false
+
     /** An activity whose glass shows something other than a film (the app's own screens). */
     interface Host {
         val glassSource: GlassSource?

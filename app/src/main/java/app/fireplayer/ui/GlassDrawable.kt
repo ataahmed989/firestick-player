@@ -120,9 +120,10 @@ class GlassDrawable(
     var backdropNeed: ((root: android.view.ViewGroup, out: Rect) -> Boolean)? = null
 
     /**
-     * Its first frame after appearing may show the picture it has (or the dark fill) and the new copy from the next
-     * frame: so [PageGlass] makes that copy just after the frame rather than inside it. The tab rail's, whose widening's
-     * first frame barely shows it. False, the default: copied before the window's first frame.
+     * It may show the picture it has (or the dark fill) until the new copy has come: so [PageGlass] makes that copy
+     * just after the window's first frame rather than inside it, and blurs it on its own thread. The tab rail's, whose
+     * widening's first frame barely shows it; as the copy may come a frame or more after the next, the rail holds its
+     * film that weak until it has ([GlassSource.copyOwed]). False, the default: copied before the window's first frame.
      */
     var backdropMayLag = false
 
