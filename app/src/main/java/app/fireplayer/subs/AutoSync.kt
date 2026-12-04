@@ -282,6 +282,11 @@ class AutoSync(
         val listenAhead: Boolean = false,
         /** With [relearnAtMs]: Resync, so the delay in use was turned down; else auto sync was turned on ([turnOn]). */
         val rejectInUse: Boolean = true,
+        /**
+         * With [relearnAtMs]: a delay auto sync found for these very subtitles before and saved ([backingOf]), which a
+         * search landing on it is sure of sooner. Never simply the delay in use; none after Check sync.
+         */
+        val backingMs: Long? = null,
         /** The talking's fine-tuning of the film's own track [trimTrack] found before ([trimMs]), put in again on it. */
         val trimTrack: String? = null,
         val trimMs: Long = 0,
@@ -440,6 +445,10 @@ class AutoSync(
             onChanged()
             return
         }
+        // Turned on (not asked to check): what auto sync found for these very subtitles before, where the film is, may
+        // back the search. Read before it's forgotten below; nothing else about the delay in use counts.
+        val backing = backingOf(asked, byHand || prefs.handDelayMs(savedKey()) != null,
+            OffsetTracker.restore(prefs.syncedSegments(savedKey()), prefs.syncedDelayMs(savedKey()))?.let { OffsetTracker.delayAt(it, at) })
         stopListening()
         clearMapping()
         stopHolding()
@@ -456,7 +465,8 @@ class AutoSync(
         prefs.forgetHandDelay(savedKey())
         resyncRelearn = asked
         // Check sync looks afresh from the delay in use; pressed again soon after, it's turned down.
-        if (lines == null) loadLines(f) { start(relearnAtMs = at, rejectInUse = again) } else start(relearnAtMs = at, rejectInUse = again)
+        if (lines == null) loadLines(f) { start(relearnAtMs = at, rejectInUse = again, backingMs = backing) }
+        else start(relearnAtMs = at, rejectInUse = again, backingMs = backing)
     }
 
     /** The delay was changed by hand: auto sync stays out of it for this subtitle, and the delay is kept for it. */
@@ -780,7 +790,7 @@ class AutoSync(
     }
 
     /** Listens from what's known ([segments]), or for Resync afresh around [relearnAtMs]. */
-    private fun start(relearnAtMs: Long? = null, rejectInUse: Boolean = true) {
+    private fun start(relearnAtMs: Long? = null, rejectInUse: Boolean = true, backingMs: Long? = null) {
         val l = lines ?: return
         val k = key ?: return
         if (l.lines.size < 20 || byHand) return
@@ -819,6 +829,7 @@ class AutoSync(
             preferred = preferred,
             listenAhead = ahead,
             rejectInUse = rejectInUse,
+            backingMs = backingMs.takeIf { relearnAtMs != null && !rejectInUse },
             trimTrack = trim?.first,
             trimMs = trim?.second ?: 0L,
         )
@@ -1222,7 +1233,7 @@ class AutoSync(
         }
 
         /** Listening from here on, carrying on from what's known ([why] for the log and the panel). */
-        fun toSpeech(current: Job, why: String, known: List<OffsetTracker.Segment>, centerMs: Long = current.centerMs) {
+        fun toSpeech(current: Job, why: String, known: List<OffsetTracker.Segment>, centerMs: Long = current.centerMs, keepPrior: Boolean = true) {
             Log.i(TAG, "listening instead of lining up with the film's subtitles ($why)")
             reference = null
             trackKey = null
@@ -1233,9 +1244,11 @@ class AutoSync(
             trimMs = 0
             trimCandidate = null
             mode = Mode.SPEECH
-            // With nothing found yet, the last episode's delay is still tried first (as before the film's subtitles were).
+            // With nothing found yet, the last episode's delay is still tried first (as before the film's subtitles were),
+            // unless the film's own subtitles were lined up against and it didn't hold there ([keepPrior] false: no delay
+            // fitted them, or the talking turned them down): then the talking finds it with nothing taken on trust.
             tracker = OffsetTracker(current.lines, known, centerMs, if (known.isEmpty()) OffsetTracker.RANGE_MS else current.rangeMs,
-                knownJumps = current.jumps, priorMs = current.priorMs.takeIf { known.isEmpty() && current.relearnAtMs == null })
+                knownJumps = current.jumps, priorMs = current.priorMs.takeIf { keepPrior && known.isEmpty() && current.relearnAtMs == null })
             cursor = -1.0
             played = 0
             stepAt = 0
@@ -1605,7 +1618,7 @@ class AutoSync(
             val key = trackKey ?: return
             dropped = key
             main.post { trackDropped(current, key) }
-            toSpeech(current, why, emptyList(), res.delayMs)
+            toSpeech(current, why, emptyList(), res.delayMs, keepPrior = false)
             main.post { if (current.generation == generation) setState(state, "The film's own subtitles didn't match the speech, so it goes by the speech now.") }
         }
 
@@ -1705,7 +1718,7 @@ class AutoSync(
                     // after where it was pressed, so the delay turned down doesn't come back on that.
                     val heardTo = if ((aheadState == Ahead.ON || aheadWasOn) && speechAhead.runFromMs >= 0) speechAhead.edgeMs else -1L
                     aheadWasOn = false
-                    relearn?.let { t.relearn(it, current.centerMs, timeline, heardTo, reject = current.rejectInUse) }
+                    relearn?.let { t.relearn(it, current.centerMs, timeline, heardTo, reject = current.rejectInUse, backingMs = current.backingMs) }
                     tracker = t
                     // Resync tries at once, with what was heard already.
                     stepAt = if (relearn != null) -TRY_EVERY_FRAMES else 0
@@ -1838,7 +1851,7 @@ class AutoSync(
                                             jobRef.compareAndSet(current, null)
                                             main.post { notFound(current) }
                                         } else {
-                                            toSpeech(current, "no delay fits", trimmed(tr.segments))
+                                            toSpeech(current, "no delay fits", trimmed(tr.segments), keepPrior = false)
                                         }
                                         break
                                     }
@@ -2568,7 +2581,6 @@ class AutoSync(
         private const val JUMP_CHECK_SHOW_MS = 6 * 60_000L
         private val READABLE_PCM = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
 
-        /** How long syncing took, for the panel: "14 s", or "2 min" from 100 s on. */
         /**
          * How a first delay was come by, for the log's "sync timing" lines, from the tracker's note on the decision:
          * the delay from before proven by the talking ("prior confirmed"), or found with nothing to go on.
@@ -2592,6 +2604,15 @@ class AutoSync(
                 "$method: ${SyncMatcher.formatShift(delayMs)}"
         }
 
+        /**
+         * The delay a search may be backed by when auto sync starts afresh with a delay in use ([resync]): only
+         * [savedMs], what auto sync itself found for these very subtitles before and saved, where the film is now. None
+         * when the viewer [asked] for the check (Check sync: the delay in use is in doubt), nor when the delay is the
+         * viewer's own ([byHand]). The delay merely in use (0, old, set by hand, put in by a search) never counts.
+         */
+        fun backingOf(asked: Boolean, byHand: Boolean, savedMs: Long?): Long? = savedMs.takeIf { !asked && !byHand }
+
+        /** How long syncing took, for the panel: "14 s", or "2 min" from 100 s on. */
         fun tookText(ms: Long): String {
             val s = Math.round(ms / 1000.0).coerceAtLeast(1L)
             return if (s < 100) "$s s" else "${Math.round(ms / 60_000.0)} min"
