@@ -193,6 +193,23 @@ class SpareRulesTest {
         assertEquals(0L, SpareRules.stillWait(cap, lastKey, cap, since))
     }
 
+    @Test fun stillTasksRunAGapApartHoweverTheyWereAskedFor() {
+        // The screen is still (key long ago, no frame for a while): a task that just ran keeps the next one off for
+        // STILL_GAP_MS, even when it's asked for afresh from outside (a decode ahead finishing with nothing drawn).
+        val key = now - 60_000L
+        val ran = now - 10
+        assertEquals(SpareRules.STILL_GAP_MS - 10, SpareRules.stillWait(now, key, 0L, now, ran))
+        assertEquals(0L, SpareRules.stillWait(ran + SpareRules.STILL_GAP_MS, key, 0L, now, ran))
+        // None run yet: no gap to keep.
+        assertEquals(0L, SpareRules.stillWait(now, key, 0L, now, 0L))
+        // A longer wait (the key's, the frames') still wins.
+        assertEquals(SpareRules.STILL_KEY_MS, SpareRules.stillWait(now, now, 0L, now, ran))
+        assertEquals(SpareRules.STILL_FRAME_MS, SpareRules.stillWait(now, key, now, now, ran))
+        // Past the most a moving screen holds work off, the gap is still kept.
+        val late = now + SpareRules.STILL_MAX_MS
+        assertEquals(SpareRules.STILL_GAP_MS - 5, SpareRules.stillWait(late, key, late, now, late - 5))
+    }
+
     @Test fun theLogLineSaysCountsOnly() {
         assertEquals("2 pages, 1 titles, 9 MiB pictures", SpareRules.letGoOf(listOf(2 to "pages", 1 to "titles", 0 to "glass"), 9L shl 20))
         assertEquals("", SpareRules.letGoOf(listOf(0 to "pages"), 1000L))

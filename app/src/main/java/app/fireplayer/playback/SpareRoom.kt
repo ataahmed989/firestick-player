@@ -47,6 +47,8 @@ object SpareRules {
     const val STILL_FRAME_MS = 100L
     /** A screen that keeps drawing (something moving at rest) holds such work off no longer than this, once it's due. */
     const val STILL_MAX_MS = 1_500L
+    /** Such tasks run at least this far apart (about three frames), however they were asked for. */
+    const val STILL_GAP_MS = 50L
     /** Free memory over Fire OS's low mark needed to stay spare. */
     const val MIN_ROOM = 128L shl 20
     /**
@@ -128,14 +130,18 @@ object SpareRules {
      * How long work for a still screen waits at [now], ms (0: now): until [STILL_KEY_MS] after the last key ([keyAt]),
      * then until no frame has been drawn for [STILL_FRAME_MS] ([drawnAt], the last), but no longer than [STILL_MAX_MS]
      * after it came due: asked for ([since]) and the key's wait over. A key held down a long while still has its row's
-     * glide waited for once it's let go. Times are uptime ms.
+     * glide waited for once it's let go. Never sooner than [STILL_GAP_MS] after the last such task ran ([ranAt]; 0:
+     * none). Times are uptime ms.
      */
-    fun stillWait(now: Long, keyAt: Long, drawnAt: Long, since: Long): Long {
+    fun stillWait(now: Long, keyAt: Long, drawnAt: Long, since: Long, ranAt: Long = 0L): Long {
         val keyDone = keyAt + STILL_KEY_MS
-        if (keyDone > now) return keyDone - now
         val afterFrame = drawnAt + STILL_FRAME_MS - now
-        if (afterFrame <= 0) return 0L
-        return max(0L, min(afterFrame, max(since, keyDone) + STILL_MAX_MS - now))
+        val wait = when {
+            keyDone > now -> keyDone - now
+            afterFrame <= 0 -> 0L
+            else -> max(0L, min(afterFrame, max(since, keyDone) + STILL_MAX_MS - now))
+        }
+        return if (ranAt > 0L) max(wait, ranAt + STILL_GAP_MS - now) else wait
     }
 
     /** Going from [from] to [to] lets go of the extras. */
@@ -219,6 +225,8 @@ object SpareRoom {
     private val still = ArrayDeque<Runnable>()
     private var stillSince = 0L
     private var drawnAt = 0L
+    /** When the last of that work ran: the next waits [SpareRules.STILL_GAP_MS] after it, however it was asked for. */
+    private var stillRanAt = 0L
     private val main by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
 
     private val settle = Runnable { onSettle() }
@@ -383,7 +391,8 @@ object SpareRoom {
      * [task] once, while spare, as soon as the screen is still: [SpareRules.STILL_KEY_MS] after the last key and no frame
      * drawn for [SpareRules.STILL_FRAME_MS] ([SpareRules.stillWait]). For spare work that should follow a move closely but
      * never land in one: decoding ahead (a picture thread's work beside the frames), a picture sent to the graphics chip.
-     * One at a time, a little apart. Forgotten at a busy edge. Main thread.
+     * One at a time, a little apart ([SpareRules.STILL_GAP_MS], kept in [onStill], so asking now never cuts it short).
+     * Forgotten at a busy edge. Main thread.
      */
     fun whenStill(task: Runnable) {
         if (state != SpareRules.State.SPARE) return
@@ -408,17 +417,19 @@ object SpareRoom {
             return
         }
         val now = now()
-        val wait = SpareRules.stillWait(now, keyAt, drawnAt, stillSince)
+        val wait = SpareRules.stillWait(now, keyAt, drawnAt, stillSince, stillRanAt)
         if (wait > 0) {
+            main.removeCallbacks(stillPoke)
             main.postAtTime(stillPoke, now + wait)
             return
         }
         val task = still.removeFirst()
         Perf.trace("spare still") { task.run() }
+        stillRanAt = now()
         if (still.isNotEmpty()) {
-            stillSince = now()
+            stillSince = stillRanAt
             main.removeCallbacks(stillPoke)
-            main.postAtTime(stillPoke, now() + STILL_GAP_MS)
+            main.postAtTime(stillPoke, stillRanAt + SpareRules.STILL_GAP_MS)
         }
     }
 
@@ -607,8 +618,6 @@ object SpareRoom {
 
     /** Quiet tasks run at least this far apart, so none of them makes a frame late after another. */
     private const val QUIET_GAP_MS = 1_000L
-    /** Tasks for a still screen run at least this far apart (about three frames). */
-    private const val STILL_GAP_MS = 50L
     /** Sound is read again this long after it changed (one read for a burst of changes) or after a key. */
     private const val SOUND_WAIT_MS = 1_000L
 }
