@@ -92,6 +92,17 @@ class GlassStyleTest {
         assertTrue(GlassStyle.STILL_WAIT_MS <= 250L)
     }
 
+    @Test fun aButtonsDrawingBakedAheadGoesInEvenWhenTheCacheIsFull() {
+        val max = 12 shl 20
+        // Room left: anything that fits.
+        assertTrue(GlassBakes.aheadFits(used = 0, max = max, bytes = 3 shl 20))
+        // Full of the windows' panes: a title button's focused pill (some 130 KB) still goes in, pushing out the oldest.
+        assertTrue(GlassBakes.aheadFits(used = max, max = max, bytes = 282 * 116 * 4))
+        // A large drawing never pushes a real one out.
+        assertFalse(GlassBakes.aheadFits(used = max - (1 shl 20), max = max, bytes = 2 shl 20))
+        assertFalse(GlassBakes.aheadFits(used = max, max = max, bytes = max / GlassBakes.AHEAD_SHARE + 1))
+    }
+
     @Test fun aFrameWaitsForTheRailsCopyOnlyAMoment() {
         assertTrue(GlassStyle.COPY_JOIN_MS in 1L..4L)
     }

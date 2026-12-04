@@ -11,9 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * Spare time only ([SpareRoom]), Glass look only: the title page's buttons' glass drawings (its pills and its round
  * buttons, plain and chosen) are baked ahead on a thread of their own, so the first title page opened doesn't bake
  * them while it opens (some 17 ms on a Fire TV Stick 4K Max). [shapes] says which: each kind and its size in px,
- * worked out where the buttons are laid out. A drawing is only put where none is yet and only if it fits without
- * pushing a real one out ([GlassBakes.putAhead]); the ones nothing drew go when spare time ends ([spareOff]), and are
- * baked again in the next spare time (after a film, say, whose start let go of them). Main thread, but the baking.
+ * worked out where the buttons are laid out. A drawing is only put where none is yet, and pushes out the ones drawn
+ * least recently only because it's small ([GlassBakes.aheadFits]); the ones nothing drew go when spare time ends
+ * ([spareOff]), and are baked again in the next spare time (after a film, say, whose start let go of them). Main
+ * thread, but the baking.
  */
 class GlassPrebake(
     private val density: Float,

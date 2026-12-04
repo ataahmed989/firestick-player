@@ -648,15 +648,31 @@ internal object GlassBakes {
     fun bakeAhead(a: Ahead): Bitmap = Baker(a.density).glass(a.kind, a.focused, a.w, a.h, a.pad, a.look, a.tint)
 
     /**
-     * Puts [bitmap], baked ahead for [a]: only while its key is still absent, and only if it fits without pushing a
-     * real drawing out. Whether it was put. Main thread.
+     * Puts [bitmap], baked ahead for [a]: only while its key is still absent, and only if it fits ([aheadFits]). Whether
+     * it was put. Main thread.
      */
     fun putAhead(a: Ahead, bitmap: Bitmap): Boolean {
-        if (has(a) || cache.size() + bitmap.byteCount > cache.maxSize()) return false
+        if (has(a)) return false
+        if (!aheadFits(cache.size(), cache.maxSize(), bitmap.byteCount)) {
+            Perf.log { "glass prebake ${a.kind.name.lowercase()}${if (a.focused) " focused" else ""} ${a.w}x${a.h} left out: no room" }
+            return false
+        }
         cache.put(a.key, bitmap)
         prebaked += a.key
         return true
     }
+
+    /**
+     * Whether a drawing of [bytes] baked ahead may go into the cache holding [used] of [max]: when it fits without
+     * pushing a real drawing out; or when it's small (a title page button's, some 50-150 KB: at most [max] /
+     * [AHEAD_SHARE]), pushing out the drawings least recently drawn, as baking it on the spot would anyway. A full cache
+     * (the windows' large panes) then doesn't leave the first title page opened to bake its focused button on the main
+     * thread as it opens (6-7 ms on a Fire TV Stick 4K Max).
+     */
+    fun aheadFits(used: Int, max: Int, bytes: Int): Boolean = used + bytes <= max || bytes <= max / AHEAD_SHARE
+
+    /** A drawing baked ahead this small a share of the cache, or smaller, may push out older ones ([aheadFits]). */
+    const val AHEAD_SHARE = 32
 
     /** Spare time ended: the drawings baked ahead that nothing drew go. How many. Main thread. */
     fun dropPrebaked(): Int {
