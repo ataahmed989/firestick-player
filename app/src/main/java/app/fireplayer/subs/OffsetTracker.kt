@@ -209,6 +209,9 @@ class OffsetTracker(
     // talking up to [priorFloorMs] went into a look at it that wasn't borne out.
     private var priorTried: Tried? = null
     private var priorFloorMs = -1L
+    // The delay a search's best may land on to be kept at once ([backedAtOnce]): the last episode's ([priorMs]), or
+    // the one in use when auto sync was turned on ([relearn] without reject). Null once Resync turned it down.
+    private var backingMs: Long? = priorMs
     // Changes found after a jump past them, by where the new delay starts: where the change may begin (the start of the
     // stretch before it never heard). Once that stretch is heard, the change is placed in it ([refine]).
     private val open = java.util.TreeMap<Long, Long>()
@@ -620,6 +623,8 @@ class OffsetTracker(
         guessFloorMs = -1
         polishFromMs = -1
         priorTried = null
+        // Turned on with a delay in use (nobody said it's wrong): a search landing on it is borne out sooner.
+        backingMs = if (reject) null else centerMs
         open.clear()
         openHeard.clear()
         lastCheckToMs = -1
@@ -758,6 +763,50 @@ class OffsetTracker(
             "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)")
     }
 
+    /**
+     * A search's best [res] that isn't sure on its own, but is the delay from before ([backingMs]: the last episode's,
+     * or the one in use when auto sync was turned on) to within [GUESS_SLACK_MS]: of the thousands of shifts tried,
+     * the best being that very one by chance is a few in a thousand. With as much talking and as many lines as any
+     * sure match needs, a fair overlap ([MIN_GUESS_R]) and standing out some ([BACKED_Z]), it's worth the second proof
+     * ([backedAtOnce]). A delay Resync turned down backs nothing, nor is this used on the film's own subtitles (sure
+     * there on a few lines anyway).
+     */
+    private fun priorBacked(res: SyncMatcher.Result): Boolean {
+        val prior = backingMs ?: return false
+        if (clean || rejectedMs != null) return false
+        return abs(res.delayMs - prior) <= GUESS_SLACK_MS && res.r >= MIN_GUESS_R && res.z >= BACKED_Z &&
+            res.speechMs >= MIN_TALK_MS && res.lines >= BACKED_LINES
+    }
+
+    /**
+     * The first delay kept on one look that isn't sure by itself, because three things agree on the delay from before
+     * ([priorBacked]): the search of everything heard ([res], every shift in reach) has its best there, and so has each
+     * half of the talking on its own (two stretches that share nothing, as two matches in a row), each the best of every
+     * shift within [BACKED_NEAR_MS] of it, with talking and lines enough and a fair overlap. It must fit the latest
+     * talking too. Where music blurs the talking, a search sure by itself takes minutes more of it. Null when not all of
+     * that holds: the search goes on as ever, nothing else changed by having looked. Costs two short matches (a ninth
+     * of a search's work together), and only on a look whose best is that delay.
+     */
+    private fun backedAtOnce(tl: SpeechTimeline, res: SyncMatcher.Result, from: Long, now: Long): Decision? {
+        val prior = backingMs ?: return null
+        if (!priorBacked(res) || abs(res.delayMs - learnCenterMs) > learnRangeMs - EDGE_MS) return null
+        if (!fitsLatest(tl, res.delayMs, from, now)) return null
+        val m = talkFrom(tl, now, talkingMs(tl, from, now) / 2)
+        if (m <= from) return null
+        for ((a, b) in listOf(from to m, m to now)) {
+            if (talkingMs(tl, a, b) < BACKED_HALF_TALK_MS || lines.onScreen(res.delayMs, a, b) < BACKED_HALF_LINES) return null
+            val h = SyncMatcher.heard(tl.speech, tl.heard, frame(a), frame(b) + 1) ?: return null
+            val half = SyncMatcher.match(h, lines, prior, BACKED_NEAR_MS)
+            if (abs(half.delayMs - prior) > GUESS_SLACK_MS || half.r < MIN_GUESS_R) return null
+        }
+        map.add(Segment(0, res.delayMs))
+        candidate = null
+        suspectMs = -1
+        rejectedMs = null
+        checked(tl, res.delayMs, from, now, exactly = false)
+        return Decision(Outcome.LEARNED, segments, res.delayMs, now, from, now, res, Double.NaN, "$BACKED, on each half of the talking too")
+    }
+
     private fun learnStep(tl: SpeechTimeline, now: Long): Decision {
         val c = candidate
         val from = maxOf(0L, suspectMs, now - LEARN_WINDOW_MS, c?.fitsFromMs ?: 0L)
@@ -783,6 +832,8 @@ class OffsetTracker(
         // Not sure of the whole stretch: a break inside it (a bumper: the talking before and after it fits delays a second
         // or two apart) blurs both, until the stretch has moved on past it, minutes later. The latest part alone, after
         // where such a break would be, is looked at too: sure of it, that's what's gone by (confirmed as any first delay).
+        // Not sure of it, but its best is the delay from before, and each half's too: kept at once ([backedAtOnce]).
+        if (!sure(res, learnCenterMs, learnRangeMs)) backedAtOnce(tl, res, from, now)?.let { return it }
         if (!clean && !sure(res, learnCenterMs, learnRangeMs)) {
             for (span in LEARN_RECENT_MS) {
                 val recentFrom = now - span
@@ -1806,6 +1857,15 @@ class OffsetTracker(
         private const val GUESS_SLACK_MS = 300L
         private const val GUESS_REFINE_MS = 1_000L
         private const val GUESS_PRIOR_R = 0.02
+        // A search's best on the delay from before ([priorBacked]): how far it must stand out, on how many lines; and
+        // each half of the talking ([backedAtOnce]): how much of it, how many lines, searched how far either side.
+        private const val BACKED_Z = 3.0
+        private const val BACKED_LINES = 12
+        private const val BACKED_HALF_TALK_MS = 15_000L
+        private const val BACKED_HALF_LINES = 5
+        private const val BACKED_NEAR_MS = NEAR_MS
+        /** In a decision's note when the delay from before backed it ([backedAtOnce]). */
+        const val BACKED = "the delay from before agreeing"
         private const val POLISH_TALK_MS = 90_000L
         private const val GUESS_SAME_MS = 300L
         private const val GUESS_MAX = 8

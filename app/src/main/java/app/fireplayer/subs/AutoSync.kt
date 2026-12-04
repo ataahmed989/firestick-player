@@ -202,6 +202,8 @@ class AutoSync(
     // Finding the first delay: the one sure once, put in use while it's confirmed ([tentative]), and since when.
     private var tentativeMs: Long? = null
     private var tentativeAt = 0L
+    // When listening for these subtitles began (the lines read, the worker started), for the log's "sync timing".
+    private var listenAt = 0L
     // Resync pressed with nothing kept (found afresh): checking again until it's found ([rechecking]).
     private var resyncRelearn = false
 
@@ -322,6 +324,7 @@ class AutoSync(
         clearMapping()
         stopHolding()
         startedAt = 0
+        listenAt = 0L
         syncedInMs = null
         tentativeMs = null
         tentativeAt = 0L
@@ -387,6 +390,7 @@ class AutoSync(
                 moveDelay(prior * 1000)
             }
             setState(State.LISTENING, "From the last episode (${SyncMatcher.formatShift(prior)}), checking…")
+            Log.i(TAG, "sync timing: the last episode's delay (${SyncMatcher.formatShift(prior)}) in use straight away, kept until the talking decides")
         } else if (embedded != null && syncWith() != SPEECH) {
             // Nothing to go on: the first lines wait a moment for the film's own subtitles, if it has any.
             holding = true
@@ -781,6 +785,7 @@ class AutoSync(
         val k = key ?: return
         if (l.lines.size < 20 || byHand) return
         val gen = ++generation
+        if (listenAt == 0L || relearnAtMs != null) listenAt = SystemClock.elapsedRealtime()
         val known = if (relearnAtMs == null) segments else emptyList()
         val jumps = showKey()?.let { prefs.showJumps(it) } ?: emptyList()
         val choice = syncWith()
@@ -1153,7 +1158,8 @@ class AutoSync(
                     val dd = if (onTrack && trimMs != 0L) {
                         OffsetTracker.Decision(d.outcome, trimmed(d.segments), d.delayMs + trimMs, d.atMs, d.fromMs, d.toMs, d.result, d.rHere, d.note)
                     } else d
-                    main.post { decided(current, dd, b, how) }
+                    val method = methodOf(d.note, onTrack)
+                    main.post { decided(current, dd, b, how, method) }
                 }
                 Outcome.KEPT -> {
                     val b = basisNow()
@@ -1175,7 +1181,8 @@ class AutoSync(
                     toldTentative = t
                     val how = if (onTrack) "the film's own subtitles" else if (ahead) "the speech heard ahead" else "the speech where the film plays"
                     val inUse = t + if (onTrack) trimMs else 0L
-                    main.post { tentative(current, inUse, how) }
+                    val method = methodOf(d.note, onTrack)
+                    main.post { tentative(current, inUse, how, method) }
                 }
             }
             // After a jump: the delay a quick look found is in use at once, from where the jump landed, until the film
@@ -1226,8 +1233,9 @@ class AutoSync(
             trimMs = 0
             trimCandidate = null
             mode = Mode.SPEECH
+            // With nothing found yet, the last episode's delay is still tried first (as before the film's subtitles were).
             tracker = OffsetTracker(current.lines, known, centerMs, if (known.isEmpty()) OffsetTracker.RANGE_MS else current.rangeMs,
-                knownJumps = current.jumps)
+                knownJumps = current.jumps, priorMs = current.priorMs.takeIf { known.isEmpty() && current.relearnAtMs == null })
             cursor = -1.0
             played = 0
             stepAt = 0
@@ -2301,7 +2309,7 @@ class AutoSync(
      * not saved, while the next looks confirm it (then it's kept as found) or find another, which takes over the same
      * way. Undo puts back the delay from before.
      */
-    private fun tentative(current: Job, ms: Long, how: String) {
+    private fun tentative(current: Job, ms: Long, how: String, method: String = "") {
         if (current.generation != generation || byHand || segments.isNotEmpty() || state == State.SYNCED) return
         val now = SystemClock.elapsedRealtime()
         val was = tentativeMs
@@ -2310,6 +2318,7 @@ class AutoSync(
             if (startedAt > 0) {
                 Log.i(TAG, "in use after ${"%.1f".format(java.util.Locale.ROOT, (now - startedAt) / 1000.0)} s, confirming: " +
                     "${SyncMatcher.formatShift(ms)}, sure once by $how")
+                Log.i(TAG, timingLine("estimate", now - listenAt, now - startedAt, method, ms))
             }
         }
         tentativeMs = ms
@@ -2348,7 +2357,7 @@ class AutoSync(
      * On the main thread: a delay found (the first, one after a break, or a fine-tuning), put in and kept; [b]: what it
      * was found against.
      */
-    private fun decided(current: Job, d: OffsetTracker.Decision, b: Basis, how: String) {
+    private fun decided(current: Job, d: OffsetTracker.Decision, b: Basis, how: String, method: String = "") {
         if (current.generation != generation || byHand || d.segments.isEmpty()) return
         basis = b
         // After a jump (its check on, or its quick delay in use): how long it took from there; that delay is kept now,
@@ -2373,6 +2382,9 @@ class AutoSync(
             syncedInMs = now - startedAt
             Log.i(TAG, "first delay in ${"%.1f".format(java.util.Locale.ROOT, took / 1000.0)} s since auto sync started for these subtitles, by $how" +
                 if (inUse) " (in use since, confirmed ${"%.1f".format(java.util.Locale.ROOT, (now - startedAt) / 1000.0)} s)" else "")
+            // No look was sure before this one (the last episode's delay borne out, say): it's the estimate too.
+            if (!inUse) Log.i(TAG, timingLine("estimate", now - listenAt, now - startedAt, method, d.segments[0].delayMs))
+            Log.i(TAG, timingLine("sure", now - listenAt, now - startedAt, method, d.segments[0].delayMs))
         }
         tentativeMs = null
         tentativeAt = 0L
@@ -2557,6 +2569,29 @@ class AutoSync(
         private val READABLE_PCM = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
 
         /** How long syncing took, for the panel: "14 s", or "2 min" from 100 s on. */
+        /**
+         * How a first delay was come by, for the log's "sync timing" lines, from the tracker's note on the decision:
+         * the delay from before proven by the talking ("prior confirmed"), or found with nothing to go on.
+         */
+        fun methodOf(note: String, onTrack: Boolean): String = when {
+            onTrack -> if ("the last episode's delay" in note) "prior confirmed, the film's own subtitles" else "the film's own subtitles"
+            "the last episode's delay" in note -> "prior confirmed, short look"
+            OffsetTracker.BACKED in note -> "prior confirmed, full search agreeing"
+            "sentence starts" in note -> "full search, sentence starts"
+            "the same best" in note -> "full search, steady"
+            else -> "full search"
+        }
+
+        /**
+         * The log line the TV's timing is read from: [what] ("estimate": a delay first put in use; "sure": confirmed)
+         * after [listenedMs] of listening, [sinceChosenMs] after the subtitles were chosen, by [method].
+         */
+        fun timingLine(what: String, listenedMs: Long, sinceChosenMs: Long, method: String, delayMs: Long): String {
+            fun s(ms: Long) = "%.1f".format(java.util.Locale.ROOT, maxOf(ms, 0L) / 1000.0)
+            return "sync timing: $what after ${s(listenedMs)} s of listening (${s(sinceChosenMs)} s after the subtitle was chosen), " +
+                "$method: ${SyncMatcher.formatShift(delayMs)}"
+        }
+
         fun tookText(ms: Long): String {
             val s = Math.round(ms / 1000.0).coerceAtLeast(1L)
             return if (s < 100) "$s s" else "${Math.round(ms / 60_000.0)} min"
