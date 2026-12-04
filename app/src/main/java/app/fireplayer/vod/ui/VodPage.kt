@@ -2018,11 +2018,13 @@ class VodPage(
 
     /** The cards whose pictures are decoded ahead, nearest need first; one at a time ([pumpAhead]). */
     private val aheadCards = ArrayList<CardView>()
+    private val pumpTask = Runnable { pumpAhead() }
 
     /**
      * Spare time only: the cards the next moves would bind ([bindPictures]) have their pictures decoded into memory
      * ahead, with the very keys their binding uses, held only while nothing plays: the focused row's next two past its
-     * window, then the row just below the rows bound now, as it would be bound. Main thread.
+     * window, then the row just below the rows bound now, as it would be bound. Chosen now, decoded once the screen is
+     * still ([SpareRoom.whenStill]): never beside the frames of the move that chose them. Main thread.
      */
     private fun decodeAhead(vis: List<TitleRow>, k: Int, bound: Set<Int>) {
         aheadCards.clear()
@@ -2035,12 +2037,12 @@ class VodPage(
                 for (i in boundCards(row)) row.cardViewAt(i)?.let { aheadCards += it }
             }
         }
-        pumpAhead()
+        if (aheadCards.isNotEmpty()) SpareRoom.whenStill(pumpTask)
     }
 
     /**
      * The next picture to decode ahead, once nothing else is queued (a card's own picture always goes first): at most
-     * one at a time. [VodPages] calls it again as the queue empties. Main thread.
+     * one at a time. [VodPages] calls it again as the queue empties, once the screen is still. Main thread.
      */
     fun pumpAhead() {
         if (aheadCards.isEmpty()) return

@@ -38,6 +38,15 @@ object SpareRules {
     const val FILM_START_MAX_MS = 10_000L
     /** Work done in quiet moments waits this long after the last key press. */
     const val QUIET_MS = 2_000L
+    /**
+     * Spare work that may run soon after a move but never during one ([SpareRoom.whenStill]: the next pictures decoded
+     * ahead, a title's backdrop decoded and sent to the graphics chip): this long after the last key press...
+     */
+    const val STILL_KEY_MS = 300L
+    /** ... and once no frame has been drawn for this long (a row gliding, the page scrolling, the banner crossfading). */
+    const val STILL_FRAME_MS = 100L
+    /** A screen that keeps drawing (something moving at rest) holds such work off no longer than this, once it's due. */
+    const val STILL_MAX_MS = 1_500L
     /** Free memory over Fire OS's low mark needed to stay spare. */
     const val MIN_ROOM = 128L shl 20
     /**
@@ -113,6 +122,20 @@ object SpareRules {
         state == State.BUSY -> State.SETTLING
         state == State.SETTLING -> if (room == true && now - settleSince >= SETTLE_MS) State.SPARE else State.SETTLING
         else -> if (room == false) State.SETTLING else State.SPARE
+    }
+
+    /**
+     * How long work for a still screen waits at [now], ms (0: now): until [STILL_KEY_MS] after the last key ([keyAt]),
+     * then until no frame has been drawn for [STILL_FRAME_MS] ([drawnAt], the last), but no longer than [STILL_MAX_MS]
+     * after it came due: asked for ([since]) and the key's wait over. A key held down a long while still has its row's
+     * glide waited for once it's let go. Times are uptime ms.
+     */
+    fun stillWait(now: Long, keyAt: Long, drawnAt: Long, since: Long): Long {
+        val keyDone = keyAt + STILL_KEY_MS
+        if (keyDone > now) return keyDone - now
+        val afterFrame = drawnAt + STILL_FRAME_MS - now
+        if (afterFrame <= 0) return 0L
+        return max(0L, min(afterFrame, max(since, keyDone) + STILL_MAX_MS - now))
     }
 
     /** Going from [from] to [to] lets go of the extras. */
@@ -192,6 +215,10 @@ object SpareRoom {
     private val quiet = ArrayDeque<Runnable>()
     private var lastQuiet = 0L
     private var idleArmed = false
+    /** Work waiting for a still screen ([whenStill]), since when, and when Home last drew a frame ([frameDrawn]). */
+    private val still = ArrayDeque<Runnable>()
+    private var stillSince = 0L
+    private var drawnAt = 0L
     private val main by lazy(LazyThreadSafetyMode.NONE) { Handler(Looper.getMainLooper()) }
 
     private val settle = Runnable { onSettle() }
@@ -199,6 +226,7 @@ object SpareRoom {
     private val probe = Runnable { check() }
     private val soundProbe = Runnable { onSound() }
     private val quietPoke = Runnable { armQuiet() }
+    private val stillPoke = Runnable { onStill() }
     private val idler = MessageQueue.IdleHandler {
         idleArmed = false
         onIdle()
@@ -351,6 +379,49 @@ object SpareRoom {
         armQuiet()
     }
 
+    /**
+     * [task] once, while spare, as soon as the screen is still: [SpareRules.STILL_KEY_MS] after the last key and no frame
+     * drawn for [SpareRules.STILL_FRAME_MS] ([SpareRules.stillWait]). For spare work that should follow a move closely but
+     * never land in one: decoding ahead (a picture thread's work beside the frames), a picture sent to the graphics chip.
+     * One at a time, a little apart. Forgotten at a busy edge. Main thread.
+     */
+    fun whenStill(task: Runnable) {
+        if (state != SpareRules.State.SPARE) return
+        if (still.isEmpty()) stillSince = now()
+        if (task !in still) still.addLast(task)
+        main.removeCallbacks(stillPoke)
+        main.post(stillPoke)
+    }
+
+    /**
+     * Home drew a frame (its draw listener; every frame, so only the time is noted): work for a still screen waits for a
+     * pause in them ([whenStill]). Main thread.
+     */
+    fun frameDrawn() {
+        drawnAt = SystemClock.uptimeMillis()
+    }
+
+    private fun onStill() {
+        if (still.isEmpty()) return
+        if (!spare) {
+            still.clear()
+            return
+        }
+        val now = now()
+        val wait = SpareRules.stillWait(now, keyAt, drawnAt, stillSince)
+        if (wait > 0) {
+            main.postAtTime(stillPoke, now + wait)
+            return
+        }
+        val task = still.removeFirst()
+        Perf.trace("spare still") { task.run() }
+        if (still.isNotEmpty()) {
+            stillSince = now()
+            main.removeCallbacks(stillPoke)
+            main.postAtTime(stillPoke, now() + STILL_GAP_MS)
+        }
+    }
+
     private fun inputs() = SpareRules.Inputs(
         shellScreens = shellScreens,
         filmScreens = filmScreens,
@@ -482,8 +553,10 @@ object SpareRoom {
         main.removeCallbacks(recheck)
         main.removeCallbacks(quietPoke)
         main.removeCallbacks(soundProbe)
+        main.removeCallbacks(stillPoke)
         soundPosted = false
         quiet.clear()
+        still.clear()
         if (!SpareRules.releases(was, SpareRules.State.BUSY)) return@trace
         val before = ImageLoader.usedBytes()
         // In this order: the extras stop and let go (newest first), then the pictures held only for spare time go and
@@ -534,6 +607,8 @@ object SpareRoom {
 
     /** Quiet tasks run at least this far apart, so none of them makes a frame late after another. */
     private const val QUIET_GAP_MS = 1_000L
+    /** Tasks for a still screen run at least this far apart (about three frames). */
+    private const val STILL_GAP_MS = 50L
     /** Sound is read again this long after it changed (one read for a burst of changes) or after a key. */
     private const val SOUND_WAIT_MS = 1_000L
 }

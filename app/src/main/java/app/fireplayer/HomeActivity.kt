@@ -245,6 +245,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         SpareRoom.add(vodPages)
         SpareRoom.add(app.fireplayer.vod.ui.TitleWarm)
         SpareRoom.add(glassPrebake)
+        // Each frame Home draws is noted (its time only): spare work that waits for a still screen waits for a pause.
+        root.viewTreeObserver.addOnDrawListener { SpareRoom.frameDrawn() }
         settingsPage = buildSettingsPage()
         pages.addView(settingsPage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL).apply { leftMargin = tokens.dp(40) })
 

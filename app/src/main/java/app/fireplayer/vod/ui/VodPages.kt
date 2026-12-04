@@ -133,6 +133,11 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     /** Pages made ahead let go of at a busy edge, their views still to be taken out of the screen ([afterOff]). */
     private val leaving = ArrayList<VodPage>(PREBUILT.size)
     private val prebuild = Runnable { prebuildNext() }
+    /** The pictures' queue emptied: what's decoded ahead next, once the screen is still. */
+    private val pumpIdle = Runnable {
+        TitleWarm.pumpArt()
+        current?.pumpAhead()
+    }
 
     override val what = "pages"
 
@@ -143,11 +148,8 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     override fun spareOn() {
         SpareRoom.whenQuiet(prebuild)
         // As the pictures' queue empties: a title rested on has its backdrop decoded first, then the shown page's next
-        // moves' pictures, one at a time.
-        ImageLoader.onIdle = {
-            TitleWarm.pumpArt()
-            current?.pumpAhead()
-        }
+        // moves' pictures, one at a time, each once the screen is still (never beside a move's frames).
+        ImageLoader.onIdle = { SpareRoom.whenStill(pumpIdle) }
         current?.spareBegan()
     }
 

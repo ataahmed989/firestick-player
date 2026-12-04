@@ -17,9 +17,10 @@ import app.fireplayer.vod.hasImdbId
  * the page with them there. One after the other, each only once the one before is in: the details (kept where any
  * opening keeps them, the repository's few, [VodRepository.details]); then More Like This, on disk only
  * ([VodRepository.moreLikeThisAhead]: the title page reads it there); and the backdrop, decoded into memory and kept
- * only while spare ([ImageLoader.keepWhileSpare]), queued only once no picture is queued or on its way ([pumpArt]), so
- * it never holds up a card's own. The logo's bytes go on disk. Two titles at most: a third lets go of the oldest. A
- * busy edge stops it all ([spareOff]). Main thread.
+ * only while spare ([ImageLoader.keepWhileSpare]), queued only once the screen is still ([SpareRoom.whenStill]: its decode
+ * never runs beside a move's frames) and no picture is queued or on its way ([pumpArt]), so it never holds up a card's
+ * own. The logo's bytes go on disk. Two titles at most: a third lets go of the oldest. A busy edge stops it all
+ * ([spareOff]). Main thread.
  */
 object TitleWarm : SpareRoom.Extra {
     /** Focus resting this long on a card warms its title (a reading pace from card to card doesn't). */
@@ -42,6 +43,7 @@ object TitleWarm : SpareRoom.Extra {
     private val warms = ArrayDeque<Warm>()
     private val main = Handler(Looper.getMainLooper())
     private var pending: Runnable? = null
+    private val pumpTask = Runnable { pumpArt() }
 
     /** Focus is on [title]'s card: warmed after [REST_MS] if it's still there then, and spare. */
     fun rest(repo: VodRepository?, title: Title) {
@@ -74,7 +76,8 @@ object TitleWarm : SpareRoom.Extra {
                 // The backdrop the title page shows: the card's own, else the details' (decided once, as the page does).
                 w.art = title.background ?: d.title.background
                 (title.logo ?: d.title.logo)?.let { ImageLoader.prefetch(it) }
-                pumpArt()
+                // Decoded once the screen is still (focus may have moved on meanwhile: never beside a move's frames).
+                SpareRoom.whenStill(pumpTask)
             }
             // More Like This once the details are in (they share the meta and TMDB's details): never two at once.
             if (fresh && w.more == null) w.more = repo.moreLikeThisAhead(title) { _, _ -> }
@@ -83,7 +86,8 @@ object TitleWarm : SpareRoom.Extra {
 
     /**
      * The backdrop of the newest title warmed that waits for one, decoded now if no picture is queued or on its way
-     * (a card's own picture always goes first); else again when the queue empties ([ImageLoader.onIdle]). Main thread.
+     * (a card's own picture always goes first); else again when the queue empties ([ImageLoader.onIdle], once the screen
+     * is still). Called on a still screen ([SpareRoom.whenStill]). Main thread.
      */
     fun pumpArt() {
         if (warms.isEmpty() || !SpareRoom.spare) return

@@ -146,6 +146,53 @@ class SpareRulesTest {
         assertEquals(State.BUSY, SpareRules.next(State.SPARE, "bench", now, 0L, true))
     }
 
+    // ---- Work for a still screen (SpareRoom.whenStill) --------------------------------------------------------------
+
+    @Test fun stillWorkWaitsForTheKeyThenForThePauseInFrames() {
+        val key = now
+        // Just after a key: until STILL_KEY_MS after it, whatever the frames.
+        assertEquals(SpareRules.STILL_KEY_MS, SpareRules.stillWait(key, key, key, key))
+        assertEquals(100L, SpareRules.stillWait(key + SpareRules.STILL_KEY_MS - 100, key, 0L, key))
+        // Past that, the row still gliding (a frame just drawn): until no frame for STILL_FRAME_MS.
+        val t = key + SpareRules.STILL_KEY_MS + 200
+        assertEquals(SpareRules.STILL_FRAME_MS - 10, SpareRules.stillWait(t, key, t - 10, key))
+        // No frame for that long: now.
+        assertEquals(0L, SpareRules.stillWait(t, key, t - SpareRules.STILL_FRAME_MS, key))
+        assertEquals(0L, SpareRules.stillWait(t, key, 0L, key))
+    }
+
+    @Test fun aBannerCrossfadeWithNoKeyIsWaitedFor() {
+        // The banner turning by itself, long after the last key: work asked for at its start waits for it to end.
+        val since = now
+        val key = now - 60_000L
+        assertEquals(SpareRules.STILL_FRAME_MS, SpareRules.stillWait(since, key, since, since))
+        val mid = since + 600
+        assertEquals(SpareRules.STILL_FRAME_MS - 16, SpareRules.stillWait(mid, key, mid - 16, since))
+    }
+
+    @Test fun aScreenThatNeverStopsDrawingHoldsWorkOffOnlySoLong() {
+        val since = now
+        val key = now - 60_000L
+        val late = since + SpareRules.STILL_MAX_MS - 30
+        assertEquals(30L, SpareRules.stillWait(late, key, late, since))
+        assertEquals(0L, SpareRules.stillWait(since + SpareRules.STILL_MAX_MS, key, since + SpareRules.STILL_MAX_MS, since))
+        assertEquals(0L, SpareRules.stillWait(since + 5_000L, key, since + 5_000L, since))
+        // The key's own wait is never cut short.
+        assertEquals(SpareRules.STILL_KEY_MS, SpareRules.stillWait(since + 5_000L, since + 5_000L, since + 5_000L, since))
+    }
+
+    @Test fun workAskedForBeforeALongHeldKeyStillWaitsForTheGlideAfterIt() {
+        // Asked for at the first move of a key held for 4 s: once it's let go, the row's glide is still waited for,
+        // the most counted from when the key's wait ended, not from when it was asked for.
+        val since = now
+        val lastKey = since + 4_000L
+        val t = lastKey + SpareRules.STILL_KEY_MS + 100
+        assertEquals(SpareRules.STILL_FRAME_MS - 16, SpareRules.stillWait(t, lastKey, t - 16, since))
+        val cap = lastKey + SpareRules.STILL_KEY_MS + SpareRules.STILL_MAX_MS
+        assertEquals(10L, SpareRules.stillWait(cap - 10, lastKey, cap - 10, since))
+        assertEquals(0L, SpareRules.stillWait(cap, lastKey, cap, since))
+    }
+
     @Test fun theLogLineSaysCountsOnly() {
         assertEquals("2 pages, 1 titles, 9 MiB pictures", SpareRules.letGoOf(listOf(2 to "pages", 1 to "titles", 0 to "glass"), 9L shl 20))
         assertEquals("", SpareRules.letGoOf(listOf(0 to "pages"), 1000L))
