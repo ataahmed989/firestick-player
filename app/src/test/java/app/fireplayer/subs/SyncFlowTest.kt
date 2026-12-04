@@ -272,6 +272,52 @@ class SyncFlowTest {
     }
 
     @Test
+    fun givingUpSaysWhyOnceAndTellsSubtitlesTimedForAnotherSpeed() {
+        // Subtitles that run 25/23.976 too fast (timed for a film at 25 pictures a second, this one at 23.976), from a
+        // quarter of an hour in: the lines drift off by 2.5 s a minute, no delay fits, and it gives up. The log gets
+        // one line of numbers then (and one more only after it has begun afresh), and in it the lines stretched by
+        // 25/23.976 are what fits.
+        var gaveUp = 0
+        for (seed in 1L..8L) {
+            val film = FakeFilm.make(seed, minutes = 40, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY)
+            val fast = film.subs.scaled(23.976 / 25)
+            val p = Playback(film, OffsetTracker(fast), startMs = 15 * min)
+            p.play(15 * min + OffsetTracker.LEARN_MAX_MS + 2 * min)
+            // (A drifting file taken for right on some short stretch isn't this test's.)
+            if (p.decisions.any { it.outcome == Outcome.LEARNED }) continue
+            gaveUp++
+            val first = p.decisions.first { it.outcome == Outcome.GAVE_UP }
+            val told = p.decisions.mapNotNull { it.diagnosis }
+            assertEquals("seed $seed: $told", 1, told.size)
+            assertEquals(first.diagnosis, told[0])
+            assertTrue("seed $seed: ${told[0]}", told[0].startsWith("gave up, by the numbers: heard 360 s, ") && told[0].endsWith("best speed: ×25/23.976"))
+            // Only giving up carries it, and what was decided reads as it did.
+            assertTrue(p.decisions.all { it.diagnosis == null || it.outcome == Outcome.GAVE_UP })
+            assertTrue(first.toString(), "by the numbers" !in first.toString())
+            if (seed == 1L) println("  ${told[0]}")
+            p.tracker.learnAgain()
+            p.play(p.posMs + OffsetTracker.LEARN_MAX_MS + min)
+            if (p.decisions.none { it.outcome == Outcome.LEARNED }) assertEquals(2, p.decisions.mapNotNull { it.diagnosis }.size)
+        }
+        assertTrue("gave up in $gaveUp of 8", gaveUp >= 6)
+        // The right speed, lines that fit nowhere (another film's): no speed is made out to be the answer by standing
+        // far out, and what it costs, against an ordinary search of the same six minutes.
+        val film = FakeFilm.make(3, minutes = 20, delayMs = 1_300, pace = FakeFilm.TALKY)
+        val other = FakeFilm.make(103, minutes = 20, delayMs = 1_300, pace = FakeFilm.TALKY)
+        val p = Playback(film, OffsetTracker(other.subs))
+        p.play(6 * min)
+        var line = ""
+        val t0 = System.nanoTime()
+        repeat(20) { line = p.tracker.giveUpDiagnosis(p.timeline, 0, 6 * min) }
+        val t1 = System.nanoTime()
+        repeat(20) { SyncMatcher.match(SyncMatcher.heard(p.timeline.speech, p.timeline.heard, 0, 36_001)!!, other.subs, 0, SyncMatcher.RANGE_MS) }
+        val t2 = System.nanoTime()
+        println("  $line\n  the numbers at giving up: ${(t1 - t0) / 20_000_000.0} ms here, one search of the same six minutes ${(t2 - t1) / 20_000_000.0} ms")
+        assertEquals(line, 6, Regex("×[0-9./]+ \\S+ s r=").findAll(line.substringAfter("another speed")).count())
+        assertTrue(line, line.endsWith("best speed: none stands out"))
+    }
+
+    @Test
     fun theTimingLinesForTheLogSayHowLongAndHow() {
         assertEquals("sync timing: estimate after 12.3 s of listening (14.0 s after the subtitle was chosen), prior confirmed, short look: +1.3 s",
             AutoSync.timingLine("estimate", 12_300, 14_000, AutoSync.methodOf("the last episode's delay, borne out (z=3.1 since)", false), 1_300))

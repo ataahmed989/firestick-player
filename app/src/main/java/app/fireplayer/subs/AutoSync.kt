@@ -1144,6 +1144,8 @@ class AutoSync(
                 cost.matched(cpuMs)
                 Log.i(TAG, if (onTrack) "film's subtitles: $d${if (trimMs != 0L) " | fine-tuned by the talking ${SyncMatcher.formatShift(trimMs)}" else ""}"
                     else if (ahead) "ahead (playing ${OffsetTracker.clock(playheadMs)}): $d" else d.toString())
+                // Given up: the numbers that tell why (worked out with this look, so its time above includes them).
+                d.diagnosis?.let { Log.i(TAG, "$it | this look took $cpuMs ms of processor") }
             }
             when (d.outcome) {
                 Outcome.LEARNED, Outcome.MOVED, Outcome.TUNED -> {
