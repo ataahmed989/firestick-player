@@ -7,6 +7,12 @@ plugins {
 // the test build, but not debuggable and profileable from the shell, so the TV runs it as it runs a release (compiled
 // ahead, no debugger hooks) while Perfetto still sees its trace sections (app.fireplayer.ui.Perf, BuildConfig.BENCH).
 val bench = providers.gradleProperty("bench").orNull?.toBoolean() == true
+// -Pbench=true -PbenchId=<x> (letters and digits): one of several bench copies installed side by side, so two builds
+// are measured in one session under the same conditions (A/B runs, interleaved). Its own package, app.fireplayer.next.<x>,
+// with its own data, and its own name, "FP bench <x>". Ignored without -Pbench=true; every other build is unchanged.
+val benchId = providers.gradleProperty("benchId").orNull?.takeIf { bench && it.isNotEmpty() }?.also {
+    require(it.matches(Regex("[a-z][a-z0-9]*"))) { "benchId: lower-case letters and digits, starting with a letter" }
+}
 
 android {
     namespace = "app.fireplayer"
@@ -65,8 +71,15 @@ android {
                 isCrunchPngs = true
                 buildConfigField("boolean", "BENCH", "true")
             }
+            benchId?.let { id ->
+                applicationIdSuffix = ".next.$id"
+                manifestPlaceholders["benchId"] = id
+            }
         }
     }
+
+    // A side-by-side bench copy's name ("FP bench <x>"): a manifest laid over the debug one, only for -PbenchId.
+    if (benchId != null) sourceSets.getByName("debug").manifest.srcFile("bench/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

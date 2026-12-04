@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Laid over the test app's manifest only for a side-by-side bench copy (-Pbench=true -PbenchId=<x>, app/build.gradle.kts):
+    its own name in the TV's apps, so two copies measured in one session are told apart. Every other build never reads it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:label="FP bench ${benchId}"
+        tools:replace="android:label" />
+</manifest>
