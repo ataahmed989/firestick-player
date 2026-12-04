@@ -1,3 +1,6 @@
+Subtitle sync
+- Check sync now checks the timing afresh, instead of leaning on the last episode's delay.
+---
 Smoother browsing
 - The menu on the left opens smoothly with the Glass look.
 - Movies, TV Shows and title pages open faster.
