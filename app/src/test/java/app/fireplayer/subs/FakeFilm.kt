@@ -151,8 +151,7 @@ class FakeFilm private constructor(
  * Another subtitle file for the same film carries on with the [timeline] heard so far.
  */
 class Playback(
-    /** What's heard from here on; a test may change it mid-way (the same lines at another delay, say). */
-    var film: FakeFilm,
+    val film: FakeFilm,
     val tracker: OffsetTracker,
     private val formatHints: Boolean = true,
     val timeline: SpeechTimeline = SpeechTimeline(),

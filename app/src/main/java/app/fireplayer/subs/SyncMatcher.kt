@@ -134,7 +134,7 @@ object SyncMatcher {
     private const val MIN_LINES = 12
     // How sure is sure: the best overlap well above the rest (z), and the next best place clearly behind it.
     private const val MIN_Z = 4.5
-    const val MAX_RUNNER_UP = 0.8
+    private const val MAX_RUNNER_UP = 0.8
     // ...or the next best place far behind, even if the overlap swings a lot from shift to shift.
     private const val CLEAR_RUNNER_UP = 0.6
     private const val MIN_R = 0.15
