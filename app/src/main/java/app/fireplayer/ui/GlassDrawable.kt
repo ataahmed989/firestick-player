@@ -120,6 +120,13 @@ class GlassDrawable(
     var backdropNeed: ((root: android.view.ViewGroup, out: Rect) -> Boolean)? = null
 
     /**
+     * Its first frame after appearing may show the picture it has (or the dark fill) and the new copy from the next
+     * frame: so [PageGlass] makes that copy just after the frame rather than inside it. The tab rail's, whose widening's
+     * first frame barely shows it. False, the default: copied before the window's first frame.
+     */
+    var backdropMayLag = false
+
+    /**
      * Draws only the selected look, nothing while plain: a row inside a card of rows ([RowGroups]), where the card
      * draws the plain glass.
      */

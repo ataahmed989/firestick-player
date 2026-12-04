@@ -66,8 +66,9 @@ import kotlin.math.min
  * nothing else: nothing is laid out, measured, made or copied on the way.
  *
  * Classic: the classic dark fill, solid. Glass: the shared dark glass ([GlassStyle]); narrow, over the still wallpaper,
- * it is the tint alone, and widened over the page it shows the page behind it blurred ([PageGlass]), copied once
- * before the widening's first frame and let go when the collapse has ended.
+ * it is the tint alone, and widened over the page it shows the page behind it blurred ([PageGlass]): copied just after
+ * the widening's first frame (which shows the picture held, or the dark fill, at the little strength it has then), again
+ * once the page under it has settled, and let go when the collapse has ended.
  */
 class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
 
@@ -464,9 +465,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     /**
      * Wide with labels while focus is in the rail; icons only otherwise. The same window (or strip), drawn over the
      * page: its right edge moves out or back in one motion, the labels and the larger mark and name easing in and out
-     * with it. Widened, its glass shows the page behind it, blurred: copied once before the first frame of the motion
-     * (and again only if the page changes while the rail stays open); narrow, there is only the still wallpaper behind
-     * it and nothing is copied.
+     * with it. Widened, its glass shows the page behind it, blurred: copied just after the first frame of the motion
+     * (and again only once the page under it has changed and settled while the rail stays open); narrow, there is only
+     * the still wallpaper behind it and nothing is copied.
      */
     fun setExpanded(on: Boolean) {
         if (expanded == on) return
@@ -781,6 +782,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                     it.backdropOn = false
                     it.callback = this
                     it.backdropNeed = { root, out -> need(root, out) }
+                    // The widening's first frame shows its film at a fifth of its strength: the copy is made just
+                    // after that frame, not inside it.
+                    it.backdropMayLag = true
                 }
                 if (expanded) goLive()
             } else {
@@ -838,8 +842,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         }
 
         /**
-         * The rail starts to widen ([on]) or to collapse. Widening from rest, the page is copied before the frame now
-         * coming is drawn (the motion's first), and not again until the motion has ended. Collapsing, nothing more is
+         * The rail starts to widen ([on]) or to collapse. Widening from rest, the page is copied just after the frame
+         * now coming is drawn (the motion's first, which shows the picture held), and not again until the motion has
+         * ended. Collapsing, nothing more is
          * copied for the rail at once; the picture it has is drawn until the motion ends ([widened]). Widening again
          * before that, it keeps that picture rather than copy in the middle of a motion.
          */
@@ -1230,7 +1235,10 @@ object RailShape {
     const val LABEL_SLIDE_DP = 8f
     /** The blurred page fades in under the tint over this first share of the widening. */
     const val FILM_FULL = 0.2f
-    /** After the page was copied for the widening rail, it isn't copied again for this long: never in the motion. */
+    /**
+     * After the page was asked to be copied for the widening rail (just after its first frame), it isn't copied again
+     * for this long: never in the motion. A change under it then is copied once the page has settled.
+     */
     const val FILM_HOLD_MS = MOVE_MS + 120L
 
     /** The rail's width as it is drawn: the collapsed rail's to the widened rail's. */
