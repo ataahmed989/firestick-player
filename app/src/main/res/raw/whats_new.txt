@@ -1,3 +1,10 @@
+Smoother browsing
+- The menu on the left opens smoothly with the Glass look.
+- Movies, TV Shows and title pages open faster.
+- While nothing is playing, pages, posters and title details are made ready ahead, so they show at once.
+- As soon as anything plays, that is all let go of, so films and Live TV have the same memory as before.
+- Each profile now keeps its own search history.
+---
 Kids profiles
 - Turn on Kids profile in Edit profile: Home, Movies, TV Shows and Search then show only family films rated G or PG and shows rated TV-Y, TV-Y7 or TV-G.
 - In a kids profile, Live TV is hidden or shows only the groups you choose.

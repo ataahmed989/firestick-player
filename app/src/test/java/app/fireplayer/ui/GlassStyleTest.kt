@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -65,6 +66,45 @@ class GlassStyleTest {
         assertEquals(11_000L, GlassStyle.nextCaptureAt(now = 10_010L, capturedAt = 10_000L, perSec = 1))
         // Nonsense is read as the slowest setting, never as a division by nothing.
         assertEquals(11_000L, GlassStyle.nextCaptureAt(now = 10_010L, capturedAt = 10_000L, perSec = 0))
+    }
+
+    @Test fun aCopyDueOnAStillPageIsMadeAtOnce() {
+        // The page last changed long before: nothing to wait for.
+        assertNull(GlassStyle.stillAt(now = 10_500L, dueAt = 10_500L, lastChangeAt = 9_000L))
+        // It has held still exactly the settling time: now.
+        assertNull(GlassStyle.stillAt(now = 10_500L, dueAt = 10_500L, lastChangeAt = 10_500L - GlassStyle.SETTLE_MS))
+    }
+
+    @Test fun aCopyDueWhileThePageMovesWaitsForItToHoldStill() {
+        // The rail's case: due at +0.52 s while the card under it still shrinks (last change at +0.50 s): looked at again
+        // once it has held still, not copied part-way.
+        assertEquals(500L + GlassStyle.SETTLE_MS, GlassStyle.stillAt(now = 520L, dueAt = 520L, lastChangeAt = 500L))
+    }
+
+    @Test fun aPageThatNeverHoldsStillIsCopiedAWhileAfterItWasDue() {
+        // Changing every frame: copied STILL_WAIT_MS after it was due, never later.
+        val due = 1_000L
+        val latest = due + GlassStyle.STILL_WAIT_MS
+        assertEquals(latest, GlassStyle.stillAt(now = latest - 10L, dueAt = due, lastChangeAt = latest - 20L))
+        assertNull(GlassStyle.stillAt(now = latest, dueAt = due, lastChangeAt = latest - 1L))
+        assertNull(GlassStyle.stillAt(now = latest + 50L, dueAt = due, lastChangeAt = latest + 49L))
+        // The wait is short: a quarter of a second at most.
+        assertTrue(GlassStyle.STILL_WAIT_MS <= 250L)
+    }
+
+    @Test fun aButtonsDrawingBakedAheadGoesInEvenWhenTheCacheIsFull() {
+        val max = 12 shl 20
+        // Room left: anything that fits.
+        assertTrue(GlassBakes.aheadFits(used = 0, max = max, bytes = 3 shl 20))
+        // Full of the windows' panes: a title button's focused pill (some 130 KB) still goes in, pushing out the oldest.
+        assertTrue(GlassBakes.aheadFits(used = max, max = max, bytes = 282 * 116 * 4))
+        // A large drawing never pushes a real one out.
+        assertFalse(GlassBakes.aheadFits(used = max - (1 shl 20), max = max, bytes = 2 shl 20))
+        assertFalse(GlassBakes.aheadFits(used = max, max = max, bytes = max / GlassBakes.AHEAD_SHARE + 1))
+    }
+
+    @Test fun aFrameWaitsForTheRailsCopyOnlyAMoment() {
+        assertTrue(GlassStyle.COPY_JOIN_MS in 1L..4L)
     }
 
     @Test fun theNextCopyIsNeverInThePast() {

@@ -54,9 +54,10 @@ class IdMap(private val store: IdStore, private val clock: () -> Long, private v
 
     /**
      * The pairs Cinemeta's titles carry (`moviedb_id`), after its junk filters. Only new or changed ones are written,
-     * and ones past [HIT_KEPT_MS] (learnt again).
+     * and ones past [HIT_KEPT_MS] (learnt again). Without [remember] (a page made ahead in spare time), memory doesn't
+     * grow: pairs it doesn't hold go to the store alone, read from there as any id not asked about yet.
      */
-    fun learn(titles: List<Title>) {
+    fun learn(titles: List<Title>, remember: Boolean = true) {
         val now = clock()
         for (kind in Kind.entries) {
             val pairs = titles.filter { it.kind == kind && it.tmdbId != null && it.id.startsWith("tt") }
@@ -65,14 +66,18 @@ class IdMap(private val store: IdStore, private val clock: () -> Long, private v
                     val had = memory["${kind.type}|$tmdb"]
                     had == null || had.first != imdb || now - had.second >= HIT_KEPT_MS
                 }
-            if (pairs.isNotEmpty()) put(kind, pairs)
+            if (pairs.isNotEmpty()) put(kind, pairs, remember)
         }
     }
 
-    private fun put(kind: Kind, pairs: List<Pair<Int, String>>) {
+    private fun put(kind: Kind, pairs: List<Pair<Int, String>>, remember: Boolean = true) {
         val at = clock()
         val entries = pairs.map { (tmdb, imdb) -> Triple(tmdb, imdb, at) }
-        entries.forEach { (tmdb, imdb, t) -> memory["${kind.type}|$tmdb"] = imdb to t }
+        entries.forEach { (tmdb, imdb, t) ->
+            val key = "${kind.type}|$tmdb"
+            // Not kept: memory doesn't grow, but an answer held already (or "never asked") is brought up to date.
+            if (remember || memory.containsKey(key)) memory[key] = imdb to t
+        }
         writer.execute { runCatching { store.putIds(kind, entries) } }
     }
 

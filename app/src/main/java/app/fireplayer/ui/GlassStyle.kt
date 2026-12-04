@@ -38,6 +38,10 @@ object GlassStyle {
     const val SETTLE_MS = 120L
     /** The most copies a second while what's under a window keeps changing, whatever the Glass refresh setting. */
     const val MAX_REFRESH_PER_SEC = 2
+    /** A copy that has come due waits this long at most for what's under the window to hold still ([stillAt]), ms. */
+    const val STILL_WAIT_MS = 250L
+    /** A frame waits this long at most for the tab rail's copy still being blurred ([PageGlass]), ms. */
+    const val COPY_JOIN_MS = 4L
 
     // ---- Tint ---------------------------------------------------------------------------------------------------
 
@@ -294,5 +298,17 @@ object GlassStyle {
     fun nextCaptureAt(now: Long, capturedAt: Long, perSec: Int): Long {
         val interval = 1_000L / perSec.coerceIn(1, MAX_REFRESH_PER_SEC)
         return maxOf(now + SETTLE_MS, capturedAt + interval)
+    }
+
+    /**
+     * A copy came due ([dueAt], from [nextCaptureAt]) at [now] while what's under the window last changed at
+     * [lastChangeAt]: when to look again, uptime ms, or null to copy now. It waits for the page to have held still for
+     * [SETTLE_MS] (a card still shrinking back is copied once, at rest, not part-way and then again), but never more
+     * than [STILL_WAIT_MS] past when it was due, so a page that never holds still is still copied.
+     */
+    fun stillAt(now: Long, dueAt: Long, lastChangeAt: Long): Long? {
+        val still = lastChangeAt + SETTLE_MS
+        val latest = dueAt + STILL_WAIT_MS
+        return if (now < still && now < latest) minOf(still, latest) else null
     }
 }

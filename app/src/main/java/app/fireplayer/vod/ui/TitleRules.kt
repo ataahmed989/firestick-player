@@ -443,6 +443,17 @@ internal object TitleRules {
     data class Parts(val season: Boolean, val episodes: Boolean, val more: Boolean)
 
     /**
+     * More Like This known [sinceOpen] ms after the page was first shown: how long it waits before its cards are laid out
+     * and their posters asked for, ms (0: at once). Known within the page's first frames (fetched ahead while the card
+     * was rested on, or kept from before), it waits until [VodSizes.MORE_AFTER_OPEN_MS], as it did when it came from the
+     * network: its cards and posters don't land in the frames that first draw the page and send its backdrop to the
+     * graphics chip. Not while focus waits to go back into the row ([restoring]: a page made again), nor once the row
+     * shows (a fresh answer after a kept one).
+     */
+    fun moreWait(sinceOpen: Long, restoring: Boolean = false, shown: Boolean = false): Long =
+        if (restoring || shown) 0L else (VodSizes.MORE_AFTER_OPEN_MS - sinceOpen).coerceAtLeast(0L)
+
+    /**
      * Where a D-pad press leads from the edge of [from] (out of the column; Up or Down from a row; Left from a row's
      * first card), as the page is laid out. Null: nowhere (the press is used up), or the rail ([toRail]).
      * - The column: Right to the episodes (a show; the dropdown if it has no pods yet) or More Like This (a film);

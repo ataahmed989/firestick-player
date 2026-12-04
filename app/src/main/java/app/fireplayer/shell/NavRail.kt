@@ -40,6 +40,7 @@ import app.fireplayer.ui.GlassSource
 import app.fireplayer.ui.GlassStyle
 import app.fireplayer.ui.ListMath
 import app.fireplayer.ui.PageGlass
+import app.fireplayer.ui.Perf
 import android.widget.FrameLayout.LayoutParams as FrameParams
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -65,8 +66,9 @@ import kotlin.math.min
  * nothing else: nothing is laid out, measured, made or copied on the way.
  *
  * Classic: the classic dark fill, solid. Glass: the shared dark glass ([GlassStyle]); narrow, over the still wallpaper,
- * it is the tint alone, and widened over the page it shows the page behind it blurred ([PageGlass]), copied once
- * before the widening's first frame and let go when the collapse has ended.
+ * it is the tint alone, and widened over the page it shows the page behind it blurred ([PageGlass]): copied just after
+ * the widening's first frame (which shows the picture held, or the dark fill, at the little strength it has then), again
+ * once the page under it has settled, and let go when the collapse has ended.
  */
 class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
 
@@ -131,7 +133,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     private var ticking = false
     private var firstFrame = false
     private var lastFrameNanos = 0L
-    private val frame = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
+    private val frame = Choreographer.FrameCallback { nanos -> Perf.trace("rail frame") { onFrame(nanos) } }
+    /** The bench build's log of each motion's frames: the rail opening or closing, or only the tabs' white moving. */
+    private val frames = Perf.Frames(TABS_MOVE)
 
     // ---- Where everything is drawn just now, px ([place]) -----------------------------------------------------------
 
@@ -461,15 +465,19 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     /**
      * Wide with labels while focus is in the rail; icons only otherwise. The same window (or strip), drawn over the
      * page: its right edge moves out or back in one motion, the labels and the larger mark and name easing in and out
-     * with it. Widened, its glass shows the page behind it, blurred: copied once before the first frame of the motion
-     * (and again only if the page changes while the rail stays open); narrow, there is only the still wallpaper behind
-     * it and nothing is copied.
+     * with it. Widened, its glass shows the page behind it, blurred: copied just after the first frame of the motion
+     * (and again only once the page under it has changed and settled while the rail stays open); narrow, there is only
+     * the still wallpaper behind it and nothing is copied.
      */
     fun setExpanded(on: Boolean) {
         if (expanded == on) return
         expanded = on
-        surface.widening(on)
-        move(widen, if (on) 1f else 0f, animate = true)
+        frames.end()
+        frames.name = if (on) "rail open" else "rail close"
+        Perf.trace(frames.name) {
+            surface.widening(on)
+            move(widen, if (on) 1f else 0f, animate = true)
+        }
     }
 
     /**
@@ -518,6 +526,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         val dt = if (firstFrame) RailShape.FRAME_MS else RailShape.stepMs((nanos - lastFrameNanos) / 1_000_000f)
         firstFrame = false
         lastFrameNanos = nanos
+        frames.frame(nanos)
         if (!isShown) {
             ticking = false
             return settle()
@@ -527,7 +536,13 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         glowing = stepGlow(dt)
         place()
         rested()
-        if (widen.running || attach.running || glowing) Choreographer.getInstance().postFrameCallback(frame) else ticking = false
+        if (widen.running || attach.running || glowing) {
+            Choreographer.getInstance().postFrameCallback(frame)
+        } else {
+            ticking = false
+            frames.end()
+            frames.name = TABS_MOVE
+        }
     }
 
     /** The tabs' white a step nearer where focus is; whether any is still on its way. */
@@ -556,6 +571,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             Choreographer.getInstance().removeFrameCallback(frame)
             ticking = false
         }
+        frames.end()
+        frames.name = TABS_MOVE
         widen.snap(widen.target)
         attach.snap(attach.target)
         for (i in rows.indices) glow[i] = if (rows[i].isFocused) 1f else 0f
@@ -721,6 +738,12 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         private var live = false
         /** Widening again before a collapse had ended: the picture held is kept, and taken afresh once at rest. */
         private var liveAtRest = false
+        /**
+         * Widening from rest, until the page's copy made for it has come ([GlassSource.copyOwed]): the film is held at
+         * the strength the widening's first frame gives it ([RailShape.filmShown]), so the picture held from before
+         * (perhaps of rows since moved) or the dark fill never shows any stronger, however late the copy comes.
+         */
+        private var filmOwed = false
         private val filmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val noFilm = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GlassStyle.WINDOW_SOLID }
         private var film0: Bitmap? = null
@@ -746,6 +769,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             source = null
             live = false
             liveAtRest = false
+            filmOwed = false
             forgetFilm()
             if (glass) {
                 fill.color = Glass.railShade.color
@@ -764,6 +788,10 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                 watcher = Glass.overlayDrawable(context, Glass.Kind.POPUP).also {
                     it.backdropOn = false
                     it.callback = this
+                    it.backdropNeed = { root, out -> need(root, out) }
+                    // The widening's first frame shows its film at a fifth of its strength: the copy is made just
+                    // after that frame, not inside it, and the film stays that weak until it has come ([filmOwed]).
+                    it.backdropMayLag = true
                 }
                 if (expanded) goLive()
             } else {
@@ -821,15 +849,23 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         }
 
         /**
-         * The rail starts to widen ([on]) or to collapse. Widening from rest, the page is copied before the frame now
-         * coming is drawn (the motion's first), and not again until the motion has ended. Collapsing, nothing more is
+         * The rail starts to widen ([on]) or to collapse. Widening from rest, the page is copied just after the frame
+         * now coming is drawn (the motion's first, which shows the picture held weakly, and so until the copy has come:
+         * [filmOwed]), and not again until the motion has ended. Collapsing, nothing more is
          * copied for the rail at once; the picture it has is drawn until the motion ends ([widened]). Widening again
          * before that, it keeps that picture rather than copy in the middle of a motion.
          */
         fun widening(on: Boolean) {
             if (!glass) return
             if (on) {
-                if (shader0 != null && !live) liveAtRest = true else goLive()
+                if (shader0 != null && !live) {
+                    liveAtRest = true
+                } else {
+                    // From rest (not turned round part-way, where the film may already be strong): held weak until
+                    // the copy has come.
+                    if (widen.value == 0f && source != null) filmOwed = true
+                    goLive()
+                }
             } else {
                 liveAtRest = false
                 live = false
@@ -845,9 +881,38 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                     liveAtRest = false
                     goLive()
                 }
-            } else if (shader0 != null || shader1 != null) {
-                forgetFilm()
+            } else {
+                filmOwed = false
+                if (shader0 != null || shader1 != null) forgetFilm()
             }
+        }
+
+        private val needAt = IntArray(2)
+        private val rootAt = IntArray(2)
+
+        /**
+         * What the rail shows of the page behind it ([GlassDrawable.backdropNeed]): its view, where it's laid out and
+         * where it's drawn just now (the two are the same unless something moves it), from the screen's left edge. On
+         * Live TV the page is copied whole, as it always was.
+         */
+        private fun need(root: ViewGroup, out: Rect): Boolean {
+            if (selected == Tab.LIVE) return false
+            val rail = this@NavRail
+            if (rail.width <= 0 || rail.height <= 0) return false
+            out.set(0, 0, rail.width, rail.height)
+            try {
+                root.offsetDescendantRectToMyCoords(rail, out)
+            } catch (e: IllegalArgumentException) {
+                // Not inside the root (never seen): copied whole.
+                return false
+            }
+            rail.getLocationInWindow(needAt)
+            root.getLocationInWindow(rootAt)
+            val x = needAt[0] - rootAt[0]
+            val y = needAt[1] - rootAt[1]
+            out.union(x, y, x + rail.width, y + rail.height)
+            out.left = 0
+            return true
         }
 
         private fun goLive() {
@@ -965,8 +1030,11 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
          * The page behind, blurred, in the shape's bounds: so it comes into view with the moving edge. A newer picture
          * of the page fades in over the one before, as in every window over the page ([GlassDrawable]).
          */
-        private fun drawFilm(canvas: Canvas, r: Float, strength: Float) {
+        private fun drawFilm(canvas: Canvas, r: Float, share: Float) {
             val bd = source
+            // The copy made for this widening has come (or none is coming): the film shows as strong as the motion says.
+            if (filmOwed && (bd == null || live && !bd.copyOwed)) filmOwed = false
+            val strength = RailShape.filmShown(share, filmOwed)
             if (!live || bd == null) {
                 // In motion with the picture it had (or with none to be had): nothing is asked for.
                 paintFilm(canvas, r, film0, strength)
@@ -1080,6 +1148,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     data class ServiceTab(val name: String, val icon: Int, val focusedIcon: Int?)
 
     companion object {
+        /** What [frames] calls a motion of the tabs' white alone (focus moving along the open rail). */
+        private const val TABS_MOVE = "rail tabs"
+
         /** The service shortcuts' tabs, top first ([app.fireplayer.vod.data.Services.railSlots]). */
         val SERVICE_TABS = listOf(Tab.SERVICE_1, Tab.SERVICE_2)
 
@@ -1182,7 +1253,10 @@ object RailShape {
     const val LABEL_SLIDE_DP = 8f
     /** The blurred page fades in under the tint over this first share of the widening. */
     const val FILM_FULL = 0.2f
-    /** After the page was copied for the widening rail, it isn't copied again for this long: never in the motion. */
+    /**
+     * After the page was asked to be copied for the widening rail (just after its first frame), it isn't copied again
+     * for this long: never in the motion. A change under it then is copied once the page has settled.
+     */
     const val FILM_HOLD_MS = MOVE_MS + 120L
 
     /** The rail's width as it is drawn: the collapsed rail's to the widened rail's. */
@@ -1231,6 +1305,20 @@ object RailShape {
 
     /** How much of the blurred page shows under the tint: none collapsed (there is only the wallpaper behind). */
     fun filmAlpha(wide: Float): Float = ramp(wide, 0f, FILM_FULL)
+
+    /**
+     * The film's strength in the widening's first frame, about a fifth ([filmAlpha] a frame along [ease]); by the
+     * second it is whole ([FILM_FULL] is passed).
+     */
+    val FILM_FIRST_FRAME: Float = filmAlpha(ease(FRAME_MS / MOVE_MS))
+
+    /**
+     * How strong the film is drawn at [share] of its strength ([filmAlpha]): no stronger than in the widening's first
+     * frame ([FILM_FIRST_FRAME]) while the page's copy made for this widening is [owed] (it is made just after that
+     * frame, and may come a frame or more after the next), so the picture held from before, or the dark fill where
+     * there is none, is never shown at full strength in its place.
+     */
+    fun filmShown(share: Float, owed: Boolean): Float = if (owed) min(share, FILM_FIRST_FRAME) else share
 
     /** The motion's curve: the share of the way done after the share [t] of the time. Exactly 0 at 0 and 1 at 1. */
     fun ease(t: Float): Float {

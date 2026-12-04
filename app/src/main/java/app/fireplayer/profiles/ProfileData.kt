@@ -4,6 +4,7 @@ import android.content.Context
 import app.fireplayer.data.Settings
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.ui.LivePrefs
+import app.fireplayer.vod.data.SearchHistory
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.play.KeptTracks
 import java.io.File
@@ -11,7 +12,8 @@ import java.io.File
 /**
  * Where a profile's own data is, apart from the settings ([ProfileRules.key]): its library database
  * ([ProfileRules.vodDbName]), the sound and subtitles kept with its copies ([ProfileRules.keptFile]), its Live TV recents
- * ([LiveDb.deleteRecents]) and its picture ([picture]). The first profile's are today's and are never deleted.
+ * ([LiveDb.deleteRecents]), its search history ([SearchHistory]) and its picture ([picture]). The first profile's are
+ * today's and are never deleted.
  */
 object ProfileData {
 
@@ -29,7 +31,8 @@ object ProfileData {
     /**
      * Deletes profile [id] and everything it had: taken off the list first (so nothing asks for it again), its library let
      * go, then on the library's own thread, after its last writes and with its database closed: the database, the kept
-     * sound and subtitles, its settings, its Live TV recents and its picture. Never the first profile. Main thread.
+     * sound and subtitles, its settings, its Live TV recents, its search history and its picture. Never the first profile.
+     * Main thread.
      */
     fun delete(context: Context, id: String) {
         if (id == ProfileRules.FIRST || !ProfileRules.validId(id)) return
@@ -59,6 +62,7 @@ object ProfileData {
                 .remove(ProfileRules.key(LivePrefs.SCOPE_KIDS, id)).apply()
         }
         runCatching { LiveDb.get(app).deleteRecents(id) }
+        runCatching { SearchHistory.forget(app, id) }
         runCatching { picture(app, id).delete() }
     }
 

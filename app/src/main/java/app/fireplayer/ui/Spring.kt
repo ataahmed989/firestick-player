@@ -1,6 +1,7 @@
 package app.fireplayer.ui
 
 import android.view.Choreographer
+import app.fireplayer.BuildConfig
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -10,13 +11,17 @@ import kotlin.math.min
  * instead of stopping and starting again as a fresh animation would. [onValue] gets each new value, on the main
  * thread, just before the frame is drawn.
  *
- * [omega] sets how quick it is (about 4 / omega seconds to settle); [settle] how close counts as there.
+ * [omega] sets how quick it is (about 4 / omega seconds to settle); [settle] how close counts as there. With a [name],
+ * the bench build logs each glide's frames under it ([Perf.Frames]).
  */
 class Spring(
     private val omega: Float = 17f,
     private val settle: Float = 0.5f,
+    name: String? = null,
     private val onValue: (Float) -> Unit,
 ) : Choreographer.FrameCallback {
+
+    private val frames = if (BuildConfig.BENCH && name != null) Perf.Frames(name) else null
 
     var value = 0f
         private set
@@ -54,10 +59,12 @@ class Spring(
         if (running) Choreographer.getInstance().removeFrameCallback(this)
         running = false
         velocity = 0f
+        frames?.end()
     }
 
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
+        frames?.frame(frameTimeNanos)
         // A late frame moves it on by at most two frames' worth, so it never leaps.
         val dt = if (lastNanos == 0L) FRAME else ((frameTimeNanos - lastNanos) / 1e9f).coerceIn(0.001f, 2 * FRAME)
         lastNanos = frameTimeNanos
@@ -73,6 +80,7 @@ class Spring(
             value = target
             velocity = 0f
             running = false
+            frames?.end()
             onValue(value)
             return
         }

@@ -122,6 +122,10 @@ object ProfileRules {
     /** A setting's key: the first profile's is today's [base], another's [base]@id. */
     fun key(base: String, id: String): String = if (id == FIRST) base else "$base@$id"
 
+    /** Of [keys], profile [id]'s own ([key]: base@id), what goes when it's deleted; none for the first (today's keys). */
+    fun ownKeys(keys: Collection<String>, id: String): List<String> =
+        if (id == FIRST) emptyList() else "@$id".let { suffix -> keys.filter { it.endsWith(suffix) } }
+
     /** The database with a profile's library. */
     fun vodDbName(id: String): String = if (id == FIRST) "vod.db" else "vod_p$id.db"
 

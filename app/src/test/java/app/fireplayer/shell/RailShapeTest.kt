@@ -164,6 +164,30 @@ class RailShapeTest {
         assertTrue(RailShape.FILM_FULL <= RailShape.LABEL_FROM)
     }
 
+    @Test fun theFilmIsWeakInTheWideningsFirstFrameAndWholeByItsSecond() {
+        val m = RailMotion(0f)
+        m.aim(1f)
+        m.step(RailShape.FRAME_MS)
+        assertEquals(RailShape.FILM_FIRST_FRAME, RailShape.filmAlpha(m.value), 1e-4f)
+        // About a fifth: the picture held from before barely shows.
+        assertTrue(RailShape.FILM_FIRST_FRAME in 0.1f..0.35f)
+        // The next frame shows it whole: so a copy that comes after that frame has to be waited for weakly.
+        m.step(RailShape.FRAME_MS)
+        assertEquals(1f, RailShape.filmAlpha(m.value), 0f)
+    }
+
+    @Test fun whileTheRailsCopyIsOwedItsFilmIsNoStrongerThanInTheFirstFrame() {
+        // However late the copy comes, in no frame of the widening (or after it) is the film held from before stronger.
+        val m = RailMotion(0f)
+        m.aim(1f)
+        for (v in run(m)) assertTrue(RailShape.filmShown(RailShape.filmAlpha(v), owed = true) <= RailShape.FILM_FIRST_FRAME)
+        assertEquals(RailShape.FILM_FIRST_FRAME, RailShape.filmShown(1f, owed = true), 0f)
+        // Weaker than that, it is as the motion says; once the copy has come, as strong as the motion says.
+        assertEquals(0.1f, RailShape.filmShown(0.1f, owed = true), 0f)
+        assertEquals(0f, RailShape.filmShown(0f, owed = true), 0f)
+        assertEquals(1f, RailShape.filmShown(1f, owed = false), 0f)
+    }
+
     // ---- Live TV entered and left: the strip and the window, one shape ----------------------------------------------
 
     @Test fun theStripBecomesTheWindowByMovingItsBoundsAndRoundingItsCorners() {

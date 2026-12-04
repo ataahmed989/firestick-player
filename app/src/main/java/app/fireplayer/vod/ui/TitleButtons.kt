@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import app.fireplayer.R
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Buttons
+import app.fireplayer.ui.Glass
 import app.fireplayer.ui.Rows
 import app.fireplayer.vod.ui.TitleRules.Dir
 
@@ -276,5 +277,17 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
             dir == Dir.DOWN -> listener.onButtonsDown(which)
         }
         return true
+    }
+
+    companion object {
+        /**
+         * The glass its buttons draw, px: each kind and its size (the pills fill the column, [VodSizes.ACTIONS_W]
+         * wide; the round buttons are [VodSizes.BUTTON_H] across), so spare time can bake them ahead
+         * ([app.fireplayer.ui.GlassPrebake]).
+         */
+        fun glassShapes(t: Tokens): List<Triple<Glass.Kind, Int, Int>> {
+            val h = t.dp(VodSizes.BUTTON_H)
+            return listOf(Triple(Glass.Kind.PILL, t.dp(VodSizes.ACTIONS_W), h), Triple(Glass.Kind.CIRCLE, h, h))
+        }
     }
 }

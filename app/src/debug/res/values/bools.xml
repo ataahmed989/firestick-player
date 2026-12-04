@@ -2,4 +2,7 @@
 <resources>
     <!-- The test build never runs the TiviMate title server: the user's FirePlayer already has port 8000. -->
     <bool name="title_proxy">false</bool>
+    <!-- Nor does it look for releases: one is FirePlayer itself (app.fireplayer), not this test app, even when it's
+         built not debuggable for measuring (-Pbench=true). -->
+    <bool name="updates">false</bool>
 </resources>

@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -14,8 +15,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PressHold
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Spring
 import app.fireplayer.vod.Cancel
@@ -129,21 +132,26 @@ class TitlePage(
         clipToPadding = false
     }
     private val buttons = TitleButtons(ctx, t, this)
-    private val seasonButton = SeasonDropdown.button(ctx, t)
-    private val heading = t.label(ctx, VodSizes.EPISODES_HEADING).apply { text = "Episodes" }
+    // A show's own parts (the season dropdown, its list, the heading and the episode pods) are made only for a show: a
+    // film's page never touches them, so it has none of their views, paints and pictures. Every use a film's page can
+    // reach asks [isShow] first.
+    private val seasonButton by lazy(LazyThreadSafetyMode.NONE) { SeasonDropdown.button(ctx, t) }
+    private val heading by lazy(LazyThreadSafetyMode.NONE) { t.label(ctx, VodSizes.EPISODES_HEADING).apply { text = "Episodes" } }
     /** The season dropdown and the heading beside it, above the pods. */
-    private val headRow = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        clipChildren = false
-        clipToPadding = false
-        visibility = View.GONE
+    private val headRow by lazy(LazyThreadSafetyMode.NONE) {
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            visibility = View.GONE
+        }
     }
-    private val seasonList = SeasonList(ctx, t)
-    private val episodes: EpisodeRow = EpisodeRow(ctx, t, podListener())
+    private val seasonList by lazy(LazyThreadSafetyMode.NONE) { SeasonList(ctx, t) }
+    private val episodes: EpisodeRow by lazy(LazyThreadSafetyMode.NONE) { EpisodeRow(ctx, t, podListener()) }
     private val more = TitleRow(ctx, t, spec("more", "More Like This", RowStyle.POSTER), this)
     /** The column's upward offset, px: a show's page glides up for More Like This. */
-    private val glide = Spring(VodSizes.PAGE_OMEGA, VodSizes.PAGE_SETTLE) { column.translationY = -it }
+    private val glide = Spring(VodSizes.PAGE_OMEGA, VodSizes.PAGE_SETTLE, "title page scroll") { column.translationY = -it }
     private val press = PressHold(ViewConfiguration.getLongPressTimeout().toLong())
 
     /** What the poster says, its description read as the details read Cinemeta's (entities, a cut word ended). */
@@ -160,6 +168,13 @@ class TitlePage(
     private var seasonCards: List<Card> = emptyList()
     private var target: PlayTarget? = null
     private var pendingMore: List<Card>? = null
+    /**
+     * When the page was first shown (uptime ms), and More Like This known sooner than [VodSizes.MORE_AFTER_OPEN_MS]
+     * after it, waiting to be laid out ([TitleRules.moreWait]).
+     */
+    private var startedAt = 0L
+    private var laterMore: List<Card>? = null
+    private val moreLater = Runnable { laterMore?.let { laterMore = null; placeMore(it) } }
     /** Where focus is (or was last) in the page. */
     private var part = Part.BUTTONS
     /** Focus to bring back once the rows it was in have their cards again (a page made again). */
@@ -266,14 +281,16 @@ class TitlePage(
             column.addView(stage, ViewGroup.LayoutParams(fill, t.dp(VodSizes.filmStageH())))
         }
         root.addView(column, FrameLayout.LayoutParams(fill, wrap))
-        // The season list opens over the page and never moves with it. Its layer is the page's size and doesn't clip,
-        // so the list's soft shadow shows (the page itself clips each of its children at that child's edges).
-        val over = FrameLayout(ctx).apply {
-            clipChildren = false
-            clipToPadding = false
+        if (isShow) {
+            // The season list opens over the page and never moves with it. Its layer is the page's size and doesn't
+            // clip, so the list's soft shadow shows (the page itself clips each of its children at that child's edges).
+            val over = FrameLayout(ctx).apply {
+                clipChildren = false
+                clipToPadding = false
+            }
+            over.addView(seasonList, FrameLayout.LayoutParams(wrap, wrap))
+            root.addView(over, FrameLayout.LayoutParams(fill, fill))
         }
-        over.addView(seasonList, FrameLayout.LayoutParams(wrap, wrap))
-        root.addView(over, FrameLayout.LayoutParams(fill, fill))
         // The backdrop covers the whole screen: its part under the rail's strip lies left of the page.
         backdrop.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
             backdrop.frame = RectF(-t.dpf(VodSizes.RAIL), 0f, (r - l).toFloat(), (b - tp).toFloat())
@@ -288,6 +305,7 @@ class TitlePage(
 
     /** Shown for the first time: what the poster says at once, then the details, More Like This and pictures. */
     fun start() {
+        startedAt = SystemClock.uptimeMillis()
         refreshAll()
         startLoads()
         startArt(opened.background)
@@ -299,7 +317,7 @@ class TitlePage(
     fun pause(hide: Boolean) {
         // The season list never outlives what's under it: closed, focus back on the dropdown (unless the page is
         // being covered or closed: whatever does that places focus itself).
-        seasonList.close(fade = false, focusBack = !hide)
+        if (isShow) seasonList.close(fade = false, focusBack = !hide)
         if (hide) root.visibility = View.GONE
         if (paused) return
         paused = true
@@ -310,8 +328,10 @@ class TitlePage(
         if (mode == TitleMode.WAITING) decide(TitleMode.NAME)
         if (glide.moving) glide.snap(glide.target)
         // Pictures go, and the ones still queued for this page aren't fetched.
-        episodes.motion.settle()
-        episodes.releaseImages(cancel = true)
+        if (isShow) {
+            episodes.motion.settle()
+            episodes.releaseImages(cancel = true)
+        }
         more.motion.settle()
         more.releaseImages(cancel = true)
         press.cancel()
@@ -324,6 +344,8 @@ class TitlePage(
         if (show) root.visibility = View.VISIBLE
         if (!paused || released) return
         paused = false
+        // More Like This that waited for the page's first frames when it was covered: shown now.
+        laterMore?.let { laterMore = null; placeMore(it) }
         if (!detailsFresh || !moreFresh || kidsPending()) startLoads()
         backdropUrl?.let { backdrop.show(it) }
         if (mode == TitleMode.LOGO) logoUrl?.let { loadLogo(it) }
@@ -343,21 +365,27 @@ class TitlePage(
         pause(hide = true)
         released = true
         glide.stop()
+        // While nothing plays they stay a while (Back to it, or opened again, shows them at once), and go the moment
+        // anything does (SpareRoom).
+        val spare = SpareRoom.spare
+        val letGo = { key: String -> if (spare) ImageLoader.keepWhileSpare(key) else ImageLoader.drop(key) }
         backdropUrl?.let { url ->
-            ImageLoader.drop(backdrop.keyFor(url))
+            letGo(backdrop.keyFor(url))
             VodArt.backgroundAt(url, VodArt.Size.SMALL)?.let { small ->
-                ImageLoader.drop(ImageLoader.keyOf(small, VodSizes.TITLE_PREVIEW_W, VodSizes.TITLE_PREVIEW_H, HeaderArt.ArtSpec.TITLE_PREVIEW.keySuffix))
+                letGo(ImageLoader.keyOf(small, VodSizes.TITLE_PREVIEW_W, VodSizes.TITLE_PREVIEW_H, HeaderArt.ArtSpec.TITLE_PREVIEW.keySuffix))
             }
         }
-        logoUrl?.let { ImageLoader.drop(logoKey(it)) }
+        logoUrl?.let { letGo(logoKey(it)) }
     }
 
     fun applyLook() {
         header.applyLook()
         buttons.applyLook()
-        seasonButton.applyLook()
-        seasonList.applyLook()
-        episodes.applyLook()
+        if (isShow) {
+            seasonButton.applyLook()
+            seasonList.applyLook()
+            episodes.applyLook()
+        }
         more.applyLook()
     }
 
@@ -435,6 +463,7 @@ class TitlePage(
         // The page is about the title it was opened for: its id and kind stay.
         details = if (d.title.id == opened.id && d.title.kind == opened.kind) d else d.copy(title = d.title.copy(id = opened.id, kind = opened.kind))
         if (fresh) detailsFresh = true
+        Perf.mark(Perf.TITLE_PAGE, if (fresh) "details (fresh)" else "details (kept)")
         startArt(details.title.background)
         if (mode == TitleMode.WAITING) {
             requestLogo(details.title.logo)
@@ -457,6 +486,19 @@ class TitlePage(
         val list = cards.filter { it.title.id != opened.id }.distinctBy { it.title.id }.take(VodSizes.MLT_CARDS)
         // An empty stored answer: the fresh one follows.
         if (list.isEmpty() && !fresh) return
+        // Known within the page's first frames: laid out just after them, as when it came from the network.
+        val wait = TitleRules.moreWait(SystemClock.uptimeMillis() - startedAt, restore?.part == Part.MORE, more.visibility == View.VISIBLE)
+        main.removeCallbacks(moreLater)
+        if (wait > 0L) {
+            laterMore = list
+            main.postDelayed(moreLater, wait)
+            return
+        }
+        laterMore = null
+        placeMore(list)
+    }
+
+    private fun placeMore(list: List<Card>) {
         // The viewer is in the row and the new cards would move what they're on: held until they leave it.
         if (!RowRules.keepsFocus(more.focusedIndex(), more.cards, false, list, false)) {
             pendingMore = list
@@ -467,6 +509,7 @@ class TitlePage(
     }
 
     private fun showMore(list: List<Card>) {
+        Perf.mark(Perf.TITLE_PAGE, "More Like This")
         pendingMore = null
         if (list.isEmpty()) {
             if (more.focusedIndex() >= 0) focusPart(TitleRules.next(Part.MORE, Dir.UP, parts(), isShow) ?: Part.BUTTONS)
@@ -941,19 +984,20 @@ class TitlePage(
     fun takeFocusBack() {
         val ok = when (part) {
             Part.BUTTONS -> buttons.focusLast()
-            Part.SEASON -> seasonButton.isShown && seasonButton.requestFocus()
-            Part.EPISODES -> episodes.visibility == View.VISIBLE && episodes.focusChosen()
+            Part.SEASON -> isShow && seasonButton.isShown && seasonButton.requestFocus()
+            Part.EPISODES -> isShow && episodes.visibility == View.VISIBLE && episodes.focusChosen()
             Part.MORE -> more.visibility == View.VISIBLE && more.focusChosen()
         }
         if (!ok) takeFocus()
     }
 
     /** Whether focus is right of the action column or under it (Back then goes to the buttons). */
-    fun focusInRows(): Boolean = seasonButton.isFocused || episodes.focusedIndex() >= 0 || more.focusedIndex() >= 0
+    fun focusInRows(): Boolean =
+        (isShow && (seasonButton.isFocused || episodes.focusedIndex() >= 0)) || more.focusedIndex() >= 0
 
     /** Back with the season list open: it closes (true), focus back on the dropdown; nothing else happens then. */
     fun closeSeasonList(): Boolean {
-        if (!seasonList.isOpen) return false
+        if (!isShow || !seasonList.isOpen) return false
         seasonList.close()
         return true
     }
@@ -968,8 +1012,8 @@ class TitlePage(
         part = part,
         button = buttons.last,
         season = shownSeason,
-        episodeId = episodes.cards.getOrNull(episodes.chosen)?.title?.id,
-        episodeIndex = episodes.chosen,
+        episodeId = if (isShow) episodes.cards.getOrNull(episodes.chosen)?.title?.id else null,
+        episodeIndex = if (isShow) episodes.chosen else 0,
         moreId = more.cards.getOrNull(more.chosen)?.title?.id,
         moreIndex = more.chosen,
     )
@@ -986,7 +1030,7 @@ class TitlePage(
             restoreHolder = root.findFocus()
         }
         // A row kept grown while the page was covered, and focus isn't back in it: its card shrinks.
-        if (episodes.focusedIndex() < 0) episodes.motion.shrink()
+        if (isShow && episodes.focusedIndex() < 0) episodes.motion.shrink()
         if (more.focusedIndex() < 0) more.motion.shrink()
     }
 
@@ -1003,13 +1047,13 @@ class TitlePage(
     private fun tryRestore(s: Saved): Boolean = when (s.part) {
         Part.BUTTONS -> buttons.focus(s.button)
         Part.SEASON -> {
-            if (seasonButton.visibility != View.VISIBLE || seasonIndex(s.season) < 0) false else {
+            if (!isShow || seasonButton.visibility != View.VISIBLE || seasonIndex(s.season) < 0) false else {
                 // The season it was on shows again.
                 s.season?.let { applySeason(it) }
                 seasonButton.requestFocus()
             }
         }
-        Part.EPISODES -> {
+        Part.EPISODES -> if (!isShow) false else {
             if (s.season != null && s.season != shownSeason && seasonIndex(s.season) >= 0) applySeason(s.season)
             val i = seasonCards.indexOfFirst { it.title.id == s.episodeId }.takeIf { it >= 0 } ?: s.episodeIndex
             if (episodes.visibility != View.VISIBLE || episodes.items.isEmpty()) false else {
@@ -1033,8 +1077,8 @@ class TitlePage(
     }
 
     private fun parts() = TitleRules.Parts(
-        season = seasonButton.visibility == View.VISIBLE && headRow.visibility == View.VISIBLE,
-        episodes = episodes.visibility == View.VISIBLE && episodes.items.isNotEmpty(),
+        season = isShow && seasonButton.visibility == View.VISIBLE && headRow.visibility == View.VISIBLE,
+        episodes = isShow && episodes.visibility == View.VISIBLE && episodes.items.isNotEmpty(),
         more = more.visibility == View.VISIBLE && more.items.isNotEmpty(),
     )
 
@@ -1108,7 +1152,7 @@ class TitlePage(
         main.removeCallbacks(follow)
         header.unfollow()
         // A pod kept grown for its small window, which closed with focus elsewhere: it shrinks back.
-        if (!host.hold.isOpen && episodes.focusedIndex() < 0) episodes.motion.shrink()
+        if (isShow && !host.hold.isOpen && episodes.focusedIndex() < 0) episodes.motion.shrink()
         glide.glideTo(0f)
         updateImages()
     }
@@ -1433,7 +1477,7 @@ class TitlePage(
      */
     private fun updateImages() {
         if (paused || released) return
-        if (episodes.visibility == View.VISIBLE) {
+        if (isShow && episodes.visibility == View.VISIBLE) {
             val after = if (part == Part.MORE) VodSizes.POD_BIND_AFTER - 1 else VodSizes.POD_BIND_AFTER
             val range = RowMath.boundCards(episodes.chosen, episodes.items.size, 1, after)
             if (range != episodes.boundRange) episodes.bindImages(range)

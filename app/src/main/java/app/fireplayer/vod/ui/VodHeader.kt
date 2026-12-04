@@ -30,6 +30,7 @@ import app.fireplayer.vod.Card
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.data.TitleFacts
 import app.fireplayer.vod.data.type
+import app.fireplayer.ui.Perf
 
 /**
  * A page's banner ([VodSizes.HEADER_H]; My List's 186): the title's picture, sharp ([HeaderArt]), in a box at the
@@ -189,7 +190,8 @@ class VodHeader(
         setWillNotDraw(false)
         addView(art)
         addView(shade)
-        val shadow = t.dpf(VodSizes.HEADER_TEXT_SHADOW)
+        // The bench build's "noshadow" flag: none, to measure what it costs.
+        val shadow = if (Perf.noShadow) 0f else t.dpf(VodSizes.HEADER_TEXT_SHADOW)
         val shadowDy = t.dpf(VodSizes.HEADER_TEXT_SHADOW_DY)
         facts.setShadowLayer(shadow, 0f, shadowDy, VodSizes.HEADER_TEXT_SHADOW_COLOR)
         story.setShadowLayer(shadow, 0f, shadowDy, VodSizes.HEADER_TEXT_SHADOW_COLOR)
@@ -724,7 +726,8 @@ class VodHeader(
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (width <= 0) return
+            // The bench build's "noshade" flag: not drawn, to measure what it costs.
+            if (width <= 0 || Perf.noShade) return
             if (shadeColor != Glass.windowSolid) makeShaders(height)
             canvas.drawRoundRect(box, radius, radius, round)
             canvas.drawRoundRect(box, radius, radius, below)

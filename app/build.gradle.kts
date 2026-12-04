@@ -3,6 +3,17 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+// -Pbench=true: the test app built for measuring smoothness on a TV (never released). The same package, key and data as
+// the test build, but not debuggable and profileable from the shell, so the TV runs it as it runs a release (compiled
+// ahead, no debugger hooks) while Perfetto still sees its trace sections (app.fireplayer.ui.Perf, BuildConfig.BENCH).
+val bench = providers.gradleProperty("bench").orNull?.toBoolean() == true
+// -Pbench=true -PbenchId=<x> (letters and digits): one of several bench copies installed side by side, so two builds
+// are measured in one session under the same conditions (A/B runs, interleaved). Its own package, app.fireplayer.next.<x>,
+// with its own data, and its own name, "FP bench <x>". Ignored without -Pbench=true; every other build is unchanged.
+val benchId = providers.gradleProperty("benchId").orNull?.takeIf { bench && it.isNotEmpty() }?.also {
+    require(it.matches(Regex("[a-z][a-z0-9]*"))) { "benchId: lower-case letters and digits, starting with a letter" }
+}
+
 android {
     namespace = "app.fireplayer"
     compileSdk = 36
@@ -13,6 +24,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("BUILD_NUMBER") ?: "1").toInt()
         versionName = "1.0." + (System.getenv("BUILD_NUMBER") ?: "0")
+        buildConfigField("boolean", "BENCH", "false")
         ndk {
             // Fire TV devices are ARM; dropping x86 keeps the APK small.
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -52,8 +64,22 @@ android {
             // A separate app beside the user's FirePlayer: its own package, name, icon and Continue Watching address
             // (app.fireplayer.next.continue), so Glass Home and the installed FirePlayer are never touched.
             applicationIdSuffix = ".next"
+            if (bench) {
+                isDebuggable = false
+                isProfileable = true
+                // Pictures packed as a release packs them.
+                isCrunchPngs = true
+                buildConfigField("boolean", "BENCH", "true")
+            }
+            benchId?.let { id ->
+                applicationIdSuffix = ".next.$id"
+                manifestPlaceholders["benchId"] = id
+            }
         }
     }
+
+    // A side-by-side bench copy's name ("FP bench <x>"): a manifest laid over the debug one, only for -PbenchId.
+    if (benchId != null) sourceSets.getByName("debug").manifest.srcFile("bench/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

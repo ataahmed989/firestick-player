@@ -68,6 +68,16 @@ class ProfileRulesTest {
     }
 
     @Test
+    fun ownKeysAreOnlyThatProfiles() {
+        val keys = listOf("history", "history_live", "history@2", "history_live@2", "history@12", "history@3", "focus@22")
+        assertEquals(listOf("history@2", "history_live@2"), ProfileRules.ownKeys(keys, "2"))
+        assertEquals(listOf("history@12"), ProfileRules.ownKeys(keys, "12"))
+        assertEquals(emptyList<String>(), ProfileRules.ownKeys(keys, "4"))
+        // The first profile's are today's keys: never any.
+        assertEquals(emptyList<String>(), ProfileRules.ownKeys(keys, ProfileRules.FIRST))
+    }
+
+    @Test
     fun removalNeverFallsBackToAnotherProfile() {
         val list = listOf(first, Profile("2", "Bo"))
         assertEquals("an older Glass Home names none: the first", "1", ProfileRules.removalProfile(null, list))

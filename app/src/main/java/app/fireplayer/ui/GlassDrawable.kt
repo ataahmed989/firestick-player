@@ -113,6 +113,21 @@ class GlassDrawable(
     internal fun wantsBackdrop(): Boolean = overlay && backdropOn && isShown()
 
     /**
+     * What this glass shows of the page behind it, in [root]'s coordinates: set in [out], true; false when that can't
+     * be said (the page is copied whole). Null, the default: copied whole. The tab rail's says its strip along the
+     * screen's left edge, so a copy for it draws that part of the page only ([PageGlass]).
+     */
+    var backdropNeed: ((root: android.view.ViewGroup, out: Rect) -> Boolean)? = null
+
+    /**
+     * It may show the picture it has (or the dark fill) until the new copy has come: so [PageGlass] makes that copy
+     * just after the window's first frame rather than inside it, and blurs it on its own thread. The tab rail's, whose
+     * widening's first frame barely shows it; as the copy may come a frame or more after the next, the rail holds its
+     * film that weak until it has ([GlassSource.copyOwed]). False, the default: copied before the window's first frame.
+     */
+    var backdropMayLag = false
+
+    /**
      * Draws only the selected look, nothing while plain: a row inside a card of rows ([RowGroups]), where the card
      * draws the plain glass.
      */
@@ -506,7 +521,7 @@ internal object GlassBakes {
 
     private const val TOGGLE = -1
 
-    private data class Key(
+    internal data class Key(
         val style: Int, val focused: Boolean, val width: Int, val height: Int, val variant: Int, val density: Float, val tint: Int,
     )
 
@@ -521,7 +536,10 @@ internal object GlassBakes {
      * With no glass on screen for a while ([GlassBackdrop]'s idle release), every bitmap kept here goes; glass that
      * still exists keeps the ones it drew, and the rest are made again (a few milliseconds each) when next needed.
      */
-    fun trim() = cache.evictAll()
+    fun trim() {
+        cache.evictAll()
+        prebaked.clear()
+    }
 
     /** Every piece of glass made and still in use (held weakly: it goes with its view). */
     private val made = WeakHashMap<GlassDrawable, Boolean>()
@@ -585,11 +603,84 @@ internal object GlassBakes {
         val look = if (focused) FILM else variant
         val tint = if (focused) 0 else tintOf(kind, look)
         val key = Key(kind.ordinal, focused, w, h, look, density, tint)
-        cache.get(key)?.let { return it }
+        cache.get(key)?.let {
+            // Baked ahead ([GlassPrebake]) and used now: a real one, kept as any.
+            if (prebaked.isNotEmpty()) prebaked.remove(key)
+            return it
+        }
         val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
-        val bitmap = Baker(density).glass(kind, focused, w, h, pad, look, tint)
+        val started = SystemClock.elapsedRealtime()
+        val bitmap = Perf.trace("glass bake") { Baker(density).glass(kind, focused, w, h, pad, look, tint) }
+        Perf.log { "glass bake ${kind.name.lowercase()}${if (focused) " focused" else ""} ${lookName(look)} ${w}x$h ${SystemClock.elapsedRealtime() - started} ms" }
         cache.put(key, bitmap)
         return bitmap
+    }
+
+    private fun lookName(look: Int) = when (look) {
+        FILM -> "film"
+        CALM -> "calm"
+        EDGE -> "edge"
+        else -> "pane"
+    }
+
+    // ---- Baked ahead while nothing plays ([GlassPrebake]) ------------------------------------------------------------
+
+    /** Drawings put here ahead of need that nothing has drawn yet: they go when spare time ends ([dropPrebaked]). */
+    private val prebaked = HashSet<Key>()
+
+    /** A drawing to bake ahead: the very key and drawing [glass] would make for it. */
+    internal class Ahead(
+        val key: Key, val kind: Glass.Kind, val focused: Boolean, val w: Int, val h: Int, val density: Float,
+        val look: Int, val tint: Int, val pad: Int,
+    )
+
+    /** What [glass] would bake for [kind] at this size, focused or plain in [variant]. Main thread (it reads the tint). */
+    fun ahead(kind: Glass.Kind, focused: Boolean, w: Int, h: Int, density: Float, variant: Int): Ahead {
+        val look = if (focused) FILM else variant
+        val tint = if (focused) 0 else tintOf(kind, look)
+        val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
+        return Ahead(Key(kind.ordinal, focused, w, h, look, density, tint), kind, focused, w, h, density, look, tint, pad)
+    }
+
+    /** Whether [a]'s drawing is here already (without counting as a use). Main thread. */
+    fun has(a: Ahead): Boolean = cache.snapshot().containsKey(a.key)
+
+    /** Bakes [a]'s drawing: any thread (its own [Baker], nothing shared). */
+    fun bakeAhead(a: Ahead): Bitmap = Baker(a.density).glass(a.kind, a.focused, a.w, a.h, a.pad, a.look, a.tint)
+
+    /**
+     * Puts [bitmap], baked ahead for [a]: only while its key is still absent, and only if it fits ([aheadFits]). Whether
+     * it was put. Main thread.
+     */
+    fun putAhead(a: Ahead, bitmap: Bitmap): Boolean {
+        if (has(a)) return false
+        if (!aheadFits(cache.size(), cache.maxSize(), bitmap.byteCount)) {
+            Perf.log { "glass prebake ${a.kind.name.lowercase()}${if (a.focused) " focused" else ""} ${a.w}x${a.h} left out: no room" }
+            return false
+        }
+        cache.put(a.key, bitmap)
+        prebaked += a.key
+        return true
+    }
+
+    /**
+     * Whether a drawing of [bytes] baked ahead may go into the cache holding [used] of [max]: when it fits without
+     * pushing a real drawing out; or when it's small (a title page button's, some 50-150 KB: at most [max] /
+     * [AHEAD_SHARE]), pushing out the drawings least recently drawn, as baking it on the spot would anyway. A full cache
+     * (the windows' large panes) then doesn't leave the first title page opened to bake its focused button on the main
+     * thread as it opens (6-7 ms on a Fire TV Stick 4K Max).
+     */
+    fun aheadFits(used: Int, max: Int, bytes: Int): Boolean = used + bytes <= max || bytes <= max / AHEAD_SHARE
+
+    /** A drawing baked ahead this small a share of the cache, or smaller, may push out older ones ([aheadFits]). */
+    const val AHEAD_SHARE = 32
+
+    /** Spare time ended: the drawings baked ahead that nothing drew go. How many. Main thread. */
+    fun dropPrebaked(): Int {
+        var n = 0
+        for (key in prebaked) if (cache.remove(key) != null) n++
+        prebaked.clear()
+        return n
     }
 
     /**

@@ -24,6 +24,7 @@ import app.fireplayer.live.ui.LiveSearchView
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.PressHold
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.shell.HeaderClock
 import app.fireplayer.shell.RailMotion
 import app.fireplayer.shell.Tokens
@@ -31,11 +32,13 @@ import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Spring
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.Card
+import app.fireplayer.vod.HeaderFeed
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.PlayRequest
@@ -234,7 +237,7 @@ class VodPage(
     private val titles = TitleStack(ctx, t, this, titleHost)
     private val press = PressHold(ViewConfiguration.getLongPressTimeout().toLong())
     /** The column's upward offset, px: 0 shows the header. */
-    private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE) {
+    private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "page scroll") {
         column.translationY = -it
         // The banner's words keep clear of its top while the page hides a little of it (My List's holds still).
         if (!myList && !search) header.setHiddenTop(it)
@@ -298,6 +301,11 @@ class VodPage(
     private var resumed = false
     private var released = false
     private var lastLoad = 0L
+    /**
+     * Made ahead in spare time and not shown yet ([preload]): its titles load from the repository's disk without being
+     * kept in its memory, so nothing is left behind when the page goes at the end of spare time.
+     */
+    private var madeAhead = false
     /** Focus was asked for before any row showed: it comes in with the first row. */
     private var focusPending = false
     /** What held focus when it was asked for (the rail's tab): focus moved on from it, the wait ends. */
@@ -526,6 +534,8 @@ class VodPage(
     /** The page's tab is selected: shown, and running while the screen is started. */
     fun show() {
         if (released) return
+        // Seen: loads from here on are kept as any page's.
+        madeAhead = false
         // Opened (shown after another page): Hulu's and the like start on the banner's Details ([takeFocus]).
         if (!shown && detailsFirst) openOnDetails = true
         shown = true
@@ -536,8 +546,10 @@ class VodPage(
     /** Another tab: hidden; the title pages, See all and the small window close, its pictures go. */
     fun hide() {
         dropCarry(animate = false)
+        // Seen, the viewer's moves lead from here. Never shown (made ahead, hidden), it keeps the place it's to stand at
+        // when it first shows ([placeShown]): its rows haven't been laid out yet.
+        if (shown) placeHeld = false
         shown = false
-        placeHeld = false
         focusPending = false
         pendingFrom = null
         openOnDetails = false
@@ -631,6 +643,7 @@ class VodPage(
         finishTopRight()
         // Nothing is checked ahead for a page out of sight (a play taken from it already goes on).
         ahead.leave()
+        stopAhead()
         if (!resumed) return
         resumed = false
         repo?.removeLibraryListener(libraryListener)
@@ -869,7 +882,9 @@ class VodPage(
     private fun headerShows(): Boolean =
         if (myList) headerBand.visibility == View.VISIBLE else !search && pageSpring.target < t.dpf(VodSizes.HEADER_H)
 
-    override fun onItemFocused(row: TitleRow, index: Int) {
+    override fun onItemFocused(row: TitleRow, index: Int) = Perf.trace("focus move") { itemFocused(row, index) }
+
+    private fun itemFocused(row: TitleRow, index: Int) {
         focusPending = false
         pendingFrom = null
         openOnDetails = false
@@ -888,6 +903,9 @@ class VodPage(
         if (card != null && (myList || followsContinue(row))) followCard(card) else if (!myList) header.unfollow()
         // A Continue card plays at OK: resting on it a moment has its link checked ahead.
         if (card != null && row.spec.continueRow && resumed) restOn(card) else ahead.leave()
+        // Any title card whose OK opens its title page (not a Continue card: its OK plays), while nothing plays:
+        // resting on it a moment fetches its title page's details ahead.
+        if (card != null && resumed && !row.spec.continueRow) TitleWarm.rest(repo, card.title) else TitleWarm.leave()
         updateHeaderPause()
         updateImages()
         if (RowRules.nearEnd(index, row.cards.size)) loadMore(row)
@@ -1417,7 +1435,9 @@ class VodPage(
 
     // ---- Loading ----------------------------------------------------------------------------------------------------
 
-    private fun buildRows() {
+    private fun buildRows() = Perf.trace("tab page rows") { buildRowsNow() }
+
+    private fun buildRowsNow() {
         if (rowsBuilt) return
         val r = repo ?: repoOf().also { repoRef = it } ?: return
         rowsBuilt = true
@@ -1498,7 +1518,9 @@ class VodPage(
         checkEmpty()
     }
 
-    private fun loadAll() {
+    private fun loadAll() = Perf.trace("tab page load") { loadAllNow() }
+
+    private fun loadAllNow() {
         val r = repo
         if (r == null) {
             checkEmpty()
@@ -1508,7 +1530,10 @@ class VodPage(
         headerCancel?.cancel()
         // My List's header only follows the focused title; Search has none.
         // A service page's follows its own rows' titles ([updateServiceFeed]).
-        headerCancel = page?.takeIf { service == null }?.let { p -> r.header(p) { feed -> if (!released) header.setFeed(feed.titles) } }
+        headerCancel = page?.takeIf { service == null }?.let { p ->
+            val feed: (HeaderFeed) -> Unit = { feed -> if (!released) header.setFeed(feed.titles) }
+            if (madeAhead) r.headerAhead(p, feed) else r.header(p, feed)
+        }
         // Search: every row waits for its new answer before any shows ([holdSearchAnswer]).
         heldAnswers.clear()
         searchOrderSettled = false
@@ -1551,10 +1576,9 @@ class VodPage(
             }
         } else {
             // One more than shown: whether there are more than 15 (a library row's See all).
-            r.load(row.spec, 0, ROW_CARDS + 1) { cards, fresh ->
-                if (released || gen != row.generation) return@load
-                onCards(row, cards, fresh)
-            }
+            val answer: (List<Card>, Boolean) -> Unit = { cards, fresh -> if (!released && gen == row.generation) onCards(row, cards, fresh) }
+            // Made ahead and not seen yet: what it loads isn't kept in the repository's memory (it goes with the page).
+            if (madeAhead) r.loadAhead(row.spec, ROW_CARDS + 1, answer) else r.load(row.spec, 0, ROW_CARDS + 1, answer)
         }
     }
 
@@ -1955,7 +1979,9 @@ class VodPage(
      * near each row's chosen one; rows further away let theirs go. The next few posters are fetched ahead to disk.
      * Under a title page nothing changes (the row it came from keeps its pictures).
      */
-    private fun updateImages() {
+    private fun updateImages() = Perf.trace("row pictures") { bindPictures() }
+
+    private fun bindPictures() {
         if (!resumed || titles.isOpen) return
         val vis = visibleRows()
         if (vis.isEmpty()) return
@@ -1984,6 +2010,69 @@ class VodPage(
             for (i in end + 1..end + 2) row.cards.getOrNull(i)?.let { ImageLoader.prefetch(pictureOf(row, it)) }
         }
         vis.getOrNull(k + 2)?.let { row -> row.cards.take(8).forEach { ImageLoader.prefetch(pictureOf(row, it)) } }
+        // While nothing plays, the pictures the next moves would bind are decoded into memory ahead.
+        if (SpareRoom.spare) decodeAhead(vis, k, bound) else stopAhead()
+    }
+
+    // ---- Spare time: decoded ahead ([SpareRoom]) -----------------------------------------------------------------------
+
+    /** The cards whose pictures are decoded ahead, nearest need first; one at a time ([pumpAhead]). */
+    private val aheadCards = ArrayList<CardView>()
+    private val pumpTask = Runnable { pumpAhead() }
+
+    /**
+     * Spare time only: the cards the next moves would bind ([bindPictures]) have their pictures decoded into memory
+     * ahead, with the very keys their binding uses, held only while nothing plays: the focused row's next two past its
+     * window, then the row just below the rows bound now, as it would be bound. Chosen now, decoded once the screen is
+     * still ([SpareRoom.whenStill]): never beside the frames of the move that chose them. Main thread.
+     */
+    private fun decodeAhead(vis: List<TitleRow>, k: Int, bound: Set<Int>) {
+        aheadCards.clear()
+        vis.getOrNull(k)?.let { row ->
+            val end = boundCards(row).last
+            for (i in end + 1..end + 2) row.cardViewAt(i)?.let { aheadCards += it }
+        }
+        bound.maxOrNull()?.let { last ->
+            vis.getOrNull(last + 1)?.let { row ->
+                for (i in boundCards(row)) row.cardViewAt(i)?.let { aheadCards += it }
+            }
+        }
+        if (aheadCards.isNotEmpty()) SpareRoom.whenStill(pumpTask)
+    }
+
+    /**
+     * The next picture to decode ahead, once nothing else is queued (a card's own picture always goes first): at most
+     * one at a time. [VodPages] calls it again as the queue empties, once the screen is still. Main thread.
+     */
+    fun pumpAhead() {
+        if (aheadCards.isEmpty()) return
+        if (!resumed || titles.isOpen || released || !SpareRoom.spare) {
+            aheadCards.clear()
+            return
+        }
+        while (aheadCards.isNotEmpty() && ImageLoader.idleForSpare()) {
+            if (aheadCards.removeAt(0).warmAhead()) return
+        }
+    }
+
+    /** Spare time began with this page shown: what its next moves would bind is decoded ahead from now. */
+    fun spareBegan() {
+        if (resumed) updateImages()
+    }
+
+    /** Nothing more is decoded ahead for this page (what was is let go of with the rest of spare time's pictures). */
+    fun stopAhead() {
+        aheadCards.clear()
+    }
+
+    /**
+     * Made ahead in spare time, hidden ([VodPages]): its rows' titles load now, as a first open would load them; its
+     * pictures wait until it shows. Main thread.
+     */
+    fun preload() {
+        if (released || lastLoad != 0L) return
+        madeAhead = true
+        loadAll()
     }
 
     /** How tall the rows' viewport is, px: on My List, from under its fixed rows' top to the screen's bottom. */

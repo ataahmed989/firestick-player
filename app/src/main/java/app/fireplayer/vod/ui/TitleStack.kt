@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.vod.PlayRequest
 import app.fireplayer.vod.Title
@@ -161,12 +162,13 @@ class TitleStack(private val ctx: Context, private val t: Tokens, private val ho
         trail.top?.page?.onLibraryChanged()
     }
 
-    private fun build(title: Title, soon: Boolean = false): TitlePage {
-        val page = TitlePage(ctx, t, pageHost, title, soon)
+    private fun build(title: Title, soon: Boolean = false): TitlePage = Perf.trace("title page build") {
+        val page = Perf.trace("title page views") { TitlePage(ctx, t, pageHost, title, soon) }
         container.addView(page.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        page.start()
+        Perf.untilDrawn(Perf.TITLE_PAGE, page.root)
+        Perf.trace("title page start") { page.start() }
         if (!running) page.pause(hide = false)
-        return page
+        page
     }
 
     private fun releasePage(e: Entry) {

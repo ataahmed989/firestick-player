@@ -44,6 +44,15 @@ class RankedItem(context: Context, private val t: Tokens, large: Boolean = false
         poster.isDuplicateParentStateEnabled = false
     }
 
+    /** Out of sight in its row ([CardView.offWindow]): its number and poster aren't drawn by the screen until back in sight. */
+    var offWindow = false
+        set(v) {
+            if (field == v) return
+            field = v
+            poster.offWindow = v
+            if (!v) invalidate()
+        }
+
     /** Its rank: the number's size is worked out here, once, not while drawing. */
     fun setRank(rank: Int?) {
         val n = rank?.toString().orEmpty()
@@ -55,7 +64,7 @@ class RankedItem(context: Context, private val t: Tokens, large: Boolean = false
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (number.isEmpty()) return
+        if (number.isEmpty() || (offWindow && canvas.isHardwareAccelerated)) return
         val left = poster.left.toFloat()
         canvas.drawText(number, left + tuck, RowMath.rankBaseline(poster.top.toFloat(), posterH), paint)
     }

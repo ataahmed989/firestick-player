@@ -17,6 +17,7 @@ import android.view.View
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.ImageTarget
+import app.fireplayer.ui.Perf
 
 /**
  * A title's backdrop, as Films & Shows' headers show it: the title's background picture decoded small (half the size
@@ -51,6 +52,17 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         val keep: Boolean = true,
         val opaque: Boolean = false,
     ) {
+        /**
+         * Decodes [url]'s picture as this spec with its own size (the title page's backdrop) would show it, ahead and
+         * kept only while nothing plays ([ImageLoader.warm] spare): its memory key, or null when nothing was asked (no
+         * size of its own, no address, or in memory already). [ready] is told once it's decoded. Main thread.
+         */
+        fun warmSpare(url: String?, ready: ((key: String, bitmap: Bitmap) -> Unit)? = null): String? {
+            if (url.isNullOrEmpty() || decodeW <= 0 || decodeH <= 0) return null
+            val asked = ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, bake, keySuffix, cropY, spare = true, ready = ready)
+            return if (asked) ImageLoader.keyOf(url, decodeW, decodeH, keySuffix) else null
+        }
+
         companion object {
             /** A page banner's picture: sharp (decoded at the size it's shown) and whole. */
             val BANNER = ArtSpec(
@@ -254,7 +266,9 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         if (w > 0 && h > 0 && wantedUrl != null && (imageKey == null || (spec.decodeW <= 0 && oldw > 0 && (w != oldw || h != oldh)))) show(wantedUrl)
     }
 
-    override fun setImage(bitmap: Bitmap?, fromMemory: Boolean) {
+    override fun setImage(bitmap: Bitmap?, fromMemory: Boolean) = Perf.trace("backdrop set") { setImageNow(bitmap, fromMemory) }
+
+    private fun setImageNow(bitmap: Bitmap?, fromMemory: Boolean) {
         // Cleared while the next one is fetched: the old picture stays until the new one crossfades over it.
         if (bitmap == null) {
             if (imageKey == null) {
@@ -267,6 +281,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             return
         }
         if (bitmap === shown) return
+        if (spec === ArtSpec.TITLE) Perf.mark(Perf.TITLE_PAGE, if (fromMemory) "backdrop (in memory)" else "backdrop")
         // The small copy has done its part.
         ImageLoader.release(previewTarget)
         fader?.cancel()
@@ -312,7 +327,8 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
     override fun onDraw(canvas: Canvas) {
         val b = before
         // Opaque pictures: the one before stays whole under the next (an exact crossfade); others fade out as it comes.
-        if (b != null && fade < 1f) draw(canvas, b, beforeShader, if (spec.opaque) 1f else 1f - fade, beforeCover)
+        // (Not drawn with the bench build's "nobannerold" flag, to measure what it costs.)
+        if (b != null && fade < 1f && !Perf.noBannerOld) draw(canvas, b, beforeShader, if (spec.opaque) 1f else 1f - fade, beforeCover)
         shown?.let { draw(canvas, it, shownShader, fade, shownCover) }
         // With or without a picture: the card's dark side (the banner's backing) always eases out the same way.
         if (leftFade > 0f && coverColor != Glass.windowSolid) makeCover()

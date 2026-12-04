@@ -2,4 +2,6 @@
 <resources>
     <!-- Whether this build may run the TiviMate title server on 127.0.0.1:8000 (Settings › TiviMate titles). -->
     <bool name="title_proxy">true</bool>
+    <!-- Whether this build looks for FirePlayer's releases on GitHub (Settings › Check for updates, and at start). -->
+    <bool name="updates">true</bool>
 </resources>

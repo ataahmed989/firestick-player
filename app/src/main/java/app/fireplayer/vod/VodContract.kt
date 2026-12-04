@@ -553,6 +553,13 @@ interface VodRepository {
      */
     fun load(row: RowSpec, skip: Int = 0, limit: Int = 15, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel
 
+    /**
+     * [load] from the start for a page made ahead while nothing plays and not seen yet ([app.fireplayer.playback.SpareRoom]):
+     * the same answers, but the catalog pages it reads or fetches are kept on disk only, never in this repository's
+     * memory, so nothing of them stays once the page goes at the end of spare time.
+     */
+    fun loadAhead(row: RowSpec, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel = load(row, 0, limit, onCards)
+
     /** Genre names for a GENRES row: the stored (or built-in) list at once, and again if Cinemeta's has changed. */
     fun genres(kind: Kind, onGenres: (List<String>) -> Unit): Cancel
 
@@ -561,6 +568,9 @@ interface VodRepository {
      * first 10 without a TMDB key. Called again when a fresher feed arrives (the stored one comes first).
      */
     fun header(page: Page, onFeed: (HeaderFeed) -> Unit): Cancel
+
+    /** [header] for a page made ahead and not seen yet: catalog pages kept on disk only, as [loadAhead]'s. */
+    fun headerAhead(page: Page, onFeed: (HeaderFeed) -> Unit): Cancel = header(page, onFeed)
 
     /**
      * [title] as a banner shows it, its facts completed from Cinemeta ([app.fireplayer.vod.data.TitleFacts]) when it
@@ -697,6 +707,12 @@ interface VodRepository {
      * nothing stored and nothing found, one empty list (fresh = true).
      */
     fun moreLikeThis(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel
+
+    /**
+     * [moreLikeThis] fetched ahead for a title focus rests on while nothing plays: the catalog pages and searches it
+     * reads or fetches are kept on disk only (the title page opened reads them there), never in this repository's memory.
+     */
+    fun moreLikeThisAhead(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel = moreLikeThis(title, onCards)
 
     /**
      * The title behind a More Like This card, with its IMDb id. At once when [title] already has one ([hasImdbId]) or

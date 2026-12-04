@@ -2,15 +2,18 @@ package app.fireplayer.vod.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
 import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Buttons
+import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
 import app.fireplayer.ui.ReorderMotion
 import app.fireplayer.ui.RowMotion
+import app.fireplayer.ui.SoftCull
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.RowSpec
@@ -147,6 +150,8 @@ class TitleRow(
 
     private val stripTop = t.dp(VodSizes.stripTop(header))
     private val pageX = t.dp(VodSizes.PAGE_X)
+    /** How far a child's drawing may reach past its bounds (a grown card's ring and glow), px. */
+    private val spillPx = t.dpf(VodSizes.CULL_SPILL)
     private val band = t.dp(VodSizes.bandH(spec.style, header, gapBelow, large, labelled))
 
     private val focusWatch = OnFocusChangeListener { v, has ->
@@ -217,7 +222,9 @@ class TitleRow(
      * Shows [cards] (and a See all card after them with [seeAll]), filling the items in place: the same views stay, so
      * a focused one keeps focus. The caller moves focus off items that go first.
      */
-    fun bind(cards: List<Card>, seeAll: Boolean) {
+    fun bind(cards: List<Card>, seeAll: Boolean) = Perf.trace("row bind") { bindNow(cards, seeAll) }
+
+    private fun bindNow(cards: List<Card>, seeAll: Boolean) {
         this.cards = cards
         val oldCards = items.size - if (hasSeeAll) 1 else 0
         // Cards that go (from the end), never the See all card.
@@ -387,6 +394,31 @@ class TitleRow(
         v.onFocusChangeListener = focusWatch
         v.setOnKeyListener(keyWatch)
         return v
+    }
+
+    /**
+     * Out of sight in its page's column ([PageColumn]): the screen's drawing of it is empty (the column doesn't draw
+     * it, and Android may still record it), and its strip's cards too ([CardStrip]); back in sight, all drawn again.
+     */
+    var offWindow = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!v) {
+                invalidate()
+                strip.invalidate()
+            }
+        }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (offWindow && canvas.isHardwareAccelerated) return
+        super.dispatchDraw(canvas)
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        // A software drawing (the page glass copy) leaves out what it can't show ([SoftCull]).
+        if (SoftCull.skip(canvas, child, spillPx)) return false
+        return super.drawChild(canvas, child, drawingTime)
     }
 
     /** A chip's surface: flat in both looks (glass in a moving strip would show the wrong wallpaper). */

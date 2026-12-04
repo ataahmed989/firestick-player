@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import app.fireplayer.playback.SpareRoom
 import app.fireplayer.player.FilmRoom
 import app.fireplayer.player.GraphicsTrim
 import app.fireplayer.ui.ImageLoader
@@ -63,6 +64,8 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
      * it doesn't change, so the start no longer waits for it (up to [CAPTURE_WAIT_MS] before).
      */
     fun beforeFilm(go: () -> Unit) {
+        // What's kept only while nothing plays goes first, before the film's buffer is sized (SpareRoom).
+        SpareRoom.filmAsked()
         filmStarting = true
         filmAskedAt = SystemClock.elapsedRealtime()
         hooks.stopLive()
@@ -84,7 +87,7 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
     fun onStop() {
         main.removeCallbacks(backgroundRelease)
         waiting = false
-        if (filmStarting || filmsShown > 0) {
+        if (filmStarting || SpareRoom.filmScreens > 0) {
             filmStarting = false
             releaseNow()
         } else {
@@ -227,8 +230,6 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
     private val trimStale = Runnable { if (released) GraphicsTrim.trim() }
 
     companion object {
-        /** Film player screens started now (main thread). */
-        private var filmsShown = 0
         /** Shells in the background whose release may still be waiting for its time (main thread; weak). */
         private val away = WeakHashMap<FilmMode, Boolean>()
         private val mainThread by lazy { Handler(Looper.getMainLooper()) }
@@ -241,7 +242,8 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
          * the pages as they were. Main thread.
          */
         fun filmStarted() {
-            filmsShown++
+            // Counted where spare time is decided ([SpareRoom.filmScreens]): a film playing is a busy edge.
+            SpareRoom.filmStarted()
             if (away.isEmpty()) return
             mainThread.post {
                 for (mode in away.keys.toList()) {
@@ -252,7 +254,7 @@ class FilmMode(private val activity: Activity, private val hooks: Hooks) {
 
         /** The film player's screen stopped (PlayerActivity.onStop). Main thread. */
         fun filmStopped() {
-            filmsShown = (filmsShown - 1).coerceAtLeast(0)
+            SpareRoom.filmStopped()
         }
 
         /** In the background this long before the shell's memory is released (not at once: a quick return stays as it was). */

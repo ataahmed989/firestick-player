@@ -213,8 +213,13 @@ class DefaultVodRepository(
 
     override fun setServiceOrder(order: List<Service>) = rowSettings.setServiceOrder(order)
 
-    override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
-        val req = Req()
+    override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel =
+        load(row, skip, limit, Req(), onCards)
+
+    override fun loadAhead(row: RowSpec, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel =
+        load(row, 0, limit, Req(ahead = true), onCards)
+
+    private fun load(row: RowSpec, skip: Int, limit: Int, req: Req, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
         val posted: (List<Card>, Boolean) -> Unit = { cards, fresh -> post(req) { onCards(cards, fresh) } }
         val kids = kidsOn()
         val sink = if (kids && KidsRules.gated(row.source)) kidsSink(req, KidsRules.askFor(limit), posted) else posted
@@ -260,8 +265,11 @@ class DefaultVodRepository(
         return req
     }
 
-    override fun header(page: Page, onFeed: (HeaderFeed) -> Unit): Cancel {
-        val req = Req()
+    override fun header(page: Page, onFeed: (HeaderFeed) -> Unit): Cancel = header(page, Req(), onFeed)
+
+    override fun headerAhead(page: Page, onFeed: (HeaderFeed) -> Unit): Cancel = header(page, Req(ahead = true), onFeed)
+
+    private fun header(page: Page, req: Req, onFeed: (HeaderFeed) -> Unit): Cancel {
         val kinds = when (page) {
             Page.HOME -> listOf(Kind.MOVIE, Kind.SERIES)
             Page.MOVIES -> listOf(Kind.MOVIE)
@@ -697,8 +705,13 @@ class DefaultVodRepository(
         }
     }
 
-    override fun moreLikeThis(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
-        val req = Req()
+    override fun moreLikeThis(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel =
+        moreLikeThis(title, Req(), onCards)
+
+    override fun moreLikeThisAhead(title: Title, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel =
+        moreLikeThis(title, Req(ahead = true), onCards)
+
+    private fun moreLikeThis(title: Title, req: Req, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel {
         val posted: (List<Card>, Boolean) -> Unit = { cards, fresh -> post(req) { onCards(cards, fresh) } }
         // A kids profile's: only titles that pass, as a row's.
         val out = if (kidsOn()) kidsSink(req, KidsRules.MAX_ASK, posted) else posted
@@ -758,14 +771,14 @@ class DefaultVodRepository(
         if (kind == Kind.MOVIE) {
             meta?.directors?.firstOrNull()?.let { director ->
                 val url = Cinemeta.searchUrl(Kind.MOVIE, director)
-                val found = parts.get(storedPage(url, learn = false)) { fetchSearch(url) }?.titles.orEmpty()
+                val found = parts.get(storedPage(url, learn = false, keep = parts.keep)) { fetchSearch(url, parts.keep) }?.titles.orEmpty()
                 out += MoreLikeThis.byDirector(found, director, title.id, currentYear())
             }
         }
         val genres = (meta?.title?.genres ?: title.genres).ifEmpty { title.genres }
         genres.firstOrNull()?.let { genre ->
             val q = Query(kind, Cinemeta.TOP, genre)
-            val page = parts.get(storedPage(q.url(0))) { fetchPage(q, 0) }
+            val page = parts.get(storedPage(q.url(0), keep = parts.keep)) { fetchPage(q, 0, parts.keep) }
             val exclude = HashSet<String>().apply {
                 add(title.id)
                 already.forEach { add(it.title.id) }
@@ -781,6 +794,8 @@ class DefaultVodRepository(
      * one was never stored), or fetched when old or missing ([fetch] true; a failed fetch keeps the stored copy).
      */
     private inner class Parts(val fetch: Boolean, private val req: Req) {
+        /** Catalog pages read or fetched are kept in memory (not for a lookup made ahead: [Req.ahead]). */
+        val keep: Boolean get() = !req.ahead
         var allFresh = true
             private set
         var missing = false
@@ -1053,17 +1068,24 @@ class DefaultVodRepository(
         }
     }
 
-    /** A director search (More Like This without a key), fetched once however many ask, kept as Cinemeta says. */
-    private fun fetchSearch(url: String): Stored<Cinemeta.Page>? = single(url) {
-        try {
-            val page = Cinemeta.parseSearch(http.get(url), Kind.MOVIE)
-            val now = clock()
-            cache.write(url, JSONObject().put("titles", TitleJson.writeTitles(page.titles)).put("hasMore", false), page.maxAgeMs, now)
-            Stored(page, now, page.maxAgeMs).also { pages[url] = it }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Cinemeta search not read: ${t.javaClass.simpleName}")
-            null
-        }
+    /**
+     * A director search (More Like This without a key), fetched once however many ask, kept as Cinemeta says: on disk,
+     * and in memory unless not to [keep].
+     */
+    private fun fetchSearch(url: String, keep: Boolean = true): Stored<Cinemeta.Page>? {
+        val got = single(url) {
+            try {
+                val page = Cinemeta.parseSearch(http.get(url), Kind.MOVIE)
+                val now = clock()
+                cache.write(url, JSONObject().put("titles", TitleJson.writeTitles(page.titles)).put("hasMore", false), page.maxAgeMs, now)
+                Stored(page, now, page.maxAgeMs)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Cinemeta search not read: ${t.javaClass.simpleName}")
+                null
+            }
+        } ?: return null
+        if (keep) pages[url] = got
+        return got
     }
 
     /**
@@ -1130,7 +1152,9 @@ class DefaultVodRepository(
         val bases = Paging.bases(skip, limit)
         io.execute {
             if (req.cancelled) return@execute
-            val stored = bases.map { storedPage(q.url(it)) }
+            // A page made ahead's: read and fetched without being kept in memory ([Req.ahead]).
+            val keep = !req.ahead
+            val stored = bases.map { storedPage(q.url(it), keep = keep) }
             val cut = { pages: List<Cinemeta.Page?> -> Paging.slice(bases, pages, skip, limit) }
             val now = clock()
             if (Paging.allFresh(stored, { it.isFresh(now) }, { !it.value.hasMore })) {
@@ -1147,7 +1171,7 @@ class DefaultVodRepository(
                     val page = when {
                         ended -> null
                         old != null && old.isFresh(clock()) -> old.value
-                        else -> fetchPage(q, base)?.value ?: old?.value
+                        else -> fetchPage(q, base, keep)?.value ?: old?.value
                     }
                     got += page
                     if (page != null && !page.hasMore) ended = true
@@ -1158,10 +1182,10 @@ class DefaultVodRepository(
     }
 
     /**
-     * The page as stored in memory or on disk (its titles indexed, unless [learn] is false: a name search's titles are
-     * thinner than a catalog's); null when never fetched.
+     * The page as stored in memory or on disk (read from disk: kept in memory, unless not to [keep], and its titles
+     * indexed, unless [learn] is false: a name search's titles are thinner than a catalog's); null when never fetched.
      */
-    private fun storedPage(url: String, learn: Boolean = true): Stored<Cinemeta.Page>? {
+    private fun storedPage(url: String, learn: Boolean = true, keep: Boolean = true): Stored<Cinemeta.Page>? {
         pages[url]?.let { return it }
         val entry = cache.read(url) ?: return null
         val page = Cinemeta.Page(
@@ -1170,27 +1194,36 @@ class DefaultVodRepository(
             entry.freshMs,
         )
         return Stored(page, entry.at, entry.freshMs).also {
+            if (!keep) return@also
             pages[url] = it
             if (learn) index(page.titles)
         }
     }
 
-    /** Fetches a page (once, however many ask meanwhile), stores it trimmed and learns its ids. Null on failure. */
-    private fun fetchPage(q: Query, base: Int): Stored<Cinemeta.Page>? {
+    /**
+     * Fetches a page (once, however many ask meanwhile) and stores it trimmed on disk; with [keep], also in memory, its
+     * titles indexed and their ids learnt (without, the ids go to the store alone: [IdMap.learn]). Null on failure.
+     */
+    private fun fetchPage(q: Query, base: Int, keep: Boolean = true): Stored<Cinemeta.Page>? {
         val url = q.url(base)
-        return single(url) {
+        val got = single(url) {
             try {
                 val page = Cinemeta.parseCatalog(http.get(url), q.kind, q.catalog, q.genre, currentYear())
                 val now = clock()
                 cache.write(url, JSONObject().put("titles", TitleJson.writeTitles(page.titles)).put("hasMore", page.hasMore), page.maxAgeMs, now)
-                index(page.titles)
-                ids.learn(page.titles)
-                Stored(page, now, page.maxAgeMs).also { pages[url] = it }
+                Stored(page, now, page.maxAgeMs)
             } catch (t: Throwable) {
                 Log.w(TAG, "Cinemeta catalog not read: ${t.javaClass.simpleName}")
                 null
             }
+        } ?: return null
+        // Each asker as it asked (one fetch may serve a page made ahead and one shown).
+        if (keep) {
+            index(got.value.titles)
+            pages[url] = got
         }
+        ids.learn(got.value.titles, remember = keep)
+        return got
     }
 
     private fun index(titles: List<Title>) {
@@ -1598,7 +1631,8 @@ class DefaultVodRepository(
         return mine.get()
     }
 
-    private class Req : Cancel {
+    /** One request; [ahead]: for something made ahead in spare time, whose catalog pages aren't kept in memory. */
+    private class Req(val ahead: Boolean = false) : Cancel {
         @Volatile var cancelled = false
         override fun cancel() {
             cancelled = true
