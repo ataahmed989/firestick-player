@@ -55,10 +55,13 @@ class OffsetTracker(
     val clean: Boolean = false,
     /**
      * While nothing is known: the delay the show's last episode started with (the same subtitles' source), tried first
-     * as a guess is ([priorStep]), so a new episode is usually lined up within its first few lines.
+     * as a guess is ([priorStep]), so a new episode is usually lined up within its first few lines. Over once the
+     * first delay is looked for afresh ([relearn]): by then it's the delay in use that is being checked.
      */
-    private val priorMs: Long? = null,
+    priorMs: Long? = null,
 ) {
+
+    private var priorMs: Long? = priorMs
 
     val rules: GuessRules = rules ?: if (clean) GuessRules.CLEAN else GuessRules()
 
@@ -130,6 +133,8 @@ class OffsetTracker(
         /** The overlap of the delay in use on the same stretch (NaN while learning). */
         val rHere: Double,
         val note: String,
+        /** With [Outcome.GAVE_UP], once: numbers for the log that tell why nothing was found ([giveUpDiagnosis]). */
+        val diagnosis: String? = null,
     ) {
         /** One line for the log, with the numbers to check it by. */
         override fun toString(): String = buildString {
@@ -180,6 +185,9 @@ class OffsetTracker(
     // Where the last match ended, so a follow-up waits for talking after it.
     private var lastCheckToMs = -1L
     private var learnPlayedMs = 0L
+    // Giving up was explained in the log ([giveUpDiagnosis]) since the search last began afresh: said once, not on
+    // every step after it.
+    private var gaveUpTold = false
     // Finding the first delay, not sure: the best the overlap keeps coming back to, on how many looks in a row, since when.
     private var steadyMs = 0L
     private var steadyLooks = 0
@@ -592,6 +600,7 @@ class OffsetTracker(
      */
     fun learnAgain() {
         learnPlayedMs = 0
+        gaveUpTold = false
         steadyLooks = 0
         lastOnset = null
     }
@@ -620,12 +629,18 @@ class OffsetTracker(
         guessFloorMs = -1
         polishFromMs = -1
         priorTried = null
+        priorFloorMs = -1
+        // The last episode's delay was put in use when the film began: found afresh (Check sync, auto sync turned on
+        // again), it's the delay in use that is in doubt, and the short look at it ([priorStep]) would only say what
+        // put it there. Whatever tracker this is (one kept from before the press, or a new one), the search decides.
+        priorMs = null
         open.clear()
         openHeard.clear()
         lastCheckToMs = -1
         learnCenterMs = centerMs
         learnRangeMs = RANGE_MS
         learnPlayedMs = 0
+        gaveUpTold = false
         sinceCheckMs = 0
         // The first step after Resync matches at once, with what was heard already.
         sinceFullStepMs = FULL_STEP_MS
@@ -748,6 +763,8 @@ class OffsetTracker(
         }
         priorTried = null
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
+        // The last episode's own delay is kept unless this film's talking clearly fits its own best better: on so few
+        // lines the best falls anywhere within what they can't tell apart, and the last episode's is most often right.
         val delay = if (SyncMatcher.rAt(hp, lines, t.delayMs) >= SyncMatcher.rAt(hp, lines, fitted) - GUESS_PRIOR_R) t.delayMs else fitted
         map.add(Segment(0, delay))
         candidate = null
@@ -755,7 +772,7 @@ class OffsetTracker(
         checked(tl, delay, t.fromMs, now, exactly = false)
         polishFromMs = t.fromMs
         return Decision(Outcome.LEARNED, segments, delay, now, t.fromMs, now, res, Double.NaN,
-            "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)")
+            "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)" + if (delay != t.delayMs) ", the talking's own best close by kept" else "")
     }
 
     private fun learnStep(tl: SpeechTimeline, now: Long): Decision {
@@ -767,9 +784,47 @@ class OffsetTracker(
         val enough = talkingMs(tl, from, now) >= minTalkMs || !clean && heardMs(tl, from, now) >= ONSET_MIN_HEARD_MS
         val d = if (!due || !enough) waiting(now) else learnCheck(tl, from, now)
         if (d.outcome != Outcome.LEARNED && learnPlayedMs >= LEARN_MAX_MS) {
-            return Decision(Outcome.GAVE_UP, segments, d.delayMs, now, from, now, d.result, Double.NaN, "no sure match in ${LEARN_MAX_MS / 60_000} min")
+            // For the log only, once: why nothing was found. It decides nothing, and nothing reads it but the log.
+            val why = if (!clean && !gaveUpTold) runCatching { giveUpDiagnosis(tl, maxOf(0L, now - LEARN_WINDOW_MS), now) }.getOrNull() else null
+            gaveUpTold = true
+            return Decision(Outcome.GAVE_UP, segments, d.delayMs, now, from, now, d.result, Double.NaN, "no sure match in ${LEARN_MAX_MS / 60_000} min", why)
         }
         return d
+    }
+
+    /**
+     * One line of numbers for the log when the first delay wasn't found on the film heard from [from] to [now], to tell
+     * the likely causes apart: too little heard as talking (the share of the film listened to that was talking, beside
+     * the share the lines cover at the best shift); the delay beyond the search's reach (the best shift within
+     * [EDGE_MS] of its edge); or subtitles timed for a film running at another speed (the best shift with every line's
+     * time multiplied by each of [SPEEDS], against the lines as they are: the right speed stands far out, the others
+     * and "as is" don't; a speed is only named when it stands out as a sure match must, [SPEED_Z], and 25/24 is too
+     * close to 25/23.976 to tell from it on six minutes). Read-only: no delay, map or count is touched, and no title,
+     * name or address is in it.
+     *
+     * Worked out once per give-up on the listening thread: seven passes of a search's first pass (blocks heard × shifts,
+     * the shifts never more than [SyncMatcher.RANGE_MS] either way) and six copies of the lines. On six minutes heard
+     * that's about 30 million additions: 28 ms on a desktop, where one search of the same six minutes takes 13 ms, so
+     * about two searches' time on a Fire TV Stick too (a look there, of two or three searches, took 257 ms on
+     * average and 383 ms at worst: some 0.2 to 0.4 s), once.
+     */
+    fun giveUpDiagnosis(tl: SpeechTimeline, from: Long, now: Long): String {
+        fun pct(part: Long, whole: Long) = if (whole > 0) Math.round(100.0 * part / whole) else 0L
+        val heardMs = heardMs(tl, from, now)
+        val head = "gave up, by the numbers: heard ${heardMs / 1000} s, ${pct(talkingMs(tl, from, now), heardMs)}% of it talking"
+        val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return "$head; too little heard to match"
+        val range = minOf(learnRangeMs, SyncMatcher.RANGE_MS)
+        val (best, next) = SyncMatcher.peaks(h, lines, learnCenterMs, range)
+        var covered = 0L
+        for (l in lines.lines) covered += maxOf(0L, minOf(l.endMs + best.delayMs, now) - maxOf(l.startMs + best.delayMs, from))
+        val atEdge = abs(best.delayMs - learnCenterMs) > range - EDGE_MS
+        val speeds = SPEEDS.map { (name, ratio) -> name to SyncMatcher.peaks(h, lines.scaled(ratio), learnCenterMs, range).first }
+        val top = speeds.filter { it.second.z >= SPEED_Z && it.second.r >= SPEED_R && it.second.r > best.r }.maxByOrNull { it.second.r }
+        return "$head; ${lines.onScreen(best.delayMs, from, now)} lines there, on screen ${pct(covered, now - from)}% of the time; " +
+            "best $best, next ${next ?: "none"}; best within ${EDGE_MS / 1000} s of the search's edge " +
+            "(${SyncMatcher.formatShift(learnCenterMs)} ± ${range / 1000} s): ${if (atEdge) "yes" else "no"}; " +
+            "lines at another speed: ${speeds.joinToString(", ") { "×${it.first} ${it.second}" }}; " +
+            "best speed: ${if (top != null) "×${top.first}" else "none stands out"}"
     }
 
     private fun learnCheck(tl: SpeechTimeline, wholeFrom: Long, now: Long): Decision {
@@ -1768,6 +1823,12 @@ class OffsetTracker(
         const val STEADY_R = 0.12
         const val ONSET_AGREE_MS = 200L
         const val LEARN_MAX_MS = 6 * 60_000L
+        /** Speeds a subtitle file may be timed for against the film's ([giveUpDiagnosis]): the usual frame rates' ratios. */
+        val SPEEDS = listOf("25/23.976" to 25 / 23.976, "23.976/25" to 23.976 / 25, "24/23.976" to 24 / 23.976,
+            "23.976/24" to 23.976 / 24, "25/24" to 25 / 24.0, "24/25" to 24 / 25.0)
+        // How far a speed's best must stand out, with what overlap, to be named in that line (as a sure match must).
+        private const val SPEED_Z = 4.5
+        private const val SPEED_R = 0.15
         // Talking needed in a stretch before matching it is worth it (SyncMatcher wants as much to be sure).
         private const val MIN_TALK_MS = 30_000L
         // New talking a follow-up of a hint waits for.

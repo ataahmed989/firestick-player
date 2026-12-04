@@ -60,6 +60,9 @@ class FakeFilm private constructor(
              *  ([introNoise], as [noise]) on top of the usual noise. */
             introMs: Long = 0,
             introNoise: Double = 0.0,
+            /** Lines stay up after the talking ends, each 300 ms to this long (0: up to 300 ms, as ever), as real
+             *  subtitles often do: a whole range of delays then fits a few lines equally well. */
+            lingerMs: Int = 0,
         ): FakeFilm {
             val rnd = Random(seed)
             var lines = ArrayList<SubtitleTimes.Line>()
@@ -92,6 +95,8 @@ class FakeFilm private constructor(
             pieces += Piece(at, length, d)
 
             val talking = BitSet()
+            // Its own random numbers, so a film without lingering lines is as it always was.
+            val tail = Random(seed * 31 + 7)
             for (p in pieces) {
                 val pd = p.delayMs
                 if (pd == null) {
@@ -111,7 +116,8 @@ class FakeFilm private constructor(
                     if (start < p.fromMs || start >= p.toMs) continue
                     if (rnd.nextDouble() < missed) continue
                     var f = (start / 10 + rnd.nextInt(20)).toInt()
-                    val to = minOf((l.endMs + pd) / 10 - rnd.nextInt(30), p.toMs / 10).toInt()
+                    val stay = if (lingerMs > 300) minOf(300L + tail.nextInt(lingerMs - 299), l.endMs - l.startMs - 800) else 0L
+                    val to = minOf((l.endMs + pd - stay) / 10 - rnd.nextInt(30), p.toMs / 10).toInt()
                     while (f < to) {
                         val run = 15 + rnd.nextInt(40)
                         if (f >= 0) talking.set(f, minOf(f + run, to))

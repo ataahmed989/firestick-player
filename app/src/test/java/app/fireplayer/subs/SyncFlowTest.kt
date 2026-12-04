@@ -86,6 +86,247 @@ class SyncFlowTest {
         assertTrue("$gains", gains[gains.size / 2] > 0)
     }
 
+    /** When the first delay was learned (film ms heard), or null. */
+    private fun learnedAt(p: Playback): Long? = p.decisions.firstOrNull { it.outcome == Outcome.LEARNED }?.toMs
+
+    @Test
+    fun aRightPriorIsNeverWrongWhereMusicBlursTheTalking() {
+        // Music and effects marked as talking, and lines missed: the short look at the last episode's delay seldom
+        // stands out, and the search takes minutes either way. Whatever is learned with the last episode's delay known
+        // is the right delay, and no later than with nothing known.
+        val with = ArrayList<Long>()
+        val without = ArrayList<Long>()
+        var shortLook = 0
+        for (seed in 1L..12L) for (noise in listOf(0.2, 0.3)) {
+            val film = blurred(seed, noise)
+            val a = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300, priorMs = 1_300))
+            a.play(film.lengthMs)
+            val b = Playback(film, OffsetTracker(film.subs))
+            b.play(film.lengthMs)
+            a.decisions.firstOrNull { it.outcome == Outcome.LEARNED }?.let {
+                assertTrue("seed $seed\n${a.story()}", near(1_300, it.delayMs))
+                if ("the last episode's delay" in it.note) shortLook++
+            }
+            with += learnedAt(a) ?: film.lengthMs
+            without += learnedAt(b) ?: film.lengthMs
+        }
+        val gains = with.indices.map { without[it] - with[it] }.sorted()
+        println("blurred talking, the last episode's delay right: learned after ${with.sorted()[with.size / 2] / 1000} s (median; " +
+            "${without.sorted()[without.size / 2] / 1000} s without it), mean ${with.average().toLong() / 1000} s (${without.average().toLong() / 1000} s without); " +
+            "by the short look in $shortLook of ${with.size}; gains ${gains.map { it / 1000 }}")
+        // And knowing it never makes the search itself later.
+        assertTrue("$gains", gains.none { it < 0 })
+    }
+
+    @Test
+    fun aWrongPriorIsNotTakenWhereMusicBlursTheTalkingEither() {
+        // The same blurred films, the last episode's delay off by 0.6 s to 25 s either way: the search's best landing
+        // on it mustn't make it the delay learned. Whatever is learned is the right one.
+        var wrongTaken = 0
+        var runs = 0
+        for (seed in 1L..12L) for (off in listOf(600L, -900L, 1_200L, -2_000L, 4_000L, 25_000L)) for (noise in listOf(0.2, 0.3)) {
+            val film = FakeFilm.make(seed, minutes = 20, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY, noise = noise, missed = 0.3)
+            val p = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300 + off, priorMs = 1_300 + off))
+            p.play(film.lengthMs)
+            runs++
+            val learned = p.decisions.firstOrNull { it.outcome == Outcome.LEARNED }
+            if (learned != null && !near(1_300, learned.delayMs)) { wrongTaken++; println("  seed $seed off $off noise $noise: $learned") }
+        }
+        println("blurred talking, the last episode's delay wrong: a wrong delay learned $wrongTaken times in $runs")
+        assertEquals(0, wrongTaken)
+    }
+
+    private fun blurred(seed: Long, noise: Double = 0.3, pace: FakeFilm.Pace = FakeFilm.SPARSE, minutes: Int = 20) =
+        FakeFilm.make(seed, minutes = minutes, delayMs = 1_300, pace = pace, noise = noise, missed = 0.3)
+
+    @Test
+    fun checkSyncEndsTheShortLookAtTheLastEpisodesDelay() {
+        // The tracker carries on through Check sync (the same lines): the last episode's delay it was made with is the
+        // delay the viewer doubts, so the short look at it is over too. Clear talking, where that look would be sure
+        // within seconds: nothing after the press is put down to the last episode's delay.
+        var shortLookBefore = 0
+        for (seed in 1L..8L) for (pressAt in listOf(8_000L, 20_000L)) {
+            val film = FakeFilm.make(seed, minutes = 6, delayMs = 1_300, pace = FakeFilm.TALKY)
+            val p = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300, priorMs = 1_300))
+            p.play(pressAt)
+            val before = p.decisions.size
+            p.tracker.relearn(pressAt, 1_300, p.timeline, reject = false)
+            p.play(film.lengthMs)
+            val after = p.decisions.drop(before)
+            assertTrue("seed $seed press $pressAt\n${p.story()}", after.none { "the last episode's delay" in it.note })
+            // Without the press, the same film is learned by that short look (so the check above means something).
+            val plain = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300, priorMs = 1_300))
+            plain.play(film.lengthMs)
+            if (plain.decisions.any { it.outcome == Outcome.LEARNED && "the last episode's delay" in it.note }) shortLookBefore++
+        }
+        assertTrue("short look without the press: $shortLookBefore", shortLookBefore >= 12)
+    }
+
+    @Test
+    fun aPriorALittleOffLeavesTheRightDelayLearned() {
+        // The last episode's delay 150 to 500 ms off this one's. Whichever way the first delay is found, it's within
+        // 300 ms of right and no further from it than the last episode's was; the last episode's own delay is only
+        // ever kept as it is within 300 ms of right.
+        var learnedRuns = 0
+        var worst = 0L
+        var runs = 0
+        for (seed in 1L..12L) for (off in listOf(150L, -200L, 250L, 300L, -300L, 400L, -500L)) {
+            val noise = if (seed % 3 == 0L) 0.08 else 0.3
+            val film = FakeFilm.make(seed, minutes = 12, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY, noise = noise, missed = if (noise > 0.1) 0.3 else 0.1)
+            val p = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300 + off, priorMs = 1_300 + off))
+            p.play(film.lengthMs)
+            runs++
+            val learned = p.decisions.firstOrNull { it.outcome == Outcome.LEARNED } ?: continue
+            learnedRuns++
+            val err = abs(learned.delayMs - 1_300)
+            worst = maxOf(worst, err)
+            // The short look at the last episode's delay, early on little talking, can't always tell delays this close
+            // apart: it may start out on it (put right by the fine-tuning later). Any search does better than it.
+            // (From 300 ms off on; closer than that, a search's own first reading of a film is no nearer than the prior.)
+            if ("the last episode's delay" !in learned.note && abs(off) >= 300) assertTrue("seed $seed off $off: $learned\n${p.story()}", err < abs(off))
+            assertTrue("seed $seed off $off: $learned\n${p.story()}", err <= maxOf(abs(off), 300L) && err <= 300)
+            if (learned.delayMs == 1_300 + off) assertTrue("seed $seed off $off: the last episode's own delay kept\n${p.story()}", abs(off) <= 300)
+        }
+        println("the last episode's delay 150-500 ms off: learned in $learnedRuns of $runs, at most $worst ms from the right delay")
+        assertTrue("learned $learnedRuns of $runs", learnedRuns >= runs * 3 / 4)
+        assertTrue("worst $worst", worst <= 300)
+    }
+
+    @Test
+    fun aRightPriorIsKeptAsItIsByTheShortLook() {
+        // The last episode's delay right for this one too (the usual case), and the short look bearing it out on a few
+        // lines: it's that delay that is kept as it is, not wherever those few lines' best happens to fall, unless the
+        // talking clearly fits its own best better (seldom, and never over 300 ms away). Also where lines stay up after the talking, so that a
+        // whole range of delays fits a few lines equally.
+        var kept = 0
+        var moved = 0
+        var worst = 0L
+        for (seed in 1L..16L) for (pace in listOf(FakeFilm.TALKY, FakeFilm.SPARSE)) for (noise in listOf(0.08, 0.3)) for (linger in listOf(0, 900)) {
+            val film = FakeFilm.make(seed, minutes = 8, delayMs = 1_300, pace = pace, noise = noise, missed = if (noise > 0.1) 0.3 else 0.1, lingerMs = linger)
+            val p = Playback(film, OffsetTracker(film.subs, learnCenterMs = 1_300, priorMs = 1_300))
+            p.play(6 * min)
+            val learned = p.decisions.firstOrNull { it.outcome == Outcome.LEARNED }?.takeIf { "the last episode's delay" in it.note } ?: continue
+            val err = abs(learned.delayMs - 1_300)
+            worst = maxOf(worst, err)
+            if (err == 0L) kept++ else { moved++; println("  seed $seed noise $noise linger $linger: $learned") }
+        }
+        println("the last episode's delay right, borne out by the short look: kept as it is in $kept of ${kept + moved}, else at most $worst ms off")
+        // (Taking the few lines' own best whenever it was over 150 ms off, as for a while, kept 43 of these 59.)
+        assertTrue("kept $kept of ${kept + moved}", kept >= 50 && kept >= (kept + moved) * 5 / 6)
+        assertTrue("moved $moved of ${kept + moved}, worst $worst", worst <= 300)
+    }
+
+    @Test
+    fun aPriorPlacedOnAWrongBestOfTheSearchIsNotLearned() {
+        // The worst a wrong prior can be: just where this film's own search has a best that isn't the right delay (the
+        // one its unsure looks pointed to most often, at least 400 ms off). Then looks do land on the last episode's
+        // delay, and what stands between that and a wrong delay kept is the proof the short look and the search each
+        // need. Never learned there.
+        var runs = 0
+        var onIt = 0
+        fun worstCase(film: FakeFilm, lines: SyncMatcher.Lines, right: Long?, what: String) {
+            val alone = Playback(film, OffsetTracker(lines))
+            alone.play(film.lengthMs)
+            val wrong = alone.decisions.filter { it.outcome == Outcome.NOT_SURE && it.result != null && (right == null || !near(right, it.delayMs, 400)) }
+                .groupBy { Math.floorDiv(it.delayMs + 50, 100L) }.maxByOrNull { it.value.size }?.value?.first()?.delayMs ?: return
+            val p = Playback(film, OffsetTracker(lines, learnCenterMs = wrong, priorMs = wrong))
+            p.play(film.lengthMs)
+            runs++
+            if (p.decisions.any { it.result != null && near(wrong, it.delayMs, 150) }) onIt++
+            val learned = p.decisions.filter { it.outcome == Outcome.LEARNED }
+            assertTrue("$what, prior on the wrong best $wrong: $learned\n${p.story()}", learned.none { near(wrong, it.delayMs, 300) })
+        }
+        for (seed in 1L..10L) for (noise in listOf(0.2, 0.3)) {
+            val pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY
+            worstCase(blurred(seed, noise, pace), blurred(seed, noise, pace).subs, 1_300, "seed $seed noise $noise")
+        }
+        // And with another film's lines altogether, where every best is a wrong one.
+        for (seed in 1L..10L) {
+            val pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY
+            val film = blurred(seed, 0.3, pace, minutes = 12)
+            worstCase(film, blurred(seed + 100, 0.3, pace, minutes = 12).subs, null, "seed $seed, another film's lines")
+        }
+        println("the prior placed on a wrong best of the film's own search: $runs films, a look's best on it again in $onIt, never learned")
+        assertTrue("runs $runs on it $onIt", runs >= 20 && onIt >= runs / 2)
+    }
+
+    @Test
+    fun anotherFilmsSubtitlesAreNotLearnedAtAPrior() {
+        // The wrong subtitles altogether (another film's lines against this film's talking), with a delay saved from the
+        // last episode: it's never the delay learned.
+        var learnedAny = 0
+        var runs = 0
+        for (seed in 1L..8L) for (prior in listOf(1_300L, -25_600L)) {
+            val noise = if (seed % 2 == 0L) 0.08 else 0.3
+            val pace = if (seed % 4 < 2) FakeFilm.SPARSE else FakeFilm.TALKY
+            val film = FakeFilm.make(seed, minutes = 10, delayMs = 1_300, pace = pace, noise = noise, missed = 0.3)
+            val other = FakeFilm.make(seed + 100, minutes = 10, delayMs = 1_300, pace = pace, noise = noise, missed = 0.3)
+            val p = Playback(film, OffsetTracker(other.subs, learnCenterMs = prior, priorMs = prior))
+            p.play(film.lengthMs)
+            runs++
+            val learned = p.decisions.filter { it.outcome == Outcome.LEARNED }
+            if (learned.isNotEmpty()) learnedAny++
+            assertTrue("learned: seed $seed prior $prior noise $noise: $learned", learned.none { near(prior, it.delayMs, 300) })
+        }
+        println("another film's subtitles with a saved prior: $runs runs, something learned (elsewhere) in $learnedAny")
+    }
+
+    @Test
+    fun givingUpSaysWhyOnceAndTellsSubtitlesTimedForAnotherSpeed() {
+        // Subtitles that run 25/23.976 too fast (timed for a film at 25 pictures a second, this one at 23.976), from a
+        // quarter of an hour in: the lines drift off by 2.5 s a minute, no delay fits, and it gives up. The log gets
+        // one line of numbers then (and one more only after it has begun afresh), and in it the lines stretched by
+        // 25/23.976 are what fits.
+        var gaveUp = 0
+        for (seed in 1L..8L) {
+            val film = FakeFilm.make(seed, minutes = 40, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY)
+            val fast = film.subs.scaled(23.976 / 25)
+            val p = Playback(film, OffsetTracker(fast), startMs = 15 * min)
+            p.play(15 * min + OffsetTracker.LEARN_MAX_MS + 2 * min)
+            // (A drifting file taken for right on some short stretch isn't this test's.)
+            if (p.decisions.any { it.outcome == Outcome.LEARNED }) continue
+            gaveUp++
+            val first = p.decisions.first { it.outcome == Outcome.GAVE_UP }
+            val told = p.decisions.mapNotNull { it.diagnosis }
+            assertEquals("seed $seed: $told", 1, told.size)
+            assertEquals(first.diagnosis, told[0])
+            assertTrue("seed $seed: ${told[0]}", told[0].startsWith("gave up, by the numbers: heard 360 s, ") && told[0].endsWith("best speed: ×25/23.976"))
+            // Only giving up carries it, and what was decided reads as it did.
+            assertTrue(p.decisions.all { it.diagnosis == null || it.outcome == Outcome.GAVE_UP })
+            assertTrue(first.toString(), "by the numbers" !in first.toString())
+            if (seed == 1L) println("  ${told[0]}")
+            p.tracker.learnAgain()
+            p.play(p.posMs + OffsetTracker.LEARN_MAX_MS + min)
+            if (p.decisions.none { it.outcome == Outcome.LEARNED }) assertEquals(2, p.decisions.mapNotNull { it.diagnosis }.size)
+        }
+        assertTrue("gave up in $gaveUp of 8", gaveUp >= 6)
+        // The right speed, lines that fit nowhere (another film's): no speed is made out to be the answer by standing
+        // far out, and what it costs, against an ordinary search of the same six minutes.
+        val film = FakeFilm.make(3, minutes = 20, delayMs = 1_300, pace = FakeFilm.TALKY)
+        val other = FakeFilm.make(103, minutes = 20, delayMs = 1_300, pace = FakeFilm.TALKY)
+        val p = Playback(film, OffsetTracker(other.subs))
+        p.play(6 * min)
+        var line = ""
+        val t0 = System.nanoTime()
+        repeat(20) { line = p.tracker.giveUpDiagnosis(p.timeline, 0, 6 * min) }
+        val t1 = System.nanoTime()
+        repeat(20) { SyncMatcher.match(SyncMatcher.heard(p.timeline.speech, p.timeline.heard, 0, 36_001)!!, other.subs, 0, SyncMatcher.RANGE_MS) }
+        val t2 = System.nanoTime()
+        println("  $line\n  the numbers at giving up: ${(t1 - t0) / 20_000_000.0} ms here, one search of the same six minutes ${(t2 - t1) / 20_000_000.0} ms")
+        assertEquals(line, 6, Regex("×[0-9./]+ \\S+ s r=").findAll(line.substringAfter("another speed")).count())
+        assertTrue(line, line.endsWith("best speed: none stands out"))
+    }
+
+    @Test
+    fun theTimingLinesForTheLogSayHowLongAndHow() {
+        assertEquals("sync timing: estimate after 12.3 s of listening (14.0 s after the subtitle was chosen), prior confirmed, short look: +1.3 s",
+            AutoSync.timingLine("estimate", 12_300, 14_000, AutoSync.methodOf("the last episode's delay, borne out (z=3.1 since)", false), 1_300))
+        assertEquals("full search", AutoSync.methodOf("sure once", false))
+        assertEquals("full search, sentence starts", AutoSync.methodOf("by sentence starts, borne out", false))
+        assertEquals("the film's own subtitles", AutoSync.methodOf("", true))
+        assertTrue(AutoSync.timingLine("sure", -5, 0, "full search", 0).startsWith("sync timing: sure after 0.0 s of listening (0.0 s after"))
+    }
+
     @Test
     fun aWrongPriorIsNeverTaken() {
         // The last episode started 1.2 s, 4 s or 25 s off this one: never learned, the right one is.

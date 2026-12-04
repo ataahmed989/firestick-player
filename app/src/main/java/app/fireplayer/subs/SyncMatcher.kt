@@ -279,6 +279,10 @@ object SyncMatcher {
             out.toLongArray()
         }
 
+        /** The same lines with every time multiplied by [ratio]: a file timed for a film running at another speed. */
+        fun scaled(ratio: Double): Lines =
+            Lines(lines.map { SubtitleTimes.Line(Math.round(it.startMs * ratio), maxOf(Math.round(it.endMs * ratio), Math.round(it.startMs * ratio) + 10)) })
+
         /** How many lines, shown [delayMs] later, are on screen at some point between film times [fromMs] and [toMs]. */
         fun onScreen(delayMs: Long, fromMs: Long, toMs: Long): Int =
             lines.count { it.endMs + delayMs > fromMs && it.startMs + delayMs < toMs }
@@ -413,6 +417,37 @@ object SyncMatcher {
         val standsOut = runnerUp <= r * MAX_RUNNER_UP && (z >= MIN_Z || runnerUp <= r * CLEAR_RUNNER_UP)
         val sure = h.speechMs >= MIN_SPEECH_MS && heardLines >= MIN_LINES && r >= MIN_R && standsOut
         return Result(delayMs, sure, r, runnerUp, z, h.speechMs, heardLines)
+    }
+
+    /** A shift (to 100 ms), its overlap and how far that stands above all the shifts looked at ([peaks]). */
+    class Peak(val delayMs: Long, val r: Double, val z: Double) {
+        override fun toString() = "${formatShift(delayMs)} r=${"%.3f".format(java.util.Locale.ROOT, r)} z=${"%.1f".format(java.util.Locale.ROOT, z)}"
+    }
+
+    /**
+     * For the log when no delay is found: the best shift of [subs] over [h] within [centerMs] ± [rangeMs] and the next
+     * best more than 1.5 s from it (null if there is none), in 100 ms steps. The work is that of [match]'s first pass:
+     * blocks heard × shifts tried.
+     */
+    fun peaks(h: Heard, subs: Lines, centerMs: Long, rangeMs: Long): Pair<Peak, Peak?> {
+        val center = (centerMs / 100).toInt()
+        val reach = (rangeMs / 100).toInt()
+        val lags = 2 * reach + 1
+        val rs = DoubleArray(lags) { rAtLag(h, subs.ys, center - reach + it) }
+        var best = 0
+        var sum = 0.0
+        var squares = 0.0
+        for (k in 0 until lags) {
+            if (rs[k] > rs[best]) best = k
+            sum += rs[k]
+            squares += rs[k] * rs[k]
+        }
+        var next = -1
+        for (k in 0 until lags) if (kotlin.math.abs(k - best) > 15 && (next < 0 || rs[k] > rs[next])) next = k
+        val mean = sum / lags
+        val sd = sqrt(maxOf(0.0, squares / lags - mean * mean))
+        fun peak(k: Int) = Peak((center - reach + k) * 100L, rs[k], if (sd > 0) (rs[k] - mean) / sd else 0.0)
+        return peak(best) to if (next >= 0) peak(next) else null
     }
 
     /** The overlap (what [Result.r] measures) of [h] with the lines shown [delayMs] later, to the nearest 100 ms. */
