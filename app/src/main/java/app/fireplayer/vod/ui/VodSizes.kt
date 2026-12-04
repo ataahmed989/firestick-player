@@ -689,6 +689,11 @@ internal object VodSizes {
     const val TITLE_FADE_BOTTOM_TO = 0.60f
     /** The logo is used if it's ready this soon after opening; otherwise the name, for the whole visit. */
     const val LOGO_WAIT_MS = 300L
+    /**
+     * More Like This is laid out no sooner than this after the title page opens ([TitleRules.moreWait]): about when it
+     * came from the network before it was fetched ahead, past the page's first frames.
+     */
+    const val MORE_AFTER_OPEN_MS = 200L
     /** The header's follow delay once focus rests on an episode (the Episodes sheet's 160 ms). */
     const val SETTLE_MS = 160L
     const val MLT_CARDS = 15

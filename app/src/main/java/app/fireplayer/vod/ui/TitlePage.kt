@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -167,6 +168,13 @@ class TitlePage(
     private var seasonCards: List<Card> = emptyList()
     private var target: PlayTarget? = null
     private var pendingMore: List<Card>? = null
+    /**
+     * When the page was first shown (uptime ms), and More Like This known sooner than [VodSizes.MORE_AFTER_OPEN_MS]
+     * after it, waiting to be laid out ([TitleRules.moreWait]).
+     */
+    private var startedAt = 0L
+    private var laterMore: List<Card>? = null
+    private val moreLater = Runnable { laterMore?.let { laterMore = null; placeMore(it) } }
     /** Where focus is (or was last) in the page. */
     private var part = Part.BUTTONS
     /** Focus to bring back once the rows it was in have their cards again (a page made again). */
@@ -297,6 +305,7 @@ class TitlePage(
 
     /** Shown for the first time: what the poster says at once, then the details, More Like This and pictures. */
     fun start() {
+        startedAt = SystemClock.uptimeMillis()
         refreshAll()
         startLoads()
         startArt(opened.background)
@@ -335,6 +344,8 @@ class TitlePage(
         if (show) root.visibility = View.VISIBLE
         if (!paused || released) return
         paused = false
+        // More Like This that waited for the page's first frames when it was covered: shown now.
+        laterMore?.let { laterMore = null; placeMore(it) }
         if (!detailsFresh || !moreFresh || kidsPending()) startLoads()
         backdropUrl?.let { backdrop.show(it) }
         if (mode == TitleMode.LOGO) logoUrl?.let { loadLogo(it) }
@@ -475,6 +486,19 @@ class TitlePage(
         val list = cards.filter { it.title.id != opened.id }.distinctBy { it.title.id }.take(VodSizes.MLT_CARDS)
         // An empty stored answer: the fresh one follows.
         if (list.isEmpty() && !fresh) return
+        // Known within the page's first frames: laid out just after them, as when it came from the network.
+        val wait = TitleRules.moreWait(SystemClock.uptimeMillis() - startedAt, restore?.part == Part.MORE, more.visibility == View.VISIBLE)
+        main.removeCallbacks(moreLater)
+        if (wait > 0L) {
+            laterMore = list
+            main.postDelayed(moreLater, wait)
+            return
+        }
+        laterMore = null
+        placeMore(list)
+    }
+
+    private fun placeMore(list: List<Card>) {
         // The viewer is in the row and the new cards would move what they're on: held until they leave it.
         if (!RowRules.keepsFocus(more.focusedIndex(), more.cards, false, list, false)) {
             pendingMore = list

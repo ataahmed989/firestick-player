@@ -446,4 +446,26 @@ class TitleRulesTest {
         assertFalse(TitleRules.glided(Part.MORE, isShow = false))
         assertFalse(TitleRules.glided(Part.EPISODES, isShow = true))
     }
+
+    // ---- More Like This after the opening frames ---------------------------------------------------------------------
+
+    @Test fun moreLikeThisKnownAtOnceWaitsForThePagesFirstFrames() {
+        // Fetched ahead while the card was rested on: known some 40 ms after the page showed, laid out at 200 ms.
+        assertEquals(VodSizes.MORE_AFTER_OPEN_MS - 40, TitleRules.moreWait(sinceOpen = 40))
+        assertEquals(VodSizes.MORE_AFTER_OPEN_MS, TitleRules.moreWait(sinceOpen = 0))
+        // The first frames are a fifth of a second at most.
+        assertTrue(VodSizes.MORE_AFTER_OPEN_MS in 100L..250L)
+    }
+
+    @Test fun moreLikeThisFromTheNetworkIsShownAsItComes() {
+        assertEquals(0L, TitleRules.moreWait(sinceOpen = VodSizes.MORE_AFTER_OPEN_MS))
+        assertEquals(0L, TitleRules.moreWait(sinceOpen = 900))
+    }
+
+    @Test fun moreLikeThisNeverWaitsWhenFocusIsToGoBackIntoItOrItShowsAlready() {
+        // A page made again (Back to it), focus waiting to go back into the row: no wait on the buttons.
+        assertEquals(0L, TitleRules.moreWait(sinceOpen = 30, restoring = true))
+        // A fresh answer after a kept one already shown: in place at once.
+        assertEquals(0L, TitleRules.moreWait(sinceOpen = 60, shown = true))
+    }
 }
