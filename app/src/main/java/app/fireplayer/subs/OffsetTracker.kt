@@ -55,10 +55,13 @@ class OffsetTracker(
     val clean: Boolean = false,
     /**
      * While nothing is known: the delay the show's last episode started with (the same subtitles' source), tried first
-     * as a guess is ([priorStep]), so a new episode is usually lined up within its first few lines.
+     * as a guess is ([priorStep]), so a new episode is usually lined up within its first few lines. Over once the
+     * first delay is looked for afresh ([relearn]): by then it's the delay in use that is being checked.
      */
-    private val priorMs: Long? = null,
+    priorMs: Long? = null,
 ) {
+
+    private var priorMs: Long? = priorMs
 
     val rules: GuessRules = rules ?: if (clean) GuessRules.CLEAN else GuessRules()
 
@@ -152,8 +155,6 @@ class OffsetTracker(
         var waitTalkMs = CONFIRM_TALK_MS
         // Found by sentence starts ([SyncMatcher.onsetMatch]): borne out by the next look on fresh talking.
         var byOnsets = false
-        // Sure once only with the delay from before agreeing ([backedOnce]): kept or dropped by the next look ([backedStep]).
-        var backed = false
     }
 
     /** A guess [delayMs] that stood out on the talking [fromMs]..[toMs] in the segment from [segmentFromMs] ([guess]). */
@@ -178,6 +179,12 @@ class OffsetTracker(
     // Places the timing may have changed (hints, and where new delays took over): Resync starts from the last one.
     private val breaks = TreeSet<Long>()
     private var candidate: Candidate? = null
+    // Finding the first delay: one sure once only with the delay from before agreeing ([backedOnce]), waiting for the
+    // talking since to bear it out ([backedStep]). Kept beside [candidate], never in its place: the search goes on
+    // exactly as it would with no delay from before, so this can only ever make the first delay known sooner.
+    private var backedCand: Candidate? = null
+    // What [backedStep] said on the look being made, for [learnStep] to tell when the search itself has nothing surer.
+    private var backedSaid: Decision? = null
     private var sinceCheckMs = 0L
     // Where the last match ended, so a follow-up waits for talking after it.
     private var lastCheckToMs = -1L
@@ -215,6 +222,9 @@ class OffsetTracker(
     // sync before and saved as such: the last episode's ([priorMs]), or the one saved for these very subtitles, handed to
     // [relearn] as such. Never the delay that merely happens to be in use (0, set by hand, old, or put in by this search).
     private var backingMs: Long? = priorMs
+    // Delays sure once with that delay agreeing that the talking since didn't bear out ([backedStep]): after
+    // [BACKED_TRIES] of them it backs nothing more (each try is another chance for a wrong one to slip through).
+    private var backedDrops = 0
     // Changes found after a jump past them, by where the new delay starts: where the change may begin (the start of the
     // stretch before it never heard). Once that stretch is heard, the change is placed in it ([refine]).
     private val open = java.util.TreeMap<Long, Long>()
@@ -255,7 +265,7 @@ class OffsetTracker(
      * Finding the first delay: the one a look was sure of, waiting for the next look to confirm it; else null. Auto sync
      * puts it in use meanwhile (subtitles right seconds sooner), and if the next looks find another, that one takes over.
      */
-    val tentativeMs: Long? get() = if (map.isEmpty()) candidate?.takeIf { it.segmentFromMs < 0 }?.delayMs else null
+    val tentativeMs: Long? get() = if (map.isEmpty()) (candidate?.takeIf { it.segmentFromMs < 0 } ?: backedCand)?.delayMs else null
     /** Seconds of film where a match agreed with the map in this session (a copy), for [SyncMapping]. */
     fun confirmedSeconds(): BitSet = verified.clone() as BitSet
 
@@ -304,6 +314,7 @@ class OffsetTracker(
         if (suspectMs > nowMs) suspectMs = -1
         // Gone back before the first of two matches: a second would be of another stretch.
         candidate?.let { if (it.toMs > nowMs) candidate = null }
+        backedCand?.let { if (it.toMs > nowMs) backedCand = null }
         tried?.let { if (it.toMs > nowMs) tried = null }
         if (guessFloorMs > nowMs) guessFloorMs = -1
         // Gone back before where Resync was pressed: elsewhere in the film, the delay turned down may well be right.
@@ -629,8 +640,15 @@ class OffsetTracker(
         guessFloorMs = -1
         polishFromMs = -1
         priorTried = null
+        priorFloorMs = -1
+        // The last episode's delay was put in use when the film began: found afresh (Check sync, auto sync turned on
+        // again), it's the delay in use that is in doubt, and the short look at it ([priorStep]) would only say what
+        // put it there. Whatever tracker this is (one kept from before the press, or a new one), the search decides.
+        priorMs = null
         // Only a delay known to have been found before backs a search; the delay in use says nothing by being in use.
         this.backingMs = backingMs.takeIf { !reject }
+        backedDrops = 0
+        backedCand = null
         open.clear()
         openHeard.clear()
         lastCheckToMs = -1
@@ -759,16 +777,17 @@ class OffsetTracker(
         }
         priorTried = null
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
-        // The last episode's own delay is kept where this film's talking fits it as well and puts its best close by; with
-        // the best further off ([PRIOR_KEEP_MS]: the last episode's a little off this one's), it's the talking's.
-        val delay = if (abs(fitted - t.delayMs) <= PRIOR_KEEP_MS && SyncMatcher.rAt(hp, lines, t.delayMs) >= SyncMatcher.rAt(hp, lines, fitted) - GUESS_PRIOR_R) t.delayMs else fitted
+        // The last episode's own delay is kept unless this film's talking clearly fits its own best better: on so few
+        // lines the best falls anywhere within what they can't tell apart, and the last episode's is most often right.
+        val delay = if (SyncMatcher.rAt(hp, lines, t.delayMs) >= SyncMatcher.rAt(hp, lines, fitted) - GUESS_PRIOR_R) t.delayMs else fitted
         map.add(Segment(0, delay))
         candidate = null
+        backedCand = null
         suspectMs = -1
         checked(tl, delay, t.fromMs, now, exactly = false)
         polishFromMs = t.fromMs
         return Decision(Outcome.LEARNED, segments, delay, now, t.fromMs, now, res, Double.NaN,
-            "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)")
+            "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)" + if (delay != t.delayMs) ", the talking's own best close by kept" else "")
     }
 
     /**
@@ -794,7 +813,8 @@ class OffsetTracker(
      * stretches that share nothing): its best of every shift within [BACKED_NEAR_MS] is there, with talking and lines
      * enough and a fair overlap, and there it stands out ([BACKED_HALF_Z]) from every shift the search tries. It must
      * fit the latest talking too. Null when not all of that holds: the search goes on as ever. Costs about one more
-     * search's work (the two halves), only on a look whose best is that delay, and once per such delay.
+     * search's work (the two halves), only on a look whose best is that delay and passes the other tests, with no delay
+     * waiting to be confirmed; such a look comes every [FULL_STEP_MS] at most.
      */
     private fun backedOnce(tl: SpeechTimeline, res: SyncMatcher.Result, from: Long, now: Long): Decision? {
         val prior = backingMs ?: return null
@@ -808,38 +828,79 @@ class OffsetTracker(
             if (abs(half.delayMs - prior) > GUESS_SLACK_MS || half.r < BACKED_R) return null
             if (SyncMatcher.zAt(h, lines, res.delayMs, learnCenterMs, learnRangeMs) < BACKED_HALF_Z) return null
         }
-        candidate = Candidate(res.delayMs, -1, from, now, from).also {
-            it.backed = true
-            it.waitTalkMs = LEARN_CONFIRM_TALK_MS
-        }
+        backedCand = Candidate(res.delayMs, -1, from, now, from).also { it.waitTalkMs = BACKED_FRESH_TALK_MS }
         return Decision(Outcome.NOT_SURE, segments, res.delayMs, now, from, now, res, Double.NaN,
             "sure once, $BACKED, on each half of the talking too")
     }
 
     /**
-     * A look where the delay from before may stand in for some of the proof. A delay sure once that way ([backedOnce])
-     * is kept when this look, with talking the first didn't have, says the same again: its best within [AGREE_MS] of
-     * it, standing out as far and as alone as the first had to ([priorBacked]), fitting the latest talking. Else it's
-     * dropped, and the look goes on as if it had never been (a sure look is a first sure look, then). With no delay
-     * waiting to be confirmed, a look not [sure] by itself may make one. Null when nothing came of it.
+     * A look where the delay from before may stand in for some of the proof; runs beside the search, which goes on
+     * as if this weren't there. A delay sure once that way ([backedOnce]) is kept when this look says the same again
+     * (its best within [AGREE_MS] of it, standing out as far and as alone as the first had to, [priorBacked], fitting
+     * the latest talking) AND the talking heard since the first look bears it out by itself ([freshFails]): this look
+     * is mostly of the same talking as the first, so by itself it only repeats it. Not borne out yet, it waits once for
+     * more talking; else it's dropped. With none waiting, a look not [sure] by itself may make one (a sure one is the
+     * search's own to confirm), until [BACKED_TRIES] were not borne out. Null when nothing came of it.
      */
     private fun backedStep(tl: SpeechTimeline, res: SyncMatcher.Result, from: Long, now: Long, sure: Boolean): Decision? {
-        val c = candidate
-        if (c != null && !c.backed) return null
-        if (c != null) {
-            if (talkingMs(tl, c.toMs, now) < c.waitTalkMs) return null
-            if (abs(res.delayMs - c.delayMs) <= AGREE_MS && priorBacked(res) && fitsLatest(tl, res.delayMs, from, now)) {
-                steadyLook(res, now)
-                map.add(Segment(0, res.delayMs))
-                candidate = null
-                suspectMs = -1
-                rejectedMs = null
-                checked(tl, res.delayMs, from, now, exactly = false)
-                return Decision(Outcome.LEARNED, segments, res.delayMs, now, from, now, res, Double.NaN, "$BACKED, the next look the same")
-            }
-            candidate = null
+        val c = backedCand
+        if (c == null) {
+            if (sure || backedDrops >= BACKED_TRIES) return null
+            return backedOnce(tl, res, from, now)
         }
-        return if (sure) null else backedOnce(tl, res, from, now)?.also { steadyLook(res, now) }
+        // A break noted since, or the search itself sure once of another delay: this one is from before that.
+        if (suspectMs > c.fitsFromMs || candidate?.let { abs(it.delayMs - c.delayMs) > AGREE_MS } == true) {
+            backedCand = null
+            return null
+        }
+        if (talkingMs(tl, c.toMs, now) < c.waitTalkMs) return null
+        if (abs(res.delayMs - c.delayMs) > AGREE_MS || !priorBacked(res) || !fitsLatest(tl, res.delayMs, from, now)) {
+            backedCand = null
+            return null
+        }
+        val no = freshFails(tl, c, now)
+        if (no == null) {
+            map.add(Segment(0, res.delayMs))
+            candidate = null
+            backedCand = null
+            suspectMs = -1
+            rejectedMs = null
+            // Found right from where the first look's talking began; what the talking since says of a break
+            // inside is the follow-up's to find, as after any first delay.
+            checked(tl, res.delayMs, from, now, exactly = false)
+            return Decision(Outcome.LEARNED, segments, res.delayMs, now, from, now, res, Double.NaN,
+                "$BACKED, the next look the same, borne out by the talking since ${clock(c.toMs)}")
+        }
+        if (backedCand == null) backedDrops++
+        return Decision(Outcome.NOT_SURE, segments, c.delayMs, now, from, now, res, Double.NaN, "$BACKED: $no")
+    }
+
+    /**
+     * Why the talking heard since [c] (a delay sure once with the delay from before agreeing) doesn't bear it out by
+     * itself yet, or null when it does. That talking shares nothing with what [c] was sure on, and is held to what
+     * each half of that was ([backedOnce]): with lines enough, its own best of every shift within [BACKED_NEAR_MS] is
+     * within [BACKED_FRESH_SLACK_MS] of the delay, with a fair overlap, and there the delay stands out from the shifts
+     * the search tries ([FRESH_Z], as for any second look, [confirmFails]). So the delay after a bumper, a second or
+     * so off (too close for the search of everything heard to tell from the one before it, while most of what it
+     * looks at is the talking before), isn't taken for the one before it. Not borne out at the first look, it gets one
+     * more with twice the talking, then it's dropped ([backedCand] is null then).
+     */
+    private fun freshFails(tl: SpeechTimeline, c: Candidate, now: Long): String? {
+        val h = SyncMatcher.heard(tl.speech, tl.heard, frame(c.toMs), frame(now) + 1)
+        var why = "too little heard since"
+        if (h != null && lines.onScreen(c.delayMs, c.toMs, now) >= BACKED_FRESH_LINES) {
+            val z = SyncMatcher.zAt(h, lines, c.delayMs, learnCenterMs, learnRangeMs)
+            val near = SyncMatcher.match(h, lines, c.delayMs, BACKED_NEAR_MS)
+            val there = abs(near.delayMs - c.delayMs) <= BACKED_FRESH_SLACK_MS && near.r >= BACKED_R
+            if (z >= FRESH_Z && there) return null
+            why = if (!there) "the talking since fits ${near.delayMs} ms best" else "not borne out by the talking since (z=${"%.1f".format(java.util.Locale.ROOT, z)})"
+        }
+        if (c.waitTalkMs < 2 * BACKED_FRESH_TALK_MS) {
+            c.waitTalkMs = 2 * BACKED_FRESH_TALK_MS
+            return "$why, yet"
+        }
+        backedCand = null
+        return why
     }
 
     /**
@@ -867,7 +928,14 @@ class OffsetTracker(
         // Talking enough to match, or (by the talking) film enough heard for sentence starts to go by: little of a
         // monologue's sound counts as talking, though he talks all along.
         val enough = talkingMs(tl, from, now) >= minTalkMs || !clean && heardMs(tl, from, now) >= ONSET_MIN_HEARD_MS
-        val d = if (!due || !enough) waiting(now) else learnCheck(tl, from, now)
+        backedSaid = null
+        var d = if (!due || !enough) waiting(now) else learnCheck(tl, from, now)
+        if (d.outcome == Outcome.LEARNED) {
+            backedCand = null
+        } else if (candidate == null) {
+            // The search has nothing sure once of its own: what the delay from before made of this look is told.
+            backedSaid?.let { d = it }
+        }
         if (d.outcome != Outcome.LEARNED && learnPlayedMs >= LEARN_MAX_MS) {
             return Decision(Outcome.GAVE_UP, segments, d.delayMs, now, from, now, d.result, Double.NaN, "no sure match in ${LEARN_MAX_MS / 60_000} min")
         }
@@ -885,9 +953,11 @@ class OffsetTracker(
         // Not sure of the whole stretch: a break inside it (a bumper: the talking before and after it fits delays a second
         // or two apart) blurs both, until the stretch has moved on past it, minutes later. The latest part alone, after
         // where such a break would be, is looked at too: sure of it, that's what's gone by (confirmed as any first delay).
-        // Not sure of it, but its best is the delay from before, and each half's too: sure once, and kept when the next
-        // look says the same ([backedStep]).
-        backedStep(tl, res, from, now, sure(res, learnCenterMs, learnRangeMs))?.let { return it }
+        // Sure of neither, but the whole stretch's best is the delay from before, and each half's too: sure once, and kept
+        // when the next look says the same and the talking since bears it out ([backedStep]). The latest part goes
+        // first: sure of another delay there, that is what the film is at now, and a delay waiting on the one from
+        // before goes.
+        val whole = res
         if (!clean && !sure(res, learnCenterMs, learnRangeMs)) {
             for (span in LEARN_RECENT_MS) {
                 val recentFrom = now - span
@@ -900,6 +970,11 @@ class OffsetTracker(
                     break
                 }
             }
+        }
+        if (res === whole) {
+            backedSaid = backedStep(tl, res, from, now, sure(res, learnCenterMs, learnRangeMs))?.also { if (it.outcome == Outcome.LEARNED) return it }
+        } else {
+            backedCand?.let { if (abs(it.delayMs - res.delayMs) > AGREE_MS) backedCand = null }
         }
         // Still not sure: sentence starts ([SyncMatcher.onsetMatch]), for when the overlap has too few pauses to go by
         // (one person talking on, lines back to back). Standing out clearly, the overlap close to it puts it right.
@@ -1902,7 +1977,6 @@ class OffsetTracker(
         private const val GUESS_SLACK_MS = 300L
         private const val GUESS_REFINE_MS = 1_000L
         private const val GUESS_PRIOR_R = 0.02
-        private const val PRIOR_KEEP_MS = 150L
         // A search's best on the delay from before ([priorBacked]): how far it must stand out, with what overlap, on how
         // many lines; and each half of the talking ([backedOnce]): how much of it, how many lines, searched how far
         // either side, and how far the delay must stand out on it from every shift the search tries.
@@ -1914,6 +1988,14 @@ class OffsetTracker(
         private const val BACKED_HALF_LINES = 5
         private const val BACKED_NEAR_MS = NEAR_MS
         private const val BACKED_HALF_Z = 2.0
+        // The talking since a delay sure once that way ([freshFails]): how much of it (then once more at twice that), on
+        // how many lines, and how near the delay its own best must be. Nearer than a half's ([GUESS_SLACK_MS]): the
+        // delay after a bumper can be half a second off, and that is what this look is there to tell apart.
+        private const val BACKED_FRESH_TALK_MS = CONFIRM_TALK_MS
+        private const val BACKED_FRESH_SLACK_MS = 200L
+        private const val BACKED_FRESH_LINES = 3
+        // Delays sure once that way and then not borne out by the talking since, before the delay backs nothing more.
+        private const val BACKED_TRIES = 2
         /** In a decision's note when the delay from before backed it ([backedOnce], [backedStep]). */
         const val BACKED = "the delay from before agreeing"
         private const val POLISH_TALK_MS = 90_000L
