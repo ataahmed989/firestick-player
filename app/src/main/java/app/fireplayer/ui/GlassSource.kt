@@ -143,32 +143,41 @@ class StillGlass(private val panel: Bitmap, private val control: Bitmap, scale: 
             }
         }
 
+        /**
+         * One box pass along every line (a row, or a column when not [horizontal]): each pixel the mean of the [r]
+         * either side of it, the line's end pixels repeated past its ends. Plain index steps through the line, with no
+         * helper called and no range checked per pixel: quicker than reading through a helper, and the very same result
+         * (StillGlassTest keeps the older pass to check it against).
+         */
         private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
             val lines = if (horizontal) h else w
             val len = if (horizontal) w else h
+            val last = len - 1
+            // From one pixel of a line to the next.
+            val step = if (horizontal) 1 else w
             val window = 2 * r + 1
             // Dividing by the window as one multiplication and a shift: exact for sums of this size (255 x window),
             // and several times quicker than three divisions a pixel on the Stick.
             val recip = ((1L shl 24) + window - 1) / window
             for (line in 0 until lines) {
+                val base = if (horizontal) line * w else line
                 var sr = 0; var sg = 0; var sb = 0
-                fun at(i: Int): Int {
-                    val k = i.coerceIn(0, len - 1)
-                    return if (horizontal) src[line * w + k] else src[k * w + line]
-                }
                 for (i in -r..r) {
-                    val c = at(i)
+                    val c = src[base + (if (i < 0) 0 else if (i > last) last else i) * step]
                     sr += (c shr 16) and 0xFF; sg += (c shr 8) and 0xFF; sb += c and 0xFF
                 }
+                var idx = base
                 for (i in 0 until len) {
-                    val idx = if (horizontal) line * w + i else i * w + line
                     dst[idx] = (0xFF shl 24) or (((sr * recip) ushr 24).toInt() shl 16) or
                         (((sg * recip) ushr 24).toInt() shl 8) or ((sb * recip) ushr 24).toInt()
-                    val add = at(i + r + 1)
-                    val drop = at(i - r)
+                    val a = i + r + 1
+                    val d = i - r
+                    val add = src[base + (if (a > last) last else a) * step]
+                    val drop = src[base + (if (d < 0) 0 else d) * step]
                     sr += ((add shr 16) and 0xFF) - ((drop shr 16) and 0xFF)
                     sg += ((add shr 8) and 0xFF) - ((drop shr 8) and 0xFF)
                     sb += (add and 0xFF) - (drop and 0xFF)
+                    idx += step
                 }
             }
         }
