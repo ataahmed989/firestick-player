@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import app.fireplayer.playback.SpareRoom
@@ -19,7 +20,8 @@ import app.fireplayer.vod.hasImdbId
  * ([VodRepository.moreLikeThisAhead]: the title page reads it there); and the backdrop, decoded into memory and kept
  * only while spare ([ImageLoader.keepWhileSpare]), queued only once the screen is still ([SpareRoom.whenStill]: its decode
  * never runs beside a move's frames) and no picture is queued or on its way ([pumpArt]), so it never holds up a card's
- * own. The logo's bytes go on disk. Two titles at most: a third lets go of the oldest. A busy edge stops it all
+ * own; once decoded it's sent to the graphics chip ahead too ([decoded]), so the page's first frame doesn't upload it.
+ * The logo's bytes go on disk. Two titles at most: a third lets go of the oldest. A busy edge stops it all
  * ([spareOff]). Main thread.
  */
 object TitleWarm : SpareRoom.Extra {
@@ -95,10 +97,26 @@ object TitleWarm : SpareRoom.Extra {
             val w = warms.lastOrNull { it.art != null } ?: return
             val url = w.art ?: return
             w.art = null
-            val key = HeaderArt.ArtSpec.TITLE.warmSpare(url) ?: continue
+            val key = HeaderArt.ArtSpec.TITLE.warmSpare(url, ready = ::decoded) ?: continue
             if (key !in w.keys) w.keys += key
             return
         }
+    }
+
+    /**
+     * A warmed backdrop is in memory (no page waiting for it): it's sent to the graphics chip too, once the screen is
+     * still ([SpareRoom.whenStill]), so the title page's first frame draws it rather than uploading 2 MB first (some
+     * 2-5 ms of that frame on a Fire TV Stick 4K Max). Android does the upload on its render thread between frames
+     * ([Bitmap.prepareToDraw]); the chip lets it go again whenever it needs the room. Main thread.
+     */
+    private fun decoded(key: String, bitmap: Bitmap) {
+        SpareRoom.whenStill(Runnable { upload(key, bitmap) })
+    }
+
+    private fun upload(key: String, bitmap: Bitmap) {
+        // Let go of meanwhile (a third title warmed, spare time over): nothing to send.
+        if (!SpareRoom.spare || warms.none { key in it.keys } || ImageLoader.cached(key) !== bitmap) return
+        Perf.trace("title art upload ahead") { bitmap.prepareToDraw() }
     }
 
     private fun drop(w: Warm) {

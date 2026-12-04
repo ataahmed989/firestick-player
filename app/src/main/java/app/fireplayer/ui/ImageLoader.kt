@@ -246,7 +246,8 @@ object ImageLoader {
 
     /**
      * Decodes the picture into memory without a target (the header's next title, so its switch never waits). Main
-     * thread; nothing happens when it's decoded or on its way already.
+     * thread; nothing happens when it's decoded or on its way already. [ready] is told (main thread) once it's in memory,
+     * if no target was waiting for it by then (a title page's backdrop decoded ahead is sent to the graphics chip ahead).
      */
     fun warm(
         url: String?,
@@ -257,6 +258,7 @@ object ImageLoader {
         keySuffix: String = "",
         cropY: Float = 0.5f,
         spare: Boolean = false,
+        ready: ((key: String, bitmap: Bitmap) -> Unit)? = null,
     ): Boolean {
         if (url.isNullOrEmpty() || widthPx <= 0 || heightPx <= 0) return false
         val key = keyOf(url, widthPx, heightPx, keySuffix)
@@ -265,6 +267,7 @@ object ImageLoader {
         if (existing != null) {
             existing.warm = true
             existing.wanted = true
+            if (existing.ready == null) existing.ready = ready
             // Asked for by a real use too: kept as any picture is.
             if (!spare && existing.spare) {
                 promote(existing)
@@ -276,6 +279,7 @@ object ImageLoader {
         val job = Job(key, url, widthPx, heightPx, config, transform, cropY).apply {
             warm = true
             this.spare = spare
+            this.ready = ready
         }
         jobs[key] = job
         // Spare time's: held only while nothing plays.
@@ -411,6 +415,8 @@ object ImageLoader {
          */
         var spare = false
         var dropped = false
+        /** Told once it's in memory with no target waiting ([warm]'s ready). Main thread. */
+        var ready: ((key: String, bitmap: Bitmap) -> Unit)? = null
         /** Main thread only. */
         val waiters = ArrayList<ImageTarget>(2)
 
@@ -497,6 +503,7 @@ object ImageLoader {
             }
             cache.put(job.key, bitmap)
             Perf.trace("image set") { for (t in wanting) t.setImage(bitmap, false) }
+            if (wanting.isEmpty()) job.ready?.invoke(job.key, bitmap)
             idle()
             return
         }
@@ -508,6 +515,7 @@ object ImageLoader {
             val again = Job(job.key, job.url, job.w, job.h, job.config, job.transform, job.cropY, job.inside, job.diskOnly)
             again.warm = job.warm
             again.spare = job.spare
+            again.ready = job.ready
             again.waiters += wanting
             jobs[job.key] = again
             pool.execute(again)

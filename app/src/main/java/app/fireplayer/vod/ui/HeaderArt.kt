@@ -55,11 +55,11 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         /**
          * Decodes [url]'s picture as this spec with its own size (the title page's backdrop) would show it, ahead and
          * kept only while nothing plays ([ImageLoader.warm] spare): its memory key, or null when nothing was asked (no
-         * size of its own, no address, or in memory already). Main thread.
+         * size of its own, no address, or in memory already). [ready] is told once it's decoded. Main thread.
          */
-        fun warmSpare(url: String?): String? {
+        fun warmSpare(url: String?, ready: ((key: String, bitmap: Bitmap) -> Unit)? = null): String? {
             if (url.isNullOrEmpty() || decodeW <= 0 || decodeH <= 0) return null
-            val asked = ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, bake, keySuffix, cropY, spare = true)
+            val asked = ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, bake, keySuffix, cropY, spare = true, ready = ready)
             return if (asked) ImageLoader.keyOf(url, decodeW, decodeH, keySuffix) else null
         }
 
