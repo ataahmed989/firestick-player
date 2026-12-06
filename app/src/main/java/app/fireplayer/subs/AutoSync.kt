@@ -135,6 +135,8 @@ class AutoSync(
     // A file switched to because it fit, and the delay it fit at: in use at once when it's followed, kept until the
     // talking decides (as the last episode's is).
     private var switchStart: Pair<String, Long>? = null
+    /** The delay in use as [Basis.PRIOR] is one a switched-to file fit at, not the last episode's (for the panel's words). */
+    private var fromSwitch = false
 
     /** The player is switching to [file] because it fit at [delayMs] ([onOtherFileFits]). */
     fun startWith(file: File, delayMs: Long) { switchStart = file.name to delayMs }
@@ -327,6 +329,11 @@ class AutoSync(
         away = false
         awayJob = null
         otherFiles = emptyList()
+        // A delay to start a switched-to file with is for that file's follow only, whichever way it goes below (none
+        // followed meanwhile, as while the player reloads: it waits for one).
+        val switched = if (subtitle == null) null else switchStart?.takeIf { it.first == subtitle.name }?.second
+        if (subtitle != null) switchStart = null
+        fromSwitch = false
         // These subtitles go: so does the delay auto sync put in for them (one set by hand stays, as it always did).
         baseUs?.let { if (delayUs() == putUs) setDelayUs(it) }
         baseUs = null
@@ -400,12 +407,11 @@ class AutoSync(
         startedAt = SystemClock.elapsedRealtime()
         // A new episode: the delay the show's last one started with (subtitles from the same source), straight away.
         // Or switched to because it fit the talking where another file didn't: the delay it fit at.
-        val switched = switchStart?.takeIf { it.first == subtitle.name }?.second
-        switchStart = null
         val prior = switched ?: showStart()
         if (prior != null) {
             priorMs = prior
             basis = Basis.PRIOR
+            fromSwitch = switched != null
             val now = delayUs()
             if (abs(prior * 1000 - now) >= MIN_MOVE_US) {
                 undoUs = now
@@ -759,7 +765,7 @@ class AutoSync(
             Basis.TRACK -> "Lined up with the film's own subtitles"
             Basis.SPEECH -> "Lined up with the speech"
             Basis.SAVED -> "Lined up as last time"
-            Basis.PRIOR -> "From the last episode"
+            Basis.PRIOR -> if (fromSwitch) "From fitting the talking" else "From the last episode"
             Basis.NONE -> "Lined up"
         }
         val where = if (i > 0) " here, after a break" else ""
@@ -1232,12 +1238,19 @@ class AutoSync(
                     }
                     if (!others.isEmpty) Log.i(TAG, "other files: tried on the same talking: ${others.candidates.joinToString { it.name }}")
                 }
-                if (others.isEmpty && !askedForMore && (d.result?.speechMs ?: 0L) >= MORE_FILES_AFTER_SPEECH_MS) {
+                // Not while this look is sure, nor while a delay one look was sure of waits for its confirmation (it may be
+                // right: a download then is spent for nothing), unless that's gone on for twice the talking.
+                val speech = d.result?.speechMs ?: 0L
+                val waitingOnOne = d.result?.confident == true ||
+                    (tr.tentativeMs != null && speech < 2 * MORE_FILES_AFTER_SPEECH_MS)
+                if (others.isEmpty && !askedForMore && !waitingOnOne && speech >= MORE_FILES_AFTER_SPEECH_MS) {
                     askedForMore = true
                     Log.i(TAG, "other files: none to try after ${(d.result?.speechMs ?: 0L) / 1000} s of talking, asking for one")
                     main.post { if (current.generation == generation && file != null) wantMoreFiles?.invoke() }
                 }
-                if (!others.isEmpty) {
+                // Only on a look that matched the file in use too (the last episode's delay looked at alone has no fit of
+                // its own to set against the others': one of them would win by default).
+                if (!others.isEmpty && d.result != null) {
                     val c0 = SystemClock.currentThreadTimeMillis()
                     val pick = others.look(tl, d.fromMs, d.toMs, d.result)
                     cost.others(SystemClock.currentThreadTimeMillis() - c0)
@@ -2519,7 +2532,8 @@ class AutoSync(
         }
         // Started from the last episode's delay: that stays, unconfirmed.
         if (basis == Basis.PRIOR) {
-            setState(State.NOT_SYNCED, "Couldn't check the last episode's delay here (${SyncMatcher.formatShift(delayUs() / 1000)}). Try Check sync, or set it by hand.")
+            val what = if (fromSwitch) "the delay these subtitles fit at" else "the last episode's delay"
+            setState(State.NOT_SYNCED, "Couldn't check $what here (${SyncMatcher.formatShift(delayUs() / 1000)}). Try Check sync, or set it by hand.")
             return
         }
         setState(State.NOT_SYNCED, "Couldn't line up with the speech. Try Check sync, or set the delay by hand.")

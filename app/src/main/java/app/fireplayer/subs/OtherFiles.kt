@@ -83,7 +83,10 @@ class OtherFiles {
             if (delay == null) continue
             // A second way, on its own: where lines start against where sentences start, over every shift in reach, at
             // its best within [ONSETS_AGREE_MS] of it. A wrong file fitting by chance by the overlap seldom does so too.
+            // (None over the whole stretch can also be far too many line starts to go by, in fast talk: then the latest
+            // part alone.)
             val om = SyncMatcher.onsetMatch(timeline, c.lines, fromMs, toMs, centerMs, rangeMs)
+                ?: if (OffsetTracker.REVIEW_FIX && toMs - fromMs > ONSETS_SHORT_MS) SyncMatcher.onsetMatch(timeline, c.lines, toMs - ONSETS_SHORT_MS, toMs, centerMs, rangeMs) else null
             if (om == null || abs(om.delayMs - OffsetTracker.ONSET_LATE_MS - delay) > ONSETS_AGREE_MS) {
                 notes += "  (line starts best elsewhere: ${om ?: "too few"})"
                 continue
@@ -136,6 +139,8 @@ class OtherFiles {
         const val AGAIN_SPEECH_MS = 10_000L
         /** Where lines start, at their best over every shift in reach, within this of the delay picked. */
         const val ONSETS_AGREE_MS = 300L
+        /** Where the whole stretch has too many line starts to match by, the latest this much of it. */
+        const val ONSETS_SHORT_MS = 150_000L
         /** Of two fitting at once at different delays, the second must be under this share of the first's overlap. */
         const val CLEAR_OF_OTHER = 0.7
         /** Ruled out: never better than this overlap with this much talking heard. */

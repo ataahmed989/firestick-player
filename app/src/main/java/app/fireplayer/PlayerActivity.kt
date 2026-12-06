@@ -5588,6 +5588,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if ((player?.videoFormat?.height ?: 0) > 1_100 || entry.key in fetchedFor) return
         val left = openSubtitles.remaining ?: return
         if (left < FETCH_MIN_LEFT) return
+        // Only results Find subtitles got for this video (they stay from the last one searched until it's opened again).
+        if (findFor != entry.key) return
         val saved = SavedSubtitles.forVideo(this, entry.key)
         val language = saved.firstOrNull { it.file == file.name }?.language
         // Results for another episode (the search's season or episode changed) aren't this one's.
@@ -5623,7 +5625,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val s = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == f.name } ?: return
         autoSync.file?.let { gaveWay += entry.key to it.name }
         autoSync.startWith(f, delayMs)
-        useSaved(entry, s)
+        useSaved(entry, s, quietly = true)
         showNotice("Switched to ${savedRelease(s.file) ?: "other"} subtitles: they fit the talking", 4_000)
     }
 
@@ -7722,7 +7724,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     /** Puts a subtitle downloaded before back on screen. */
-    private fun useSaved(entry: Entry, s: SavedSubtitles.Saved) {
+    private fun useSaved(entry: Entry, s: SavedSubtitles.Saved, quietly: Boolean = false) {
         val id = savedFiles.entries.firstOrNull { it.value == s.file }?.key
         val option = id?.let { i -> trackOptions(C.TRACK_TYPE_TEXT).firstOrNull { sameId(it, i) } }
         if (option != null) {
@@ -7733,7 +7735,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             pendingExternalSubId?.let { savedFiles[it] = s.file }
             SavedSubtitles.use(this, entry.key, s.file)
             keepChoice(subs = ResumeTracks.Subs.Downloaded(s.file, s.language, entry.key))
-            panel.close()
+            // Switched by auto sync, not from the panel: a panel the viewer has open (another one) stays.
+            if (!quietly) panel.close()
         }
     }
 

@@ -157,6 +157,8 @@ class OffsetTracker(
         var waitTalkMs = CONFIRM_TALK_MS
         // Found by sentence starts ([SyncMatcher.onsetMatch]): borne out by the next look on fresh talking.
         var byOnsets = false
+        /** Steady: the overlap's own best it was found at, before line starts put it right ([delayMs]): later looks agree with that. */
+        var rawMs: Long? = null
     }
 
     /** A guess [delayMs] that stood out on the talking [fromMs]..[toMs] in the segment from [segmentFromMs] ([guess]). */
@@ -894,13 +896,14 @@ class OffsetTracker(
                 steadyFromMs = now
             }
             val c = candidate
-            val agrees = c != null && clear && abs(c.delayMs - res.delayMs) <= STEADY_AGREE_MS
+            val agrees = c != null && clear && abs((if (REVIEW_FIX) c.rawMs ?: c.delayMs else c.delayMs) - res.delayMs) <= STEADY_AGREE_MS
             if (!agrees && clear && steadyLooks >= STEADY_LOOKS && now - steadyFromMs >= STEADY_FILM_MS && fitsLatest(tl, res.delayMs, from, now)) {
                 val starts = byLineStarts(tl, res.delayMs, from, now)
                 val d = starts.delayMs ?: return decide(Outcome.NOT_SURE, "the same best on $steadyLooks looks, but ${starts.note}")
                 candidate = Candidate(d, -1, from, now, from).also {
                     it.byOnsets = true
                     it.waitTalkMs = LEARN_CONFIRM_TALK_MS
+                    it.rawMs = res.delayMs
                 }
                 return Decision(Outcome.NOT_SURE, segments, d, now, from, now, res, Double.NaN,
                     "sure once, the same best on $steadyLooks looks" + if (d != res.delayMs) ", ${starts.note}" else "")
@@ -1019,20 +1022,13 @@ class OffsetTracker(
         // Lined up against the film's own subtitles: no talking to go by (as [startsContradict]).
         if (clean) return null
         val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range) ?: return null
+        // Only a clear best counts against it (as [lineStarts] goes by): a flat or chance one says nothing.
+        val clear = om.hits >= STARTS_MIN_HITS && om.z >= STARTS_Z && om.runnerUp <= om.hits * STARTS_RUNNER_UP
+        if (REVIEW_FIX && !clear) return null
         val off = om.delayMs - ONSET_LATE_MS - delay
         return if (abs(off) > STARTS_AGREE_ANYWHERE_MS) "line starts best elsewhere ($om)" else null
     }
 
-    /**
-     * Whether the overlap still fits [byStarts] nearly as well as its own best [delay] ([STARTS_R_SHARE] of it) on
-     * [from]..[now]: lines staying up after the talking only shift the overlap's peak, so the right delay is still high
-     * on it; line starts lining up by chance somewhere the talking doesn't fit at all aren't followed.
-     */
-
-    /**
-     * Whether line starts say [delay] is wrong on [from]..[now]: enough of them meeting sentence starts close by
-     * ([STARTS_SUPPORT_HITS]), and at [delay] itself less than [STARTS_SUPPORT_SHARE] as often. Too few to tell: no.
-     */
     /**
      * Line starts point away from [delay]: enough of them, meeting the talking there clearly less often than at their own
      * best, and that best more than [STARTS_MOVE_MS] away (closer, the two agree to within the matches' own scatter).
@@ -1867,7 +1863,8 @@ class OffsetTracker(
             if (pointsAway(om, delay)) {
                 return null to "line starts don't bear it out ($there met there, $om)"
             }
-            // (Line starts clear elsewhere, but the overlap doesn't fit there: neither is followed, the overlap's is kept.)
+            // (Line starts clear elsewhere, the overlap not fitting there, and not pointing away from it either: the overlap's
+            // is kept. Pointing away, it isn't borne out yet, above.)
             return delay to ""
         }
 
@@ -1919,6 +1916,8 @@ class OffsetTracker(
         const val STARTS_RANGE_MS = 1_200L
         /** A sure delay: where line starts fit best over every shift in reach lies within this of it. */
         const val STARTS_AGREE_ANYWHERE_MS = 300L
+        /** BENCH SWITCH (temporary): the review's fixes, off with NO_REVIEW_FIX for the held-out comparison. */
+        internal val REVIEW_FIX = System.getenv("NO_REVIEW_FIX") == null
         private const val STARTS_EDGE_MS = 150L
         private const val STARTS_MIN_ONSETS = 8
         private const val STARTS_MIN_HITS = 8
