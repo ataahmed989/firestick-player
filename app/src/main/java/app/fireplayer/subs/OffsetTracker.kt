@@ -1008,11 +1008,6 @@ class OffsetTracker(
      * [from]..[now]: lines staying up after the talking only shift the overlap's peak, so the right delay is still high
      * on it; line starts lining up by chance somewhere the talking doesn't fit at all aren't followed.
      */
-    private fun overlapAllows(tl: SpeechTimeline, byStarts: Long, delay: Long, from: Long, now: Long): Boolean {
-        val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return false
-        val best = SyncMatcher.rAt(h, lines, delay)
-        return best > 0 && SyncMatcher.rAt(h, lines, byStarts) >= best * STARTS_R_SHARE
-    }
 
     /**
      * Whether line starts say [delay] is wrong on [from]..[now]: enough of them meeting sentence starts close by
@@ -1022,9 +1017,7 @@ class OffsetTracker(
      * Line starts point away from [delay]: enough of them, meeting the talking there clearly less often than at their own
      * best, and that best more than [STARTS_MOVE_MS] away (closer, the two agree to within the matches' own scatter).
      */
-    private fun startsPointAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean =
-        om.hits >= STARTS_SUPPORT_HITS && abs(om.delayMs - ONSET_LATE_MS - delay) > STARTS_MOVE_MS &&
-            om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS) < om.hits * STARTS_SUPPORT_SHARE
+    private fun startsPointAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean = pointsAway(om, delay)
 
     private fun startsContradict(tl: SpeechTimeline, delay: Long, from: Long, now: Long): SyncMatcher.OnsetResult? {
         if (clean) return null
@@ -1046,6 +1039,8 @@ class OffsetTracker(
     /** What [byLineStarts] makes of a delay: the one to go by (null: not borne out yet), and why, for the log. */
     private class Starts(val delayMs: Long?, val note: String)
 
+    // (The check itself is [lineStarts], for any file's lines: [OtherFiles] puts the delay it picks right by it too.)
+
     /**
      * The overlap's sure best [delay] on [from]..[now], beside where lines start ([SyncMatcher.onsetMatch], within
      * [STARTS_RANGE_MS] of it). The overlap goes by where lines are on screen, ends and all: where lines stay up after the
@@ -1063,22 +1058,8 @@ class OffsetTracker(
      * 172 of the 245 right; not bearing out stopped 46 more, and held up 3 of the 448 right looks until the next.
      * Only ever moves a delay by less than [STARTS_RANGE_MS]: never to another place the search didn't find.
      */
-    private fun byLineStarts(tl: SpeechTimeline, delay: Long, from: Long, now: Long): Starts {
-        val om = SyncMatcher.onsetMatch(tl, lines, from, now, delay, STARTS_RANGE_MS, STARTS_MIN_ONSETS)
-            ?: return Starts(delay, "")
-        val clear = om.hits >= STARTS_MIN_HITS && om.z >= STARTS_Z && om.runnerUp <= om.hits * STARTS_RUNNER_UP &&
-            abs(om.delayMs - delay) <= STARTS_RANGE_MS - STARTS_EDGE_MS
-        val byStarts = om.delayMs - ONSET_LATE_MS
-        if (clear && abs(byStarts - delay) > STARTS_MOVE_MS && overlapAllows(tl, byStarts, delay, from, now)) {
-            return Starts(byStarts, "put right by where lines start (${SyncMatcher.formatShift(byStarts - delay)}; $om)")
-        }
-        val there = om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS)
-        if (startsPointAway(om, delay)) {
-            return Starts(null, "line starts don't bear it out ($there met there, $om)")
-        }
-        // (Line starts clear elsewhere, but the overlap doesn't fit there: neither is followed, the overlap's is kept.)
-        return Starts(delay, "")
-    }
+    private fun byLineStarts(tl: SpeechTimeline, delay: Long, from: Long, now: Long): Starts =
+        lineStarts(tl, lines, delay, from, now).let { Starts(it.first, it.second) }
 
     // ---- Following it through the film -------------------------------------------
 
@@ -1849,6 +1830,38 @@ class OffsetTracker(
     }
 
     companion object {
+        /**
+         * [byLineStarts] for [lines]: the delay to go by (null: line starts don't bear [delay] out yet), and why, for the
+         * log (empty when [delay] stands as it is).
+         */
+        fun lineStarts(tl: SpeechTimeline, lines: SyncMatcher.Lines, delay: Long, from: Long, now: Long): Pair<Long?, String> {
+            val om = SyncMatcher.onsetMatch(tl, lines, from, now, delay, STARTS_RANGE_MS, STARTS_MIN_ONSETS)
+                ?: return delay to ""
+            val clear = om.hits >= STARTS_MIN_HITS && om.z >= STARTS_Z && om.runnerUp <= om.hits * STARTS_RUNNER_UP &&
+                abs(om.delayMs - delay) <= STARTS_RANGE_MS - STARTS_EDGE_MS
+            val byStarts = om.delayMs - ONSET_LATE_MS
+            if (clear && abs(byStarts - delay) > STARTS_MOVE_MS && overlapAllows(tl, lines, byStarts, delay, from, now)) {
+                return byStarts to "put right by where lines start (${SyncMatcher.formatShift(byStarts - delay)}; $om)"
+            }
+            val there = om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS)
+            if (pointsAway(om, delay)) {
+                return null to "line starts don't bear it out ($there met there, $om)"
+            }
+            // (Line starts clear elsewhere, but the overlap doesn't fit there: neither is followed, the overlap's is kept.)
+            return delay to ""
+        }
+
+        /** The overlap of [lines] at [byStarts] at least [STARTS_R_SHARE] of its overlap at [delay] on [from]..[now]. */
+        private fun overlapAllows(tl: SpeechTimeline, lines: SyncMatcher.Lines, byStarts: Long, delay: Long, from: Long, now: Long): Boolean {
+            val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return false
+            val best = SyncMatcher.rAt(h, lines, delay)
+            return best > 0 && SyncMatcher.rAt(h, lines, byStarts) >= best * STARTS_R_SHARE
+        }
+
+        private fun pointsAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean =
+            om.hits >= STARTS_SUPPORT_HITS && abs(om.delayMs - ONSET_LATE_MS - delay) > STARTS_MOVE_MS &&
+                om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS) < om.hits * STARTS_SUPPORT_SHARE
+
         /** How far either way of the delay in use a new one is looked for once one is known (and on Resync). */
         const val RANGE_MS = 3 * 60_000L
         /** The nearer reach a change is judged in again when the whole [RANGE_MS] can't call it (see [search]). */

@@ -120,6 +120,19 @@ class AutoSync(
         private set
     var onMappingChanged: (() -> Unit)? = null
     private var mappingVersion = 0
+    /**
+     * Other downloaded files for this film, tried against the same talking while the one in use isn't sure of a delay
+     * ([OtherFiles]): set by the player after each [follow] (which empties it). At most [OtherFiles.MAX] are read.
+     */
+    @Volatile var otherFiles: List<File> = emptyList()
+    /** One of [otherFiles] fits where the file in use doesn't: on the main thread, with the delay it fits at. */
+    var onOtherFileFits: ((File, Long) -> Unit)? = null
+    // A file switched to because it fit, and the delay it fit at: in use at once when it's followed, kept until the
+    // talking decides (as the last episode's is).
+    private var switchStart: Pair<String, Long>? = null
+
+    /** The player is switching to [file] because it fit at [delayMs] ([onOtherFileFits]). */
+    fun startWith(file: File, delayMs: Long) { switchStart = file.name to delayMs }
 
     private val main = Handler(Looper.getMainLooper())
     private var key: String? = null
@@ -308,6 +321,7 @@ class AutoSync(
         }
         away = false
         awayJob = null
+        otherFiles = emptyList()
         // These subtitles go: so does the delay auto sync put in for them (one set by hand stays, as it always did).
         baseUs?.let { if (delayUs() == putUs) setDelayUs(it) }
         baseUs = null
@@ -380,7 +394,10 @@ class AutoSync(
         }
         startedAt = SystemClock.elapsedRealtime()
         // A new episode: the delay the show's last one started with (subtitles from the same source), straight away.
-        val prior = showStart()
+        // Or switched to because it fit the talking where another file didn't: the delay it fit at.
+        val switched = switchStart?.takeIf { it.first == subtitle.name }?.second
+        switchStart = null
+        val prior = switched ?: showStart()
         if (prior != null) {
             priorMs = prior
             basis = Basis.PRIOR
@@ -389,8 +406,13 @@ class AutoSync(
                 undoUs = now
                 moveDelay(prior * 1000)
             }
-            setState(State.LISTENING, "From the last episode (${SyncMatcher.formatShift(prior)}), checking…")
-            Log.i(TAG, "sync timing: the last episode's delay (${SyncMatcher.formatShift(prior)}) in use straight away, kept until the talking decides")
+            if (switched != null) {
+                setState(State.LISTENING, "These fit the talking (${SyncMatcher.formatShift(prior)}), checking…")
+                Log.i(TAG, "sync timing: switched to another downloaded file, its delay (${SyncMatcher.formatShift(prior)}) in use straight away, kept until the talking decides")
+            } else {
+                setState(State.LISTENING, "From the last episode (${SyncMatcher.formatShift(prior)}), checking…")
+                Log.i(TAG, "sync timing: the last episode's delay (${SyncMatcher.formatShift(prior)}) in use straight away, kept until the talking decides")
+            }
         } else if (embedded != null && syncWith() != SPEECH) {
             // Nothing to go on: the first lines wait a moment for the film's own subtitles, if it has any.
             holding = true
@@ -958,6 +980,9 @@ class AutoSync(
         var lookingSince = 0L
         var rankAt = 0L
         var ranks = 0
+        // Other downloaded files tried against the same talking, and the list they were read from.
+        val others = OtherFiles()
+        var othersFrom: List<File>? = null
         // In this job: the film's own subtitles failed (too few lines, no delay fits), listening failed (gave up, or the
         // sound can't be heard), a track that disagreed with the talking.
         var trackFailed = false
@@ -1185,6 +1210,33 @@ class AutoSync(
                     val inUse = t + if (onTrack) trimMs else 0L
                     val method = methodOf(d.note, onTrack)
                     main.post { tentative(current, inUse, how, method) }
+                }
+            }
+            // Not sure of the file in use yet: the other downloaded files are tried on the same talking, and one that fits
+            // far better is switched to. Not on the film's own subtitles (a file is lined up against them, not the talking),
+            // nor once a delay is found, nor while frames are being dropped.
+            if (d.outcome == Outcome.NOT_SURE && !onTrack && tr.segments.isEmpty() && SystemClock.elapsedRealtime() >= backOffUntil) {
+                val offered = otherFiles
+                if (offered !== othersFrom) {
+                    othersFrom = offered
+                    others.clear()
+                    for (f in offered.take(OtherFiles.MAX)) {
+                        val read = runCatching { SubtitleTimes.read(f) }.getOrDefault(emptyList())
+                        if (!others.add(f.name, SyncMatcher.Lines(read))) Log.i(TAG, "other files: ${f.name} not tried (${read.size} lines)")
+                    }
+                    if (!others.isEmpty) Log.i(TAG, "other files: tried on the same talking: ${others.candidates.joinToString { it.name }}")
+                }
+                if (!others.isEmpty) {
+                    val c0 = SystemClock.currentThreadTimeMillis()
+                    val pick = others.look(tl, d.fromMs, d.toMs, d.result)
+                    cost.others(SystemClock.currentThreadTimeMillis() - c0)
+                    Log.i(TAG, "other files: ${others.lastNote}")
+                    val f = pick?.let { p -> offered.firstOrNull { it.name == p.name } }
+                    if (pick != null && f != null) {
+                        Log.i(TAG, "other files: another downloaded file fits: $pick")
+                        others.clear()
+                        main.post { if (current.generation == generation && file != null) onOtherFileFits?.invoke(f, pick.delayMs) }
+                    }
                 }
             }
             // After a jump: the delay a quick look found is in use at once, from where the jump landed, until the film
@@ -2096,8 +2148,16 @@ class AutoSync(
         private var matches = 0
         private var matchMs = 0L
         private var worstMs = 0L
+        private var otherLooks = 0
+        private var otherMs = 0L
         /** What's lined up against: the talking, or the film's own subtitles. */
         var against = "speech"
+
+        /** Other downloaded files tried on the same talking ([OtherFiles.look]). */
+        fun others(ms: Long) {
+            otherLooks++
+            otherMs += ms
+        }
 
         fun matched(ms: Long) {
             matches++
@@ -2132,6 +2192,7 @@ class AutoSync(
                 "cost over ${wall / 1000} s, processor (% of one core): listening thread $cpu ms ${share(cpu)}, " +
                     "side decoder $decoderMs ms ${share(decoderMs)}, whole player $process ms ${share(process)}; " +
                     "matching $matches × ${if (matches > 0) matchMs / matches else 0} ms (worst $worstMs ms), " +
+                    (if (otherLooks > 0) "other files $otherLooks × ${otherMs / otherLooks} ms, " else "") +
                     "sound pieces dropped ${tap.dropped - droppedSince}, frame-drop back-offs ${backOffs - backOffsSince}, " +
                     "memory ~$kb KB, segments ${tracker?.segments?.size ?: 0}, lining up against $against" +
                     (ahead?.let { "; " + it(wall, aheadMs) } ?: ""),
@@ -2144,6 +2205,8 @@ class AutoSync(
             matches = 0
             matchMs = 0
             worstMs = 0
+            otherLooks = 0
+            otherMs = 0
         }
     }
 

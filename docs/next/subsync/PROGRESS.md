@@ -143,6 +143,38 @@ the one show here without its own tracks): never sure, the last episode's delay 
 Scenarios 2 and 3 as planned (talking only, no delay known; lingering lines) had no title in this library: they stay
 covered offline. Final runs not done: nothing in screening gave a sync on the talking path to repeat.
 
+## Stage 3: other downloaded files on the same heard talking
+
+`OtherFiles` holds up to 2 other files saved for this video (same language, most recently used first; none for a
+4K film) and, after each look that leaves the file in use not sure (no delay found yet, listening to the talking, not
+backed off for dropped frames), matches them against the same heard stretch. One is switched to only when:
+
+- its look passes a stricter bar than a file in use gets (sure, z ≥ 4.5, r ≥ 0.2, runner-up ≤ 0.7 r) and the file in
+  use fits at most 0.6 of its overlap on that stretch;
+- where its lines start agrees (line-starts check as in stage 1, and the onset match over every shift in reach within
+  300 ms);
+- it does so twice at the same delay (±300 ms) with ≥ 10 s more talking in between;
+- no other file fits at another delay with over 0.7 of its overlap.
+
+A file that never beats r 0.08 over 2 min of talking is ruled out and not looked at again. The player switches to the
+picked file (its track is attached already, so no re-prepare) with a notice, and its delay goes in at once as a starting
+delay, kept until the talking decides (as the last episode's is). A file switched away from isn't tried again this
+session. Each look's cost is logged ("other files N × M ms"). Downloading more files in the background (quota-gated) is
+not built: only files already saved are tried.
+
+Bench (`OtherFilesTest`, 12-min films, wrong file in use; tuning seeds 1–8, held out 201–232 run once after the bars
+were fixed; 101–124 were the first held-out set, where one all-wrong run picked a file, which led to the onset check, so
+they are now a regression set):
+
+| set | all wrong | right in use | right among wrong | lines that stay up |
+|---|---|---|---|---|
+| 1–8 | 0/32 picked | 0/32 | 24/32 picked, 0 wrong | 21/32, 0 wrong |
+| 201–232 | 0/128 | 0/128 | 96/128 (126 syncable), 0 wrong file, 0 delay off; median 45 s after the right file alone would be sure | 89 picked, 0 wrong file, 1 at 310 ms early (seed 216, lines up 0.6 s) |
+| 101–124 | 0/96 | | 68/96, 0 wrong | |
+
+So a wrong file in use gives way to the right one at about 3 min of film where it used to take 6+ min to give up and
+then a manual try of the next file.
+
 ## Next exact step
-Offline: stage 3 (up to 3 cached downloaded files on one heard timeline), the next real gain (a wrong file costs 6+
-minutes now). For a TV check of the talking path, a title with no subtitles inside the video is needed.
+TV: Iron Man: Armored Adventures S1 E5 with its three saved files (two wrong, the right one at +0.3 s), wrong one in
+use: time to the switch and to sure, and that nothing wrong is switched to.

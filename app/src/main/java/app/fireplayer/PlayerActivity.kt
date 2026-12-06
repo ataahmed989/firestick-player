@@ -140,6 +140,7 @@ import app.fireplayer.subs.FontImport
 import app.fireplayer.subs.MovieHash
 import app.fireplayer.subs.SavedSubtitles
 import app.fireplayer.subs.OpenSubtitles
+import app.fireplayer.subs.OtherFiles
 import app.fireplayer.subs.SubtitleRanker
 import app.fireplayer.subs.Tmdb
 import app.fireplayer.titles.TitleBook
@@ -711,6 +712,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             isVod = { player?.let { !it.isCurrentMediaItemLive && it.duration != C.TIME_UNSET } ?: false },
         )
         autoSync.onMappingChanged = { syncMappingChanged() }
+        // Another downloaded file fits the talking where the one on screen doesn't: switched to, at the delay it fit at.
+        autoSync.onOtherFileFits = { f, delayMs -> switchToFitting(f, delayMs) }
         // A line held back for auto sync is shown once it's lined up (or has waited long enough).
         autoSync.onHoldEnded = { showCues() }
         settingsPanels.onAutoSyncChanged = { autoSync.setOn(prefs.autoSync); followSubtitle() }
@@ -5547,6 +5550,36 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // Which release they were made for (subtitles from the same source start from the last episode's delay).
         val saved = if (file == null || entry == null) null else SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == file.name }
         autoSync.follow(file, entry?.key, saved?.release, saved?.language)
+        // (Only when they differ: a fresh list starts the files' checks over.)
+        val others = if (file == null || entry == null) emptyList() else otherFilesFor(entry, file, saved?.language)
+        if (others != autoSync.otherFiles) autoSync.otherFiles = others
+    }
+
+    // Files switched away from because another fit the talking (video key, file name): not tried again in this session.
+    private val gaveWay = HashSet<Pair<String, String>>()
+
+    /**
+     * The other files downloaded for this video, to be tried against the same talking as [file] while it isn't sure:
+     * the same language, most recently used first. None for a 4K film (no memory spent besides it).
+     */
+    private fun otherFilesFor(entry: Entry, file: File, language: String?): List<File> {
+        if ((player?.videoFormat?.height ?: 0) > 1_100) return emptyList()
+        return SavedSubtitles.forVideo(this, entry.key)
+            .filter { it.file != file.name && (entry.key to it.file) !in gaveWay && (language == null || it.language == null || it.language == language) }
+            .sortedByDescending { it.lastUsed }
+            .map { File(downloadDir(), it.file) }
+            .filter { it.isFile }
+            .take(OtherFiles.MAX)
+    }
+
+    private fun switchToFitting(f: File, delayMs: Long) {
+        if (isFinishing || player == null) return
+        val entry = currentEntry() ?: return
+        val s = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == f.name } ?: return
+        autoSync.file?.let { gaveWay += entry.key to it.name }
+        autoSync.startWith(f, delayMs)
+        useSaved(entry, s)
+        showNotice("Switched to ${savedRelease(s.file) ?: "other"} subtitles: they fit the talking", 4_000)
     }
 
     /** Where Find subtitles puts the subtitles it downloads. */
