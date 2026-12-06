@@ -762,7 +762,6 @@ class OffsetTracker(
             return notYet("another shift fits both looks as well")
         }
         startsContradict(tl, t.delayMs, t.fromMs, now)?.let { return notYet("line starts don't bear it out ($it)") }
-        startsElsewhere(tl, t.delayMs, t.fromMs, now, t.delayMs, learnRangeMs)?.let { return notYet(it) }
         freshBestOff(h2, t.delayMs)?.let { return notYet("the talking since fits ${SyncMatcher.formatShift(it)} better") }
         priorTried = null
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
