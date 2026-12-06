@@ -177,6 +177,10 @@ they are now a regression set):
 So a wrong file in use gives way to the right one at about 3 min of film where it used to take 6+ min to give up and
 then a manual try of the next file.
 
+## TV check, stage 3 (6 Dec, build 1.0.409)
+Iron Man S1 E5 with E6's file in use: the right file found and switched to 1 min 51 s after, sure 2 min 46 s later at
+−0.4 s; no wrong switch. Build 408 never switched (sliding-stretch bug, fixed in 409). See `TV-2026-12-06-stage3.md`.
+
 ## Next exact step
-TV: Iron Man: Armored Adventures S1 E5 with its three saved files (two wrong, the right one at +0.3 s), wrong one in
-use: time to the switch and to sure, and that nothing wrong is switched to.
+Optional: downloading the next search result in the background (quota-gated) when no other file is saved. Then a
+review of the branch before any release.
