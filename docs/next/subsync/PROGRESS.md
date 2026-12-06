@@ -184,6 +184,11 @@ then a manual try of the next file.
 Iron Man S1 E5 with E6's file in use: the right file found and switched to 1 min 51 s after, sure 2 min 46 s later at
 −0.4 s; no wrong switch. Build 408 never switched (sliding-stretch bug, fixed in 409). See `TV-2026-12-06-stage3.md`.
 
+Quiet fetch (1.0.410, E11 with E3's file in use): asked after 50 s of talking, E11's file fetched 7.6 s later; it never
+fit (this episode's talking matches weakly, r ≈ 0.1 for both files), so nothing was switched. Fetch-try bug fixed in
+e948e88.
+
 ## Next exact step
-TV check of the quiet fetch (a show with one saved file, wrong, after a search), then a review of the branch before any
-release.
+1. A review of the branch before any release.
+2. Open question for the owner: one look sure by sentence starts puts its delay in use for an unsaved file (released
+   behaviour); on E11 that was a wrong file's −13.1 s, kept after the give-up. Measure on held-out seeds before any change.
