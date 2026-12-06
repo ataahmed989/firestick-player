@@ -1106,7 +1106,7 @@ class OffsetTracker(
         val seg = map[i]
         val cur = seg.delayMs
         val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return waiting(now)
-        val (res, range) = search(h, cur)
+        var (res, range) = search(h, cur)
         val rHere = SyncMatcher.rAt(h, lines, cur)
         fun decide(o: Outcome, delay: Long, note: String = "", at: Long = now) = Decision(o, segments, delay, at, from, now, res, rHere, note)
 
@@ -1125,6 +1125,15 @@ class OffsetTracker(
                 return decide(Outcome.NOT_SURE, cur, "the delay Resync turned down: only talking from the press on can bring it back")
             }
             rejectedMs = null
+        }
+        // Lines staying up after the talking pull the overlap's best early, sure or not: line starts check it here as
+        // when learning ([byLineStarts]), so a right delay isn't moved to an early one later on.
+        if (!clean) {
+            val starts = byLineStarts(tl, res.delayMs, from, now)
+            if (starts.delayMs == null) return decide(Outcome.NOT_SURE, cur, starts.note)
+            if (starts.delayMs != res.delayMs) {
+                res = SyncMatcher.Result(starts.delayMs, res.confident, SyncMatcher.rAt(h, lines, starts.delayMs), res.runnerUp, res.z, res.speechMs, res.lines)
+            }
         }
         // Judged in the nearer reach only, a match on its own doesn't end the back-off: what it leads to does.
         if (range == RANGE_MS) misses = 0
