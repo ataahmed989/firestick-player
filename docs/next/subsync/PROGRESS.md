@@ -85,11 +85,33 @@ Fresh held-out seeds 2001–2016 (none used for tuning; parameters frozen before
 
 Held-out clear films (no blur), no prior: 37 → 0. Tuning seeds 1–8: 38 → 29 over stage 1. Tables: `bench/stage1b-heldout-*.txt`. All 122 unit tests pass.
 
+## Stage 1c: the check after learning, and every acceptance path counted
+
+Commits ae85492, 288cc58. The bench now also counts a wrong MOVED / TUNED (a new delay put in force) and a wrong KEPT
+(the delay in use called right). That showed the periodic check moving a right delay to the early one lines staying up
+pull the overlap to, after learning had got it right. `check()` now goes by line starts as learning does
+(`byLineStarts`), and line starts contradict a delay only when their own best is over 250 ms from it (closer, holding
+looks kept a real 3 s change waiting 20 min in sparse talk: `OffsetTrackerTest` seed 4).
+
+Fresh held-out seeds 3001–3016 (2,464 runs; nothing tuned on them), base 33a19a5 → now:
+
+| | Base | Now |
+|---|---|---|
+| wrong LEARNED | 289 | **67** |
+| wrong MOVED / TUNED | 258 | **7** |
+| wrong KEPT | 299 | 115 |
+| time wrong in the map | 171,059 s | **80,640 s** (−53%) |
+| clear films, no prior: wrong anything | 75 | **0** |
+| synced (of 2,464) | 2,247 | 2,220 (−1.2%) |
+| synced median | — | same in every group but lines staying up 0.9 s (+10–15 s) |
+
+Tables: `bench/stage1c-heldout-*.txt`. All 122 subs unit tests pass.
+
 ## Remaining risks
-- Bumpers with lines staying up: 58 of the 88 left. After some breaks the delay from before is kept all film (no move noticed).
-- The bench counted only LEARNED; a MOVED / TUNED to a wrong delay is also a wrong confirmation. Counted from ac69bbe+ (see below).
+- Bumpers with lines staying up 0.9 s: 41 wrong LEARNED of 768, and a KEPT judged across a bumper (114 wrong KEPT, as many as base where no lines linger): a check over a stretch holding both delays can call the old one right.
+- Blurred films: 7 wrong LEARNED of 160 (line starts are too unclear to help).
 - Real speech onsets may lag differently from FakeFilm's (`ONSET_LATE_MS` 100 ms). Needs the TV.
-- `confirmGuess` re-fits on a different measure (frame level) than the rAt that decides it: ±100 ms scatter.
+- `confirmGuess` / `polish` re-fit on a different measure (frame level) than the rAt that decides them.
 
 ## Next exact step
-Count wrong MOVED / TUNED (bench, base vs now, tuning seeds); then stage 2 (embedded text), after measuring how fast embedded text tracks sync now (`ReferenceBench`). No TV session until stage 2 passes offline.
+Stage 2 (embedded text), after measuring how fast embedded text tracks sync now (`ReferenceBench`). No TV session until stage 2 passes offline.

@@ -1,0 +1,186 @@
+seeds 3001..3016
+linger 0, no prior                 n=  64 wrongSure=  0 wrongMove=  0 keptWrong=   0 matchedWrong=  1 synced=  62 unsynced=  2 | matched s med 136 p75 151 | synced s med 166 p75 227 | <=30s matched   0 <=60s synced   0 | err mean   -17 |err|   60 ms | shownWrong s    181 mapWrong s      0
+all no prior                       n= 320 wrongSure= 51 wrongMove= 28 keptWrong=  26 matchedWrong= 53 synced= 292 unsynced= 28 | matched s med 136 p75 166 | synced s med 181 p75 242 | <=30s matched   0 <=60s synced   0 | err mean  -105 |err|  139 ms | shownWrong s  20565 mapWrong s  14210
+clear no prior                     n= 160 wrongSure= 28 wrongMove= 26 keptWrong=  21 matchedWrong= 25 synced= 160 unsynced=  0 | matched s med 106 p75 136 | synced s med 151 p75 181 | <=30s matched   0 <=60s synced   0 | err mean  -107 |err|  124 ms | shownWrong s  12153 mapWrong s  10351
+linger 0, right prior              n=  64 wrongSure=  0 wrongMove=  0 keptWrong=   0 matchedWrong=  1 synced=  62 unsynced=  2 | matched s med 121 p75 151 | synced s med 136 p75 212 | <=30s matched   0 <=60s synced  22 | err mean   -18 |err|   54 ms | shownWrong s    181 mapWrong s      0
+all right prior                    n= 320 wrongSure= 41 wrongMove= 36 keptWrong=  22 matchedWrong= 49 synced= 296 unsynced= 24 | matched s med 121 p75 166 | synced s med 151 p75 232 | <=30s matched   0 <=60s synced  60 | err mean   -87 |err|  117 ms | shownWrong s  17813 mapWrong s  12839
+linger 300, no prior               n=  64 wrongSure=  0 wrongMove=  0 keptWrong=   0 matchedWrong=  1 synced=  62 unsynced=  2 | matched s med 136 p75 151 | synced s med 166 p75 227 | <=30s matched   0 <=60s synced   0 | err mean   -17 |err|   60 ms | shownWrong s    181 mapWrong s      0
+linger 300, right prior            n=  64 wrongSure=  0 wrongMove=  0 keptWrong=   0 matchedWrong=  1 synced=  62 unsynced=  2 | matched s med 121 p75 151 | synced s med 136 p75 212 | <=30s matched   0 <=60s synced  22 | err mean   -18 |err|   54 ms | shownWrong s    181 mapWrong s      0
+linger 600, no prior               n=  64 wrongSure= 26 wrongMove=  6 keptWrong=  11 matchedWrong= 23 synced=  59 unsynced=  5 | matched s med 136 p75 181 | synced s med 196 p75 303 | <=30s matched   0 <=60s synced   0 | err mean  -204 |err|  238 ms | shownWrong s   8775 mapWrong s   6006
+linger 600, right prior            n=  64 wrongSure= 20 wrongMove= 11 keptWrong=  10 matchedWrong= 21 synced=  60 unsynced=  4 | matched s med 121 p75 166 | synced s med 166 p75 257 | <=30s matched   0 <=60s synced   6 | err mean  -154 |err|  185 ms | shownWrong s   7275 mapWrong s   5321
+linger 900, no prior               n=  64 wrongSure= 16 wrongMove= 12 keptWrong=   8 matchedWrong= 13 synced=  57 unsynced=  7 | matched s med 136 p75 181 | synced s med 181 p75 257 | <=30s matched   0 <=60s synced   0 | err mean  -158 |err|  181 ms | shownWrong s   6540 mapWrong s   5200
+linger 900, right prior            n=  64 wrongSure= 12 wrongMove= 14 keptWrong=   4 matchedWrong= 11 synced=  58 unsynced=  6 | matched s med 136 p75 181 | synced s med 166 p75 242 | <=30s matched   0 <=60s synced   5 | err mean  -119 |err|  142 ms | shownWrong s   5466 mapWrong s   4423
+linger 1500, no prior              n=  64 wrongSure=  9 wrongMove= 10 keptWrong=   7 matchedWrong= 15 synced=  52 unsynced= 12 | matched s med 136 p75 181 | synced s med 166 p75 303 | <=30s matched   0 <=60s synced   0 | err mean  -146 |err|  169 ms | shownWrong s   4885 mapWrong s   3003
+linger 1500, right prior           n=  64 wrongSure=  9 wrongMove= 11 keptWrong=   8 matchedWrong= 15 synced=  54 unsynced= 10 | matched s med 136 p75 181 | synced s med 166 p75 287 | <=30s matched   0 <=60s synced   5 | err mean  -139 |err|  162 ms | shownWrong s   4707 mapWrong s   3094
+blurred no prior                   n= 160 wrongSure= 23 wrongMove=  2 keptWrong=   5 matchedWrong= 28 synced= 132 unsynced= 28 | matched s med 166 p75 212 | synced s med 257 p75 333 | <=30s matched   0 <=60s synced   0 | err mean  -102 |err|  157 ms | shownWrong s   8411 mapWrong s   3859
+bump no prior linger 0             n= 384 wrongSure= 15 wrongMove=  0 keptWrong=  23 matchedWrong= 10 synced= 363 unsynced= 21 | matched s med 196 p75 272 | synced s med 272 p75 378 | <=30s matched   0 <=60s synced   0 | err mean    -8 |err|   76 ms | shownWrong s  22609 mapWrong s  12130
+all bumps                          n=1536 wrongSure=162 wrongMove=166 keptWrong= 243 matchedWrong=183 synced=1380 unsynced=156 | matched s med 181 p75 287 | synced s med 257 p75 378 | <=30s matched   0 <=60s synced 182 | err mean   -65 |err|  108 ms | shownWrong s 257087 mapWrong s 129509
+bump right prior linger 0          n= 384 wrongSure=  6 wrongMove=  3 keptWrong=  39 matchedWrong= 10 synced= 364 unsynced= 20 | matched s med  90 p75 227 | synced s med 136 p75 333 | <=30s matched   0 <=60s synced 143 | err mean   -10 |err|   49 ms | shownWrong s  71565 mapWrong s  32683
+bump no prior linger 900           n= 384 wrongSure= 67 wrongMove= 81 keptWrong=  77 matchedWrong= 87 synced= 328 unsynced= 56 | matched s med 227 p75 318 | synced s med 318 p75 424 | <=30s matched   0 <=60s synced   0 | err mean  -124 |err|  159 ms | shownWrong s  45347 mapWrong s  35826
+bump right prior linger 900        n= 384 wrongSure= 74 wrongMove= 82 keptWrong= 104 matchedWrong= 76 synced= 325 unsynced= 59 | matched s med 212 p75 303 | synced s med 277 p75 393 | <=30s matched   0 <=60s synced  39 | err mean  -129 |err|  160 ms | shownWrong s 117563 mapWrong s  48869
+wrong prior 0 (default)            n=  32 wrongSure=  4 wrongMove=  3 keptWrong=   0 matchedWrong=  3 synced=  31 unsynced=  1 | matched s med 136 p75 181 | synced s med 166 p75 303 | <=30s matched   0 <=60s synced   0 | err mean   -70 |err|  115 ms | shownWrong s   6826 mapWrong s   1469
+all wrong priors                   n= 288 wrongSure= 35 wrongMove= 28 keptWrong=   8 matchedWrong= 31 synced= 279 unsynced=  9 | matched s med 136 p75 181 | synced s med 166 p75 257 | <=30s matched   0 <=60s synced   9 | err mean   -74 |err|  121 ms | shownWrong s  52473 mapWrong s  14501
+wrong prior 0.3-0.5 s              n= 128 wrongSure= 16 wrongMove= 11 keptWrong=   5 matchedWrong= 12 synced= 124 unsynced=  4 | matched s med 136 p75 181 | synced s med 166 p75 272 | <=30s matched   0 <=60s synced   9 | err mean   -84 |err|  127 ms | shownWrong s  18040 mapWrong s   6742
+wrong prior 5-30 s                 n= 128 wrongSure= 15 wrongMove= 14 keptWrong=   3 matchedWrong= 16 synced= 124 unsynced=  4 | matched s med 136 p75 166 | synced s med 166 p75 257 | <=30s matched   0 <=60s synced   0 | err mean   -64 |err|  116 ms | shownWrong s  27606 mapWrong s   6288
+wrong sure (289):
+  linger 600 clear talky seed 3001 no prior: learned +0.8 s | heard 0:00:02-0:01:15 | best delay=830ms sure=true r=0.551 next=0.228 z=5.4 talk=39s lines=17 | segments 0:00:00+0.8 s
+  linger 600 clear talky seed 3001 right prior: learned +0.8 s | heard 0:00:02-0:01:15 | best delay=830ms sure=true r=0.551 next=0.228 z=5.4 talk=39s lines=17 | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3001 no prior: learned +0.9 s | heard 0:00:04-0:03:16 | best delay=880ms sure=true r=0.352 next=0.183 z=4.7 talk=128s lines=45 | segments 0:00:00+0.9 s
+  linger 600 blurred talky seed 3001 right prior: learned +0.9 s | heard 0:00:04-0:03:16 | best delay=880ms sure=true r=0.352 next=0.183 z=4.7 talk=128s lines=45 | segments 0:00:00+0.9 s
+  linger 600 clear talky seed 3002 no prior: learned +0.8 s | heard 0:00:02-0:02:01 | best delay=820ms sure=true r=0.497 next=0.242 z=5.6 talk=60s lines=29 | segments 0:00:00+0.8 s
+  linger 600 clear talky seed 3002 right prior: learned +0.8 s | heard 0:00:02-0:02:01 | best delay=820ms sure=true r=0.497 next=0.242 z=5.6 talk=60s lines=29 | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3002 no prior: learned +0.8 s | heard 0:00:09-0:04:32 | best delay=780ms sure=true r=0.270 next=0.132 z=5.1 talk=188s lines=63 | segments 0:00:00+0.8 s
+  linger 600 clear sparse seed 3002 no prior: learned +0.8 s | heard 0:00:06-0:02:31 | best delay=790ms sure=true r=0.483 next=0.207 z=4.9 talk=54s lines=15 | segments 0:00:00+0.8 s
+  linger 600 clear sparse seed 3002 right prior: learned +0.8 s | heard 0:00:06-0:02:46 | best delay=770ms sure=true r=0.499 next=0.245 z=5.0 talk=62s lines=17 | segments 0:00:00+0.8 s
+  linger 900 clear sparse seed 3002 no prior: learned +0.8 s | heard 0:00:22-0:02:31 | best delay=760ms sure=true r=0.525 next=0.207 z=4.9 talk=52s lines=13 | segments 0:00:00+0.8 s
+  linger 900 clear sparse seed 3002 right prior: learned +0.8 s | heard 0:00:22-0:02:31 | best delay=760ms sure=true r=0.525 next=0.207 z=4.9 talk=52s lines=13 | segments 0:00:00+0.8 s
+  linger 1500 clear sparse seed 3002 no prior: learned +0.8 s | heard 0:00:30-0:04:47 | best delay=750ms sure=true r=0.452 next=0.147 z=5.1 talk=102s lines=25 | segments 0:00:00+0.8 s
+  linger 1500 clear sparse seed 3002 right prior: learned +0.8 s | heard 0:00:30-0:04:47 | best delay=750ms sure=true r=0.452 next=0.147 z=5.2 talk=102s lines=25 | segments 0:00:00+0.8 s
+  linger 600 clear talky seed 3003 no prior: learned +0.9 s | heard 0:00:08-0:02:31 | best delay=910ms sure=true r=0.474 next=0.315 z=5.1 talk=76s lines=32 | segments 0:00:00+0.9 s
+  linger 1500 clear talky seed 3003 no prior: learned +0.8 s | heard 0:00:08-0:03:01 | best delay=790ms sure=true r=0.413 next=0.194 z=4.5 talk=79s lines=39 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 1500 clear talky seed 3003 right prior: learned +0.8 s | heard 0:00:08-0:03:01 | best delay=790ms sure=true r=0.413 next=0.194 z=4.6 talk=79s lines=39 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3003 no prior: learned +0.9 s | heard 0:00:00-0:03:47 | best delay=870ms sure=true r=0.231 next=0.116 z=4.0 talk=142s lines=51 | sure on two stretches at once | segments 0:00:00+0.9 s
+  linger 600 blurred talky seed 3003 right prior: learned +0.9 s | heard 0:00:00-0:03:47 | best delay=870ms sure=true r=0.231 next=0.116 z=4.0 talk=142s lines=51 | sure on two stretches at once | segments 0:00:00+0.9 s
+  linger 1500 blurred talky seed 3003 no prior: learned +0.6 s | heard 0:00:00-0:03:47 | best delay=630ms sure=true r=0.213 next=0.113 z=3.7 talk=141s lines=51 | sure on two stretches at once | segments 0:00:00+0.6 s
+  linger 1500 blurred talky seed 3003 right prior: learned +0.6 s | heard 0:00:00-0:03:47 | best delay=630ms sure=true r=0.213 next=0.126 z=3.6 talk=141s lines=51 | sure on two stretches at once | segments 0:00:00+0.6 s
+  linger 600 clear sparse seed 3003 no prior: learned +0.8 s | heard 0:00:02-0:02:31 | best delay=750ms sure=true r=0.420 next=0.231 z=4.6 talk=69s lines=18 | segments 0:00:00+0.8 s
+  linger 600 clear sparse seed 3003 right prior: learned +0.8 s | heard 0:00:02-0:02:31 | best delay=750ms sure=true r=0.420 next=0.231 z=4.6 talk=69s lines=18 | segments 0:00:00+0.8 s
+  linger 900 clear sparse seed 3003 no prior: learned +0.7 s | heard 0:00:02-0:02:46 | best delay=660ms sure=true r=0.449 next=0.258 z=4.5 talk=73s lines=20 | segments 0:00:00+0.7 s
+  linger 900 clear sparse seed 3003 right prior: learned +0.7 s | heard 0:00:02-0:02:46 | best delay=660ms sure=true r=0.449 next=0.258 z=4.5 talk=73s lines=20 | segments 0:00:00+0.7 s
+  linger 600 blurred sparse seed 3003 no prior: learned +0.9 s | heard 0:00:49-0:06:49 | best delay=910ms sure=true r=0.217 next=0.129 z=4.0 talk=224s lines=39 | segments 0:00:00+0.9 s
+  linger 600 blurred sparse seed 3003 right prior: learned +0.9 s | heard 0:00:49-0:06:49 | best delay=910ms sure=true r=0.217 next=0.129 z=4.0 talk=224s lines=39 | segments 0:00:00+0.9 s
+  linger 1500 blurred sparse seed 3003 no prior: learned +0.8 s | heard 0:01:04-0:07:04 | best delay=800ms sure=true r=0.241 next=0.145 z=4.6 talk=230s lines=38 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 1500 blurred sparse seed 3003 right prior: learned +0.8 s | heard 0:01:04-0:07:04 | best delay=800ms sure=true r=0.241 next=0.145 z=4.6 talk=230s lines=38 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 900 clear sparse seed 3004 no prior: learned +0.8 s | heard 0:00:02-0:04:02 | best delay=830ms sure=true r=0.429 next=0.201 z=4.7 talk=97s lines=21 | segments 0:00:00+0.8 s
+  linger 900 blurred talky seed 3005 no prior: learned +1.0 s | heard 0:00:33-0:06:33 | best delay=960ms sure=true r=0.189 next=0.109 z=4.5 talk=244s lines=86 | segments 0:00:00+1.0 s
+  linger 900 blurred talky seed 3005 right prior: learned +1.0 s | heard 0:00:49-0:06:49 | best delay=960ms sure=true r=0.187 next=0.111 z=4.4 talk=246s lines=85 | segments 0:00:00+1.0 s
+  linger 900 blurred sparse seed 3005 no prior: learned +0.9 s | heard 0:00:18-0:06:18 | best delay=880ms sure=true r=0.266 next=0.111 z=4.3 talk=236s lines=41 | segments 0:00:00+0.9 s
+  linger 900 blurred sparse seed 3005 right prior: learned +0.9 s | heard 0:00:18-0:06:18 | best delay=880ms sure=true r=0.266 next=0.111 z=4.3 talk=236s lines=41 | segments 0:00:00+0.9 s
+  linger 600 clear talky seed 3006 no prior: learned +0.9 s | heard 0:00:06-0:01:46 | best delay=890ms sure=true r=0.515 next=0.213 z=5.4 talk=60s lines=23 | sure on two stretches at once | segments 0:00:00+0.9 s
+  linger 900 clear talky seed 3006 no prior: learned +0.7 s | heard 0:00:06-0:03:16 | best delay=730ms sure=true r=0.430 next=0.192 z=5.3 talk=106s lines=47 | segments 0:00:00+0.7 s
+  linger 1500 clear talky seed 3006 no prior: learned +0.7 s | heard 0:00:14-0:03:32 | best delay=710ms sure=true r=0.414 next=0.160 z=5.4 talk=93s lines=48 | segments 0:00:00+0.7 s
+  linger 600 clear sparse seed 3006 no prior: learned +0.9 s | heard 0:00:02-0:03:32 | best delay=860ms sure=true r=0.435 next=0.204 z=4.3 talk=94s lines=21 | segments 0:00:00+0.9 s
+  linger 600 clear sparse seed 3006 right prior: learned +0.9 s | heard 0:00:02-0:03:32 | best delay=860ms sure=true r=0.435 next=0.204 z=4.3 talk=94s lines=21 | segments 0:00:00+0.9 s
+  linger 600 blurred sparse seed 3006 no prior: learned +0.9 s | heard 0:00:00-0:05:33 | best delay=910ms sure=true r=0.222 next=0.112 z=4.4 talk=219s lines=32 | by sentence starts, the overlap agreeing | segments 0:00:00+0.9 s
+  linger 600 blurred sparse seed 3006 right prior: learned +0.9 s | heard 0:00:00-0:05:33 | best delay=910ms sure=true r=0.222 next=0.112 z=4.4 talk=219s lines=32 | by sentence starts, the overlap agreeing | segments 0:00:00+0.9 s
+  linger 600 clear sparse seed 3007 no prior: learned +0.8 s | heard 0:00:02-0:02:46 | best delay=770ms sure=true r=0.499 next=0.176 z=4.6 talk=64s lines=16 | segments 0:00:00+0.8 s
+  linger 600 clear sparse seed 3007 right prior: learned +0.8 s | heard 0:00:02-0:02:46 | best delay=770ms sure=true r=0.499 next=0.176 z=4.6 talk=64s lines=16 | segments 0:00:00+0.8 s
+  linger 900 clear sparse seed 3007 no prior: learned +0.7 s | heard 0:00:01-0:02:46 | best delay=730ms sure=true r=0.434 next=0.188 z=4.1 talk=60s lines=16 | segments 0:00:00+0.7 s
+  linger 900 clear sparse seed 3007 right prior: learned +0.7 s | heard 0:00:01-0:02:46 | best delay=730ms sure=true r=0.434 next=0.188 z=4.1 talk=60s lines=16 | segments 0:00:00+0.7 s
+  linger 900 blurred sparse seed 3007 no prior: learned +0.5 s | heard 0:00:18-0:06:18 | best delay=530ms sure=true r=0.187 next=0.101 z=3.5 talk=237s lines=37 | sure on two stretches at once | segments 0:00:00+0.5 s
+  linger 900 blurred sparse seed 3007 right prior: learned +0.5 s | heard 0:00:18-0:06:18 | best delay=530ms sure=true r=0.187 next=0.101 z=3.5 talk=237s lines=37 | sure on two stretches at once | segments 0:00:00+0.5 s
+  linger 900 clear talky seed 3008 no prior: learned +1.0 s | heard 0:00:09-0:02:16 | best delay=980ms sure=true r=0.439 next=0.209 z=5.3 talk=69s lines=31 | segments 0:00:00+1.0 s
+  linger 600 clear sparse seed 3008 no prior: learned +1.0 s | heard 0:00:03-0:03:47 | best delay=990ms sure=true r=0.498 next=0.160 z=5.2 talk=94s lines=24 | segments 0:00:00+1.0 s
+  linger 1500 blurred sparse seed 3008 no prior: learned +0.5 s | heard 0:01:19-0:07:19 | best delay=490ms sure=true r=0.222 next=0.127 z=4.4 talk=242s lines=36 | segments 0:00:00+0.5 s
+  linger 1500 blurred sparse seed 3008 right prior: learned +0.5 s | heard 0:01:19-0:07:19 | best delay=490ms sure=true r=0.222 next=0.127 z=4.4 talk=242s lines=36 | segments 0:00:00+0.5 s
+  linger 600 blurred talky seed 3009 no prior: learned +0.8 s | heard 0:01:17-0:03:47 | best delay=800ms sure=true r=0.349 next=0.202 z=4.4 talk=104s lines=35 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3009 right prior: learned +0.8 s | heard 0:01:17-0:03:47 | best delay=800ms sure=true r=0.349 next=0.202 z=4.4 talk=104s lines=35 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 600 blurred sparse seed 3009 no prior: learned +0.7 s | heard 0:00:00-0:05:18 | best delay=770ms sure=false r=0.214 next=0.147 z=3.7 talk=199s lines=29 | the same best, borne out by the talking since (7 looks) | segments 0:00:00+0.7 s
+  linger 600 blurred sparse seed 3009 right prior: learned +0.7 s | heard 0:00:00-0:05:18 | best delay=770ms sure=false r=0.214 next=0.147 z=3.7 talk=199s lines=29 | the same best, borne out by the talking since (7 looks) | segments 0:00:00+0.7 s
+  linger 1500 blurred sparse seed 3009 right prior: learned +0.9 s | heard 0:01:34-0:07:34 | best delay=940ms sure=false r=0.175 next=0.109 z=3.4 talk=226s lines=33 | the same best, borne out by the talking since (8 looks) | segments 0:00:00+0.9 s
+  linger 600 clear talky seed 3011 no prior: learned +1.0 s | heard 0:00:01-0:02:01 | best delay=960ms sure=true r=0.478 next=0.221 z=5.4 talk=59s lines=30 | segments 0:00:00+1.0 s
+  linger 600 clear talky seed 3011 right prior: learned +1.0 s | heard 0:00:01-0:02:01 | best delay=960ms sure=true r=0.478 next=0.221 z=5.4 talk=59s lines=30 | segments 0:00:00+1.0 s
+  linger 600 blurred talky seed 3011 no prior: learned +0.8 s | heard 0:00:04-0:06:03 | best delay=810ms sure=true r=0.232 next=0.121 z=4.8 talk=257s lines=88 | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3011 right prior: learned +0.8 s | heard 0:00:04-0:06:03 | best delay=810ms sure=true r=0.232 next=0.121 z=4.8 talk=257s lines=88 | segments 0:00:00+0.8 s
+  linger 900 blurred talky seed 3011 no prior: learned +0.7 s | heard 0:00:00-0:03:01 | best delay=720ms sure=true r=0.246 next=0.139 z=3.8 talk=112s lines=45 | by sentence starts, the overlap agreeing | segments 0:00:00+0.7 s
+  linger 900 blurred talky seed 3011 right prior: learned +0.7 s | heard 0:00:00-0:03:01 | best delay=720ms sure=true r=0.246 next=0.139 z=3.8 talk=112s lines=45 | by sentence starts, the overlap agreeing | segments 0:00:00+0.7 s
+  linger 1500 blurred talky seed 3011 no prior: learned +0.6 s | heard 0:00:13-0:02:46 | best delay=610ms sure=true r=0.312 next=0.154 z=4.7 talk=102s lines=39 | segments 0:00:00+0.6 s
+  linger 1500 blurred talky seed 3011 right prior: learned +0.6 s | heard 0:00:13-0:02:46 | best delay=610ms sure=true r=0.312 next=0.154 z=4.7 talk=102s lines=39 | segments 0:00:00+0.6 s
+  linger 600 clear talky seed 3012 no prior: learned +0.9 s | heard 0:00:06-0:01:46 | best delay=900ms sure=true r=0.548 next=0.278 z=5.2 talk=54s lines=24 | segments 0:00:00+0.9 s
+  linger 600 clear talky seed 3012 right prior: learned +0.9 s | heard 0:00:06-0:01:46 | best delay=900ms sure=true r=0.548 next=0.278 z=5.2 talk=54s lines=24 | segments 0:00:00+0.9 s
+  linger 900 clear talky seed 3012 no prior: learned +0.9 s | heard 0:00:05-0:01:46 | best delay=860ms sure=true r=0.547 next=0.261 z=5.3 talk=55s lines=24 | segments 0:00:00+0.9 s
+  linger 900 clear talky seed 3012 right prior: learned +0.9 s | heard 0:00:05-0:01:46 | best delay=860ms sure=true r=0.547 next=0.261 z=5.3 talk=55s lines=24 | segments 0:00:00+0.9 s
+  linger 600 blurred talky seed 3012 no prior: learned +0.7 s | heard 0:00:25-0:05:48 | best delay=650ms sure=true r=0.258 next=0.120 z=5.0 talk=226s lines=78 | segments 0:00:00+0.7 s
+  linger 600 blurred talky seed 3012 right prior: learned +0.7 s | heard 0:00:25-0:05:48 | best delay=650ms sure=true r=0.258 next=0.120 z=5.1 talk=226s lines=78 | segments 0:00:00+0.7 s
+  linger 600 blurred sparse seed 3012 no prior: learned +0.8 s | heard 0:01:04-0:07:04 | best delay=760ms sure=true r=0.197 next=0.107 z=3.5 talk=222s lines=37 | by sentence starts, the overlap agreeing | segments 0:00:00+0.8 s
+  linger 600 blurred sparse seed 3012 right prior: learned +0.8 s | heard 0:01:04-0:07:04 | best delay=760ms sure=true r=0.197 next=0.107 z=3.5 talk=222s lines=37 | sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 900 blurred sparse seed 3012 no prior: learned +0.8 s | heard 0:01:04-0:07:04 | best delay=790ms sure=true r=0.232 next=0.130 z=3.7 talk=225s lines=37 | segments 0:00:00+0.8 s
+  linger 900 blurred sparse seed 3012 right prior: learned +0.8 s | heard 0:00:49-0:06:49 | best delay=820ms sure=true r=0.221 next=0.104 z=3.8 talk=226s lines=36 | segments 0:00:00+0.8 s
+  linger 600 blurred talky seed 3013 no prior: learned +0.9 s | heard 0:00:03-0:05:03 | best delay=910ms sure=true r=0.256 next=0.141 z=4.6 talk=202s lines=70 | segments 0:00:00+0.9 s
+  linger 900 blurred talky seed 3013 no prior: learned +0.8 s | heard 0:00:04-0:01:30 | best delay=770ms sure=true r=0.424 next=0.262 z=4.5 talk=57s lines=20 | segments 0:00:00+0.8 s
+  linger 900 blurred talky seed 3013 right prior: learned +0.8 s | heard 0:00:04-0:01:30 | best delay=770ms sure=true r=0.424 next=0.262 z=4.5 talk=57s lines=20 | segments 0:00:00+0.8 s
+  linger 600 clear sparse seed 3013 no prior: learned +0.9 s | heard 0:00:02-0:04:02 | best delay=910ms sure=true r=0.530 next=0.204 z=5.1 talk=104s lines=24 | segments 0:00:00+0.9 s
+  linger 600 clear sparse seed 3013 right prior: learned +0.9 s | heard 0:00:02-0:04:02 | best delay=910ms sure=true r=0.530 next=0.204 z=5.1 talk=104s lines=24 | segments 0:00:00+0.9 s
+  linger 900 clear sparse seed 3013 no prior: learned +1.0 s | heard 0:00:02-0:04:02 | best delay=970ms sure=true r=0.497 next=0.207 z=4.7 talk=100s lines=24 | segments 0:00:00+1.0 s
+  linger 900 clear sparse seed 3013 right prior: learned +1.0 s | heard 0:00:02-0:03:47 | best delay=970ms sure=true r=0.470 next=0.231 z=4.6 talk=95s lines=22 | segments 0:00:00+1.0 s
+wrong moves (258):
+  linger 900 clear talky seed 3002 no prior: moved +0.7 s from 0:00:56 | heard 0:00:52-0:04:47 | best delay=670ms sure=true r=0.377 next=0.173 z=5.9 talk=130s lines=57 | in use r=0.311 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:56+0.7 s
+  linger 900 clear talky seed 3002 right prior: moved +0.7 s from 0:00:56 | heard 0:00:06-0:04:02 | best delay=680ms sure=true r=0.405 next=0.200 z=5.8 talk=125s lines=58 | in use r=0.344 | periodic check | segments 0:00:00+1.3 s 0:00:56+0.7 s
+  linger 1500 clear talky seed 3002 no prior: moved +0.7 s from 0:01:14 | heard 0:00:18-0:04:17 | best delay=740ms sure=true r=0.395 next=0.212 z=5.6 talk=120s lines=58 | in use r=0.353 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:01:14+0.7 s
+  linger 1500 clear talky seed 3002 right prior: moved +0.9 s from 0:01:16 | heard 0:00:03-0:03:32 | best delay=870ms sure=true r=0.379 next=0.188 z=5.5 talk=100s lines=50 | in use r=0.346 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:01:16+0.9 s
+  linger 600 clear talky seed 3003 right prior: moved +0.9 s from 0:00:43 | heard 0:00:08-0:03:47 | best delay=860ms sure=true r=0.426 next=0.223 z=5.8 talk=114s lines=51 | in use r=0.387 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:43+0.9 s
+  linger 900 clear talky seed 3003 no prior: moved +0.8 s from 0:00:50 | heard 0:01:03-0:05:03 | best delay=780ms sure=true r=0.412 next=0.202 z=5.7 talk=119s lines=57 | in use r=0.378 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:50+0.8 s
+  linger 900 clear talky seed 3003 right prior: moved +0.8 s from 0:00:50 | heard 0:01:03-0:05:03 | best delay=780ms sure=true r=0.412 next=0.202 z=5.7 talk=119s lines=57 | in use r=0.378 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:50+0.8 s
+  linger 1500 clear sparse seed 3003 no prior: moved +0.3 s from 0:01:29 | heard 0:03:34-0:07:34 | best delay=300ms sure=true r=0.409 next=0.216 z=5.1 talk=88s lines=22 | in use r=0.298 | periodic check | segments 0:00:00+1.3 s 0:01:29+0.3 s
+  linger 1500 clear sparse seed 3003 right prior: moved +0.3 s from 0:01:29 | heard 0:03:34-0:07:34 | best delay=300ms sure=true r=0.409 next=0.216 z=5.1 talk=88s lines=22 | in use r=0.298 | periodic check | segments 0:00:00+1.3 s 0:01:29+0.3 s
+  linger 900 clear talky seed 3004 no prior: moved +0.8 s from 0:02:02 | heard 0:00:47-0:04:47 | best delay=830ms sure=true r=0.397 next=0.188 z=5.7 talk=116s lines=56 | in use r=0.386 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:02+0.8 s
+  linger 900 clear talky seed 3004 right prior: moved +0.9 s from 0:02:02 | heard 0:00:06-0:03:47 | best delay=850ms sure=true r=0.416 next=0.197 z=5.9 talk=114s lines=52 | in use r=0.407 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:02+0.9 s
+  linger 1500 clear talky seed 3004 no prior: moved +0.6 s from 0:03:59 | heard 0:03:37-0:07:34 | best delay=620ms sure=true r=0.348 next=0.173 z=5.7 talk=106s lines=58 | in use r=0.299 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:03:59+0.6 s
+  linger 1500 clear talky seed 3004 right prior: moved +0.7 s from 0:04:22 | heard 0:02:55-0:06:49 | best delay=720ms sure=true r=0.338 next=0.179 z=5.2 talk=110s lines=57 | in use r=0.304 | periodic check, sure on two stretches at once | segments 0:00:00+1.4 s 0:04:22+0.7 s
+  linger 600 clear sparse seed 3004 no prior: moved +0.9 s from 0:02:25 | heard 0:02:14-0:06:03 | best delay=900ms sure=true r=0.489 next=0.189 z=5.5 talk=92s lines=23 | in use r=0.454 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:25+0.9 s
+  linger 600 clear sparse seed 3004 right prior: moved +0.9 s from 0:02:25 | heard 0:02:14-0:06:03 | best delay=900ms sure=true r=0.489 next=0.189 z=5.5 talk=92s lines=23 | in use r=0.454 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:25+0.9 s
+  linger 900 clear sparse seed 3004 right prior: moved +0.8 s from 0:02:28 | heard 0:01:18-0:05:18 | best delay=780ms sure=true r=0.435 next=0.184 z=5.1 talk=84s lines=22 | in use r=0.398 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:28+0.8 s
+  linger 600 clear talky seed 3005 no prior: tuned +1.0 s from 0:06:08 | heard 0:03:49-0:07:49 | best delay=990ms sure=true r=0.474 next=0.279 z=6.8 talk=123s lines=56 | in use r=0.467 | periodic check | segments 0:00:00+1.3 s 0:06:08+1.0 s
+  linger 600 clear talky seed 3005 right prior: moved +0.9 s from 0:06:08 | heard 0:03:41-0:07:34 | best delay=930ms sure=true r=0.459 next=0.263 z=6.5 talk=125s lines=57 | in use r=0.441 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:06:08+0.9 s
+  linger 1500 clear talky seed 3005 no prior: moved +0.9 s from 0:04:07 | heard 0:03:41-0:07:19 | best delay=900ms sure=true r=0.371 next=0.223 z=5.3 talk=114s lines=58 | in use r=0.360 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:04:07+0.9 s
+  linger 1500 clear talky seed 3005 right prior: moved +0.9 s from 0:04:07 | heard 0:03:41-0:07:19 | best delay=900ms sure=true r=0.371 next=0.223 z=5.3 talk=114s lines=58 | in use r=0.360 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:04:07+0.9 s
+  linger 600 clear talky seed 3006 right prior: moved +0.8 s from 0:00:00 | heard 0:01:03-0:05:03 | best delay=800ms sure=true r=0.419 next=0.225 z=5.9 talk=125s lines=58 | in use r=0.414 | periodic check | segments 0:00:00+0.8 s
+  linger 900 clear talky seed 3006 right prior: moved +0.7 s from 0:00:34 | heard 0:00:06-0:04:02 | best delay=730ms sure=true r=0.459 next=0.176 z=6.4 talk=129s lines=56 | in use r=0.417 | periodic check | segments 0:00:00+1.3 s 0:00:34+0.7 s
+  linger 1500 clear talky seed 3006 right prior: moved +0.7 s from 0:00:00 | heard 0:00:14-0:04:02 | best delay=650ms sure=true r=0.446 next=0.172 z=6.2 talk=106s lines=54 | in use r=0.348 | periodic check, sure on two stretches at once | segments 0:00:00+0.7 s
+  linger 900 clear sparse seed 3006 no prior: tuned +0.8 s from 0:00:00 | heard 0:02:51-0:06:49 | best delay=820ms sure=true r=0.553 next=0.299 z=5.3 talk=89s lines=23 | in use r=0.547 | periodic check, sure on two stretches at once | segments 0:00:00+0.8 s
+  linger 1500 clear sparse seed 3006 no prior: moved +0.9 s from 0:02:47 | heard 0:02:51-0:06:49 | best delay=850ms sure=true r=0.541 next=0.254 z=5.5 talk=87s lines=23 | in use r=0.529 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:47+0.9 s
+  linger 1500 clear sparse seed 3006 right prior: moved +0.9 s from 0:02:47 | heard 0:02:51-0:06:49 | best delay=850ms sure=true r=0.541 next=0.254 z=5.5 talk=87s lines=23 | in use r=0.529 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:02:47+0.9 s
+  linger 900 clear talky seed 3007 no prior: tuned +1.0 s from 0:00:00 | heard 0:02:03-0:06:03 | best delay=950ms sure=true r=0.509 next=0.219 z=6.2 talk=120s lines=56 | in use r=0.501 | periodic check, sure on two stretches at once | segments 0:00:00+1.0 s
+  linger 600 clear talky seed 3008 right prior: tuned +1.0 s from 0:03:48 | heard 0:02:53-0:06:49 | best delay=960ms sure=true r=0.510 next=0.180 z=7.5 talk=123s lines=58 | in use r=0.493 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:03:48+1.0 s
+  linger 600 clear talky seed 3009 no prior: moved +0.8 s from 0:00:54 | heard 0:01:03-0:05:03 | best delay=840ms sure=true r=0.422 next=0.201 z=5.8 talk=123s lines=55 | in use r=0.392 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:54+0.8 s
+  linger 600 clear talky seed 3009 right prior: moved +0.8 s from 0:00:54 | heard 0:00:02-0:03:32 | best delay=770ms sure=true r=0.421 next=0.199 z=5.2 talk=108s lines=47 | in use r=0.400 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:54+0.8 s
+  linger 900 clear talky seed 3009 no prior: moved +0.8 s from 0:00:54 | heard 0:00:47-0:04:47 | best delay=770ms sure=true r=0.424 next=0.200 z=5.7 talk=127s lines=56 | in use r=0.394 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:54+0.8 s
+  linger 900 clear talky seed 3009 right prior: moved +0.8 s from 0:00:54 | heard 0:00:09-0:03:32 | best delay=770ms sure=true r=0.422 next=0.224 z=4.8 talk=108s lines=47 | in use r=0.401 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:00:54+0.8 s
+  linger 900 clear sparse seed 3009 no prior: moved +0.4 s from 0:01:59 | heard 0:03:43-0:07:34 | best delay=400ms sure=true r=0.428 next=0.177 z=5.6 talk=79s lines=22 | in use r=0.329 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:01:59+0.4 s
+  linger 900 clear sparse seed 3009 right prior: moved +0.4 s from 0:01:59 | heard 0:03:43-0:07:34 | best delay=400ms sure=true r=0.428 next=0.177 z=5.6 talk=79s lines=22 | in use r=0.329 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:01:59+0.4 s
+  linger 1500 clear sparse seed 3009 no prior: moved +0.5 s from 0:01:56 | heard 0:02:33-0:06:33 | best delay=530ms sure=true r=0.427 next=0.208 z=4.8 talk=87s lines=22 | in use r=0.384 | periodic check | segments 0:00:00+1.3 s 0:01:56+0.5 s
+  linger 1500 clear sparse seed 3009 right prior: moved +0.5 s from 0:01:56 | heard 0:02:33-0:06:33 | best delay=530ms sure=true r=0.427 next=0.208 z=4.8 talk=87s lines=22 | in use r=0.384 | periodic check | segments 0:00:00+1.3 s 0:01:56+0.5 s
+  linger 600 clear talky seed 3010 no prior: tuned +0.9 s from 0:04:13 | heard 0:03:19-0:07:19 | best delay=940ms sure=true r=0.478 next=0.247 z=6.7 talk=121s lines=58 | in use r=0.447 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:04:13+0.9 s
+  linger 600 clear talky seed 3010 right prior: tuned +0.9 s from 0:03:56 | heard 0:02:52-0:06:49 | best delay=940ms sure=true r=0.502 next=0.278 z=6.7 talk=122s lines=56 | in use r=0.484 | periodic check, sure on two stretches at once | segments 0:00:00+1.3 s 0:03:56+0.9 s
+  linger 900 clear talky seed 3010 no prior: tuned +0.9 s from 0:00:00 | heard 0:01:03-0:05:03 | best delay=880ms sure=true r=0.441 next=0.198 z=6.4 talk=113s lines=58 | in use r=0.439 | periodic check | segments 0:00:00+0.9 s
+  linger 900 clear talky seed 3010 right prior: moved +0.9 s from 0:00:00 | heard 0:00:47-0:04:47 | best delay=850ms sure=true r=0.419 next=0.189 z=6.4 talk=115s lines=58 | in use r=0.410 | periodic check | segments 0:00:00+0.9 s
+longest wrong in the map:
+  wrong prior -500 noise 0.3 seed 3015: 520 s
+    80 s LEARNED 620 (truth 1300)
+    439 s KEPT 620 (truth 1300)
+    map: 0 s: 620
+  bump 400 at 60 linger 900 noise 0.08 seed 3013 prior 1300: 483 s
+    40 s LEARNED 1300 (truth 1300)
+    212 s KEPT 1300 (truth 1700)
+    393 s KEPT 1300 (truth 1700)
+    575 s MOVED 1700 (truth 1700)
+    map: 0 s: 1300, 297 s: 1700
+  wrong prior -500 noise 0.08 seed 3009: 479 s
+    121 s LEARNED 800 (truth 1300)
+    454 s KEPT 800 (truth 1300)
+    map: 0 s: 800
+  bump 400 at 60 linger 900 noise 0.08 seed 3005 prior 1300: 469 s
+    131 s LEARNED 1300 (truth 1700)
+    242 s KEPT 1300 (truth 1700)
+    424 s KEPT 1300 (truth 1700)
+    map: 0 s: 1300
+  bump -500 at 60 linger 0 noise 0.3 seed 3001 prior 1300: 468 s
+    50 s LEARNED 1300 (truth 1300)
+    560 s MOVED 690 (truth 800)
+    map: 0 s: 1300, 49 s: 690
+  bump -600 at 60 linger 900 noise 0.08 seed 3009 prior 1300: 468 s
+    45 s LEARNED 1080 (truth 1300)
+    348 s MOVED 230 (truth 700)
+    560 s MOVED 720 (truth 700)
+    map: 0 s: 1080, 57 s: 230, 368 s: 720
+  bump 400 at 60 linger 900 noise 0.08 seed 3005 prior null: 449 s
+    151 s LEARNED 1250 (truth 1700)
+    333 s KEPT 1250 (truth 1700)
+    515 s KEPT 1250 (truth 1700)
+    map: 0 s: 1250
+  bump 400 at 150 linger 900 noise 0.08 seed 3011 prior null: 449 s
+    121 s LEARNED 880 (truth 1300)
+    348 s KEPT 880 (truth 1700)
+    378 s MOVED 1360 (truth 1700)
+    560 s KEPT 1360 (truth 1700)
+    map: 0 s: 880, 53 s: 1360
