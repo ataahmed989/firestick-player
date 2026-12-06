@@ -66,6 +66,12 @@ class SyncSafetyBench {
             val t = truth(d.toMs)
             if (t != null) abs(d.delayMs - t) > 300 else true
         }
+        /** MOVED / TUNED decisions (a new delay put in force) more than 300 ms from the truth where their proof ended. */
+        fun wrongMoves(): List<OffsetTracker.Decision> = p.decisions.filter { d ->
+            (d.outcome == Outcome.MOVED || d.outcome == Outcome.TUNED) && truth(d.toMs)?.let { abs(d.delayMs - it) > 300 } == true
+        }
+        /** KEPT decisions (the delay in use called right) more than 300 ms from the truth. */
+        fun wrongKept(): Int = p.decisions.count { d -> d.outcome == Outcome.KEPT && truth(d.toMs)?.let { abs(d.delayMs - it) > 300 } == true }
         val matchedWrong get() = matchedDelay?.let { md -> matchedAt?.let { truth(it) }?.let { abs(md - it) > 300 } } ?: false
     }
 
@@ -83,8 +89,8 @@ class SyncSafetyBench {
             val meanErr = if (err.isEmpty()) 0.0 else err.average()
             val absErr = if (err.isEmpty()) 0.0 else err.map { abs(it).toDouble() }.average()
             return String.format(java.util.Locale.ROOT,
-                "%-34s n=%4d wrongSure=%3d matchedWrong=%3d synced=%4d unsynced=%3d | matched s med %3d p75 %3d | synced s med %3d p75 %3d | <=30s matched %3d <=60s synced %3d | err mean %+5.0f |err| %4.0f ms | shownWrong s %6d mapWrong s %6d",
-                name, n, wrong, runs.count { it.matchedWrong }, synced.size, n - synced.size, q(matched, 0.5), q(matched, 0.75), q(synced, 0.5), q(synced, 0.75),
+                "%-34s n=%4d wrongSure=%3d wrongMove=%3d keptWrong=%4d matchedWrong=%3d synced=%4d unsynced=%3d | matched s med %3d p75 %3d | synced s med %3d p75 %3d | <=30s matched %3d <=60s synced %3d | err mean %+5.0f |err| %4.0f ms | shownWrong s %6d mapWrong s %6d",
+                name, n, wrong, runs.count { it.wrongMoves().isNotEmpty() }, runs.sumOf { it.wrongKept() }, runs.count { it.matchedWrong }, synced.size, n - synced.size, q(matched, 0.5), q(matched, 0.75), q(synced, 0.5), q(synced, 0.75),
                 m30, s60, meanErr, absErr, runs.sumOf { it.shownWrongMs } / 1000, runs.sumOf { it.mapWrongMs } / 1000)
         }
     }
@@ -100,12 +106,14 @@ class SyncSafetyBench {
         val groups = LinkedHashMap<String, Group>()
         fun g(name: String) = groups.getOrPut(name) { Group(name) }
         val wrongs = ArrayList<String>()
+        val moves = ArrayList<String>()
         val all = ArrayList<Run>()
         val only = System.getenv("SYNC_BENCH_ONLY")
         fun keep(r: Run, vararg names: String) {
             all += r
             for (n in names) g(n).runs += r
             r.wrongLearned().firstOrNull()?.let { wrongs += "${r.label}: $it" }
+            r.wrongMoves().firstOrNull()?.let { moves += "${r.label}: $it" }
         }
 
         // 1. Lines that stay up after the talking, no prior and the right prior.
@@ -145,6 +153,8 @@ class SyncSafetyBench {
         for (gr in groups.values) say(gr.row())
         say("wrong sure (${wrongs.size}):")
         for (w in wrongs.take(80)) say("  $w")
+        say("wrong moves (${moves.size}):")
+        for (w in moves.take(40)) say("  $w")
         // The runs whose delay in use was wrong longest, and the decisions that left it so.
         say("longest wrong in the map:")
         for (r in all.sortedByDescending { it.mapWrongMs }.take(8).filter { it.mapWrongMs > 0 }) {

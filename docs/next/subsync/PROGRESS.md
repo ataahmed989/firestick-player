@@ -67,12 +67,29 @@ Unit tests: all 121 in `app.fireplayer.subs` pass, plus `SyncFlowTest.linesStayi
 
 A tie-break tried for the last episode's delay (`startsAllow`) was **reverted**: it kept a prior 0.5 s off on a few lines (SyncFlowTest caught it).
 
+## Stage 1b: short looks across a break, and line starts followed only where the overlap fits
+
+Commit f1b8f91. Two more checks, on the paths that still let wrong delays through:
+- the last episode's delay (`confirmPrior`) and the loose confirm (`looselyConfirmed`) wait while line starts contradict the delay, or while the talking since fits a delay 0.25–1 s away better (`freshBestOff`);
+- line starts only move the overlap's delay where the overlap there is at least 80% as good (`overlapAllows`).
+
+Fresh held-out seeds 2001–2016 (none used for tuning; parameters frozen before the run), 2,464 runs, base 33a19a5 → now:
+
+| Group | Wrong "sure" | Synced (of runs) | Synced median | Time wrong in the map |
+|---|---|---|---|---|
+| no prior, all lingers (320) | 55 → 10 | 286 → 283 | 181 → 166 s | 15,630 → 6,586 s |
+| right prior, all lingers (320) | 37 → 8 | 288 → 286 | 136 → 136 s | 12,089 → 5,851 s |
+| bumpers 0.4–0.6 s (1,536) | 214 → 61 | 1,416 → 1,404 | 272 → 272 s | 138,989 → 111,882 s |
+| wrong priors (288) | 32 → 9 | 279 → 279 | 166 → 166 s | 10,026 → 5,536 s |
+| **all (2,464)** | **338 → 88** (−74%) | 2,269 → 2,252 (−0.7%) | same or sooner | 176,734 → 129,855 s |
+
+Held-out clear films (no blur), no prior: 37 → 0. Tuning seeds 1–8: 38 → 29 over stage 1. Tables: `bench/stage1b-heldout-*.txt`. All 122 unit tests pass.
+
 ## Remaining risks
-- Bumpers: the delay from before a break learned on talking after it (99 of 1,536 runs).
-- Real speech onsets may lag differently from FakeFilm's: line starts use the existing `ONSET_LATE_MS` (100 ms), measured on real films earlier. Needs the TV.
-- The guess path's re-fit (`confirmGuess`) uses a different measure (frame level) than the rAt that decides it: ±100 ms scatter.
+- Bumpers with lines staying up: 58 of the 88 left. After some breaks the delay from before is kept all film (no move noticed).
+- The bench counted only LEARNED; a MOVED / TUNED to a wrong delay is also a wrong confirmation. Counted from ac69bbe+ (see below).
+- Real speech onsets may lag differently from FakeFilm's (`ONSET_LATE_MS` 100 ms). Needs the TV.
+- `confirmGuess` re-fits on a different measure (frame level) than the rAt that decides it: ±100 ms scatter.
 
 ## Next exact step
-Stage 1b: the wrong learns across bumpers (`learnCheck` with `LEARN_RECENT_MS`, `fitsLatest`) and seed 1004. Re-run:
-`SYNC_BENCH=1 SYNC_BENCH_SEEDS=1-2 ./gradlew --offline testDebugUnitTest --tests app.fireplayer.subs.SyncSafetyBench`
-Then stage 2 (embedded text). No TV session until stage 2 passes offline.
+Count wrong MOVED / TUNED (bench, base vs now, tuning seeds); then stage 2 (embedded text), after measuring how fast embedded text tracks sync now (`ReferenceBench`). No TV session until stage 2 passes offline.
