@@ -161,8 +161,11 @@ backed off for dropped frames), matches them against the same heard stretch. One
 A file that never beats r 0.08 over 2 min of talking is ruled out and not looked at again. The player switches to the
 picked file (its track is attached already, so no re-prepare) with a notice, and its delay goes in at once as a starting
 delay, kept until the talking decides (as the last episode's is). A file switched away from isn't tried again this
-session. Each look's cost is logged ("other files N × M ms"). Downloading more files in the background (quota-gated) is
-not built: only files already saved are tried.
+session. Each look's cost is logged ("other files N × M ms"). When there's no other file to try (none saved, or all ruled out)
+and the file in use has had 45 s of talking without being sure, auto sync asks once per file; the player then downloads
+the best search result not saved yet, kept but not put on, and offers it: only after a search in this session (its
+results), with at least 10 downloads left today (as the last download said), not for a 4K film, once per video per
+session.
 
 Bench (`OtherFilesTest`, 12-min films, wrong file in use; tuning seeds 1–8, held out 201–232 run once after the bars
 were fixed; 101–124 were the first held-out set, where one all-wrong run picked a file, which led to the onset check, so
@@ -182,5 +185,5 @@ Iron Man S1 E5 with E6's file in use: the right file found and switched to 1 min
 −0.4 s; no wrong switch. Build 408 never switched (sliding-stretch bug, fixed in 409). See `TV-2026-12-06-stage3.md`.
 
 ## Next exact step
-Optional: downloading the next search result in the background (quota-gated) when no other file is saved. Then a
-review of the branch before any release.
+TV check of the quiet fetch (a show with one saved file, wrong, after a search), then a review of the branch before any
+release.

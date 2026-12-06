@@ -125,6 +125,11 @@ class AutoSync(
      * ([OtherFiles]): set by the player after each [follow] (which empties it). At most [OtherFiles.MAX] are read.
      */
     @Volatile var otherFiles: List<File> = emptyList()
+    /**
+     * The file in use has had [MORE_FILES_AFTER_SPEECH_MS] of talking without being sure and there's no other file to try
+     * (none saved, or all ruled out): once per file, on the main thread. The player may fetch one into [otherFiles].
+     */
+    var wantMoreFiles: (() -> Unit)? = null
     /** One of [otherFiles] fits where the file in use doesn't: on the main thread, with the delay it fits at. */
     var onOtherFileFits: ((File, Long) -> Unit)? = null
     // A file switched to because it fit, and the delay it fit at: in use at once when it's followed, kept until the
@@ -983,6 +988,7 @@ class AutoSync(
         // Other downloaded files tried against the same talking, and the list they were read from.
         val others = OtherFiles()
         var othersFrom: List<File>? = null
+        var askedForMore = false
         // In this job: the film's own subtitles failed (too few lines, no delay fits), listening failed (gave up, or the
         // sound can't be heard), a track that disagreed with the talking.
         var trackFailed = false
@@ -1225,6 +1231,11 @@ class AutoSync(
                         if (!others.add(f.name, SyncMatcher.Lines(read))) Log.i(TAG, "other files: ${f.name} not tried (${read.size} lines)")
                     }
                     if (!others.isEmpty) Log.i(TAG, "other files: tried on the same talking: ${others.candidates.joinToString { it.name }}")
+                }
+                if (others.isEmpty && !askedForMore && (d.result?.speechMs ?: 0L) >= MORE_FILES_AFTER_SPEECH_MS) {
+                    askedForMore = true
+                    Log.i(TAG, "other files: none to try after ${(d.result?.speechMs ?: 0L) / 1000} s of talking, asking for one")
+                    main.post { if (current.generation == generation && file != null) wantMoreFiles?.invoke() }
                 }
                 if (!others.isEmpty) {
                     val c0 = SystemClock.currentThreadTimeMillis()
@@ -2533,6 +2544,8 @@ class AutoSync(
 
     companion object {
         private const val TAG = "AutoSync"
+        /** Talking heard without being sure before another file is asked for ([wantMoreFiles]). */
+        const val MORE_FILES_AFTER_SPEECH_MS = 45_000L
         // The tracker is stepped this often: every 5 s of film played (it matches every 15 s at most, and in between
         // only looks at the few delays worth trying first).
         private const val TRY_EVERY_FRAMES = OffsetTracker.STEP_MS / 10

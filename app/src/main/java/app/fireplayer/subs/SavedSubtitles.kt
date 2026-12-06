@@ -55,9 +55,9 @@ object SavedSubtitles {
     fun alsoFor(context: Context, video: String, file: String): Boolean =
         alsoFor(dir(context), video, file, System.currentTimeMillis())
 
-    /** A file just downloaded for [video]: kept, and the one on. */
-    fun add(context: Context, video: String, file: File, language: String?, release: String, fileId: Long) =
-        add(dir(context), video, file, language, release, fileId, System.currentTimeMillis())
+    /** A file just downloaded for [video]: kept, and the one on ([on] false: kept only, what's on stays on). */
+    fun add(context: Context, video: String, file: File, language: String?, release: String, fileId: Long, on: Boolean = true) =
+        add(dir(context), video, file, language, release, fileId, System.currentTimeMillis(), on)
 
     /** [fileName] chosen for [video] (or, with null, other subtitles or none): the one on, and the newest use. */
     fun use(context: Context, video: String, fileName: String?) = use(dir(context), video, fileName, System.currentTimeMillis())
@@ -90,11 +90,11 @@ object SavedSubtitles {
     }
 
     @Synchronized
-    internal fun add(dir: File, video: String, file: File, language: String?, release: String, fileId: Long, now: Long) {
+    internal fun add(dir: File, video: String, file: File, language: String?, release: String, fileId: Long, now: Long, on: Boolean = true) {
         // A list that can't be read isn't replaced by one with only this file in it.
         val list = (read(dir) ?: return).filterNot { it.video == video && (it.file == file.name || it.fileId == fileId) }
-            .map { if (it.video == video && it.on) it.copy(on = false) else it }
-        write(dir, list + Saved(video, file.name, language, clean(release), fileId, now, true))
+            .map { if (on && it.video == video && it.on) it.copy(on = false) else it }
+        write(dir, list + Saved(video, file.name, language, clean(release), fileId, now, on))
     }
 
     @Synchronized

@@ -73,6 +73,19 @@ class SavedSubtitlesTest {
         assertEquals(listOf("11-a.srt"), SavedSubtitles.forVideo(dir, film).map { it.file })
     }
 
+    /** A file auto sync fetched to try, nobody chose: kept for the video, but the one on stays on. */
+    @Test
+    fun aFileKeptOnlyLeavesTheOneOnAsItWas() {
+        val dir = folder()
+        val a = subtitle(dir, "11-a.srt")
+        val b = subtitle(dir, "12-b.srt")
+        SavedSubtitles.add(dir, film, a, "en", "Film.2019.1080p", 11, now)
+        SavedSubtitles.add(dir, film, b, "en", "Film.2019.720p", 12, now + 1, on = false)
+        val kept = SavedSubtitles.forVideo(dir, film)
+        assertEquals(setOf("11-a.srt", "12-b.srt"), kept.map { it.file }.toSet())
+        assertEquals("11-a.srt", kept.single { it.on }.file)
+    }
+
     @Test
     fun aFileIsFoundByItsNameWhicheverVideoKeptItWhileItIsKept() {
         val dir = folder()
