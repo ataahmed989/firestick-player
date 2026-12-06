@@ -1,3 +1,7 @@
+Subtitle delay and My List
+- The Subtitle delay window now says which way to press when the subtitles come before or after the speech.
+- A My List row added to Movies shows only your movies, and on TV Shows only your series.
+---
 Subtitle sync
 - Check sync now checks the timing afresh, instead of leaning on the last episode's delay.
 ---
