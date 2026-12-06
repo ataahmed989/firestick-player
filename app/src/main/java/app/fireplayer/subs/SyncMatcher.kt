@@ -144,7 +144,17 @@ object SyncMatcher {
         val delayMs: Long, val z: Double, val hits: Int, val runnerUp: Int, val onsets: Int,
         /** The most line starts met at the centre itself (up to [ONSET_CENTRE_MS] after it: sentence starts are heard late). */
         val atCentre: Int = 0,
+        /** Line starts met at each shift tried, every [ONSET_STEP_MS] from [firstMs]. */
+        private val scores: IntArray = IntArray(0),
+        private val firstMs: Long = 0,
     ) {
+        /** The most line starts met at any shift tried within [withinMs] of [delayMs]. */
+        fun hitsNear(delayMs: Long, withinMs: Long): Int {
+            var most = 0
+            for (k in scores.indices) if (kotlin.math.abs(firstMs + k * ONSET_STEP_MS - delayMs) <= withinMs) most = maxOf(most, scores[k])
+            return most
+        }
+
         override fun toString() = "delay=${delayMs}ms z=${"%.1f".format(java.util.Locale.ROOT, z)} hits=$hits next=$runnerUp onsets=$onsets"
     }
 
@@ -214,7 +224,7 @@ object SyncMatcher {
         val mid = (rangeMs / ONSET_STEP_MS).toInt()
         var atCentre = 0
         for (k in mid..minOf(n - 1, mid + (ONSET_CENTRE_MS / ONSET_STEP_MS).toInt())) atCentre = maxOf(atCentre, scores[k])
-        return OnsetResult(centerMs - rangeMs + best * ONSET_STEP_MS, (scores[best] - mean) / sd, scores[best], runnerUp, onsets, atCentre)
+        return OnsetResult(centerMs - rangeMs + best * ONSET_STEP_MS, (scores[best] - mean) / sd, scores[best], runnerUp, onsets, atCentre, scores, centerMs - rangeMs)
     }
 
     // Talking for most of the next 80 ms: a sentence starting, not a click.
