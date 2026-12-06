@@ -36,3 +36,12 @@
      - picking a downloaded subtitle reloading the film is fine;
      - they do not use TiviMate through the title service.
 4. **Saved delays are per subtitle release.** E5 synced at +0.3 s with one release. E6's file came from another release, so E6 started from that release's −0.4 s, which was also right. Leave it unless it causes trouble.
+
+5. **Syncing against the film's own subtitles takes 2 minutes.**
+   - Measured on 6 December: synced at +1.5 s after 1 min 58 s.
+   - The film's English track was image subtitles (PGS), so there are no words to compare, only when each line appears and disappears.
+   - Its lines are only seen as the film plays them: 23 lines in 2 minutes.
+   - For the first 45 s a wrong +46.5 s fitted those few lines about as well, so it rightly waited.
+   - Fixes:
+     - read the embedded lines from the part of the film already loaded ahead (30-100+ s) instead of at playing speed;
+     - for text subtitles in the film (SRT/ASS), match the words themselves, which takes a few lines, so seconds.
