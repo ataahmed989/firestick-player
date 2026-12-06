@@ -101,7 +101,7 @@ Fresh held-out seeds 3001–3016 (2,464 runs; nothing tuned on them), base 33a19
 | wrong MOVED / TUNED | 258 | **7** |
 | wrong KEPT | 299 | 115 |
 | time wrong in the map | 171,059 s | **80,640 s** (−53%) |
-| clear films, no prior: wrong anything | 75 | **0** |
+| clear films, no prior: wrong LEARNED / MOVED / KEPT | 28 / 26 / 21 | **0 / 0 / 0** |
 | synced (of 2,464) | 2,247 | 2,220 (−1.2%) |
 | synced median | — | same in every group but lines staying up 0.9 s (+10–15 s) |
 
