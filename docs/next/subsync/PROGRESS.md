@@ -113,5 +113,30 @@ Tables: `bench/stage1c-heldout-*.txt`. All 122 subs unit tests pass.
 - Real speech onsets may lag differently from FakeFilm's (`ONSET_LATE_MS` 100 ms). Needs the TV.
 - `confirmGuess` / `polish` re-fit on a different measure (frame level) than the rAt that decides them.
 
+## Stage 2: embedded text by shared words — measured, not built
+
+`ReferenceBench` (12 talky + 12 sparse made-up episodes; a film track in another language; how far ahead it loads set
+by `REF_AHEAD_S` / `REF_SPEED`), seconds from opening to synced, median (worst), wrong delays:
+
+| Loading | Talky | Sparse | Wrong |
+|---|---|---|---|
+| 4× until 90 s ahead (the Max on 1080p) | 11 s (14) | 26 s (41) | 0 |
+| 2× until 5 s ahead (the 4K PGS log) | 36 s (51) | 96 s (126) | 0 |
+
+What holds the slow case up (`BENCH_VERBOSE=1`): the right delay is the overlap's best from about 46 s at r ≈ 0.94,
+and it waits for 6 lines at z ≥ 4.5 and a second stretch. The lines arrive only as the film loads. Word anchors would
+need as many lines (3 anchors in each of 2 stretches), only help a track in the downloaded file's own language, and the
+interval match has no wrong delays to fix. So stage 2 would add stored text and code for no measured gain: **not
+built**. The +46.5 s wrong lead in the PGS log is a picture track (no words). To revisit only if the TV shows text
+tracks loading a few seconds ahead *and* in the downloaded file's language.
+
+## TV plan (Max), stage 1 only
+Screening, 1 run each, up to 90 s an attempt; final, 3 runs each of what passes. About 8 + 23 = **31 minutes at most**.
+1. An episode after one already synced (the last episode's delay known): applied at once, never moved away from in 90 s.
+2. A new show (no delay known), much talking: a delay in use within 90 s, right by Check sync, no change after it.
+3. An episode whose lines stay up long after the talking (SDH-like): no change to an early delay.
+Logged per run: Matched / Synced seconds, every LEARNED / MOVED / TUNED with its note, dropped frames, the cost line.
+
 ## Next exact step
-Stage 2 (embedded text), after measuring how fast embedded text tracks sync now (`ReferenceBench`). No TV session until stage 2 passes offline.
+The TV screening above on a build of this branch. Meanwhile offline: stage 3 (up to 3 cached downloaded files on one
+heard timeline), the next real gain (a wrong file costs 6+ minutes now).
