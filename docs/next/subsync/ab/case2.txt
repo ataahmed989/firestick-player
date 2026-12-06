@@ -1,0 +1,80 @@
+== case2 clear: films 74
+film                                    A s      B s    B-A s B how
+8m seed 1 talky linger 0               50.5     50.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 1 talky linger 900             90.9     90.9      0.0 dA=1250 dB=1250 by sentence starts, borne out (delay=135
+8m seed 1 sparse linger 0             126.3    126.3      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 1 sparse linger 900           227.3    227.3      0.0 dA=830 dB=830 sure on two stretches at once
+8m seed 2 talky linger 0               90.9     90.9      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+8m seed 2 talky linger 900             45.5     45.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 2 sparse linger 0              55.6     55.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 2 sparse linger 900            75.8     75.8      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 3 talky linger 0               40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 3 talky linger 900            101.0    101.0      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 3 sparse linger 0              75.8     75.8      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 3 sparse linger 900           136.4    136.4      0.0 dA=1300 dB=1300 by sentence starts, both halves agreeing
+8m seed 4 talky linger 0               35.4     35.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 4 talky linger 900             40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 4 sparse linger 0              50.5     50.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 4 sparse linger 900            75.8     75.8      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 5 talky linger 0               70.7     70.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 5 talky linger 900             45.5     45.5      0.0 dA=1450 dB=1450 the last episode's delay, borne out (z=2
+8m seed 5 sparse linger 0             146.5    146.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 5 sparse linger 900           151.5    151.5      0.0 dA=1300 dB=1300 by sentence starts, both halves agreeing
+8m seed 6 talky linger 0               90.9     90.9      0.0 dA=1310 dB=1310 by sentence starts, the overlap agreeing
+8m seed 6 talky linger 900            151.5    151.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 6 sparse linger 0              75.8     75.8      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 6 sparse linger 900           166.7    166.7      0.0 dA=1330 dB=1330 by sentence starts, both halves agreeing
+8m seed 7 talky linger 0               96.0     96.0      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 7 talky linger 900            106.1    106.1      0.0 dA=1310 dB=1310 
+8m seed 7 sparse linger 0              75.8     75.8      0.0 dA=1010 dB=1010 the last episode's delay, borne out (z=2
+8m seed 7 sparse linger 900           181.8    181.8      0.0 dA=730 dB=730 
+8m seed 8 talky linger 0               40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+8m seed 8 talky linger 900            166.7    166.7      0.0 dA=760 dB=760 
+8m seed 8 sparse linger 0              70.7     70.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 8 sparse linger 900           181.8    181.8      0.0 dA=770 dB=770 
+8m seed 9 talky linger 0               55.6     55.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 9 talky linger 900            121.2    121.2      0.0 dA=1250 dB=1250 by sentence starts, borne out (delay=135
+8m seed 9 sparse linger 0              90.9     90.9      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 9 sparse linger 900           212.1    212.1      0.0 dA=860 dB=860 sure on two stretches at once
+8m seed 10 talky linger 0              35.4     35.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 10 talky linger 900            35.4     35.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+8m seed 10 sparse linger 0             45.5     45.5      0.0 dA=1440 dB=1440 the last episode's delay, borne out (z=2
+8m seed 10 sparse linger 900           60.6     60.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 11 talky linger 0              50.5     50.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 11 talky linger 900           106.1    106.1      0.0 dA=740 dB=740 sure on two stretches at once
+8m seed 11 sparse linger 0            156.6    156.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 11 sparse linger 900          186.9    186.9      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 12 talky linger 0              45.5     45.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+8m seed 12 talky linger 900            90.9     90.9      0.0 dA=1340 dB=1340 by sentence starts, the overlap agreeing
+8m seed 12 sparse linger 0             65.7     65.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 12 sparse linger 900          151.5    151.5      0.0 dA=770 dB=770 
+8m seed 13 talky linger 0             106.1    106.1      0.0 dA=1180 dB=1180 by sentence starts, the overlap agreeing
+8m seed 13 talky linger 900           151.5    151.5      0.0 dA=1090 dB=1090 
+8m seed 13 sparse linger 0             65.7     65.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 13 sparse linger 900          257.6    257.6      0.0 dA=830 dB=830 
+8m seed 14 talky linger 0              40.4     40.4      0.0 dA=1190 dB=1190 the last episode's delay, borne out (z=3
+8m seed 14 talky linger 900           121.2    121.2      0.0 dA=1250 dB=1250 by sentence starts, both halves agreeing
+8m seed 14 sparse linger 0             60.6     60.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 14 sparse linger 900           75.8     75.8      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 15 talky linger 0              40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 15 talky linger 900           151.5    151.5      0.0 dA=1250 dB=1250 by sentence starts, both halves agreeing
+8m seed 15 sparse linger 0            111.1    111.1      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 15 sparse linger 900          287.9    287.9      0.0 dA=1250 dB=1250 by sentence starts, both halves agreeing
+8m seed 16 talky linger 0              35.4     35.4      0.0 dA=1450 dB=1450 the last episode's delay, borne out (z=2
+8m seed 16 talky linger 900            65.7     65.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+8m seed 16 sparse linger 0             65.7     65.7      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+8m seed 16 sparse linger 900          151.5    151.5      0.0 dA=1170 dB=1170 
+20m talky seed 1                       60.6     60.6      0.0 dA=1160 dB=1160 the last episode's delay, borne out (z=2
+20m talky seed 2                       40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+20m talky seed 3                       30.3     30.3      0.0 dA=1050 dB=1050 the last episode's delay, borne out (z=3
+20m talky seed 4                       35.4     35.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+20m talky seed 5                       50.5     50.5      0.0 dA=1400 dB=1400 the last episode's delay, borne out (z=2
+20m talky seed 6                       45.5     45.5      0.0 dA=1050 dB=1050 the last episode's delay, borne out (z=3
+20m talky seed 7                       60.6     60.6      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+20m talky seed 8                       40.4     40.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+20m talky seed 9                       35.4     35.4      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=2
+20m talky seed 10                      45.5     45.5      0.0 dA=1300 dB=1300 the last episode's delay, borne out (z=3
+SUMMARY case2 clear films=74 soonerB(>=5s)=0 laterB(>=5s)=0 soonerAny=0 laterAny=0 meanA=92.9 meanB=92.9 medianA=75.8 medianB=75.8 keptByBacked=0 unlearnedA=0 unlearnedB=0 wrongA=8 wrongB=8
+harness: pairs 74, A backed notes 0, B silent 72 (A==B decisions in 72), B not learned by backed path 74 (same learned time+delay as A in 74)
+B learned by the prior's short look in 52 of 74
+shown-wrong s A=4074 B=4074; map-wrong s A=3372 B=3372

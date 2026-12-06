@@ -1,0 +1,29 @@
+== case1 blurred: films 24
+film                                    A s      B s    B-A s B how
+seed 1 noise 0.2                      166.7    166.7      0.0 
+seed 1 noise 0.3                      146.5    146.5      0.0 the last episode's delay, borne out (z=2
+seed 2 noise 0.2                      303.0    303.0      0.0 
+seed 2 noise 0.3                      348.5    348.5      0.0 
+seed 3 noise 0.2                      227.3    227.3      0.0 by sentence starts, the overlap agreeing
+seed 3 noise 0.3                      197.0    197.0      0.0 the same best, borne out by the talking 
+seed 4 noise 0.2                      303.0    303.0      0.0 by sentence starts, borne out (delay=130
+seed 4 noise 0.3                      409.1    409.1      0.0 the same best, borne out by the talking 
+seed 5 noise 0.2                      257.6    181.8    -75.8 BACKED
+seed 5 noise 0.3                      197.0    197.0      0.0 
+seed 6 noise 0.2                      287.9    287.9      0.0 
+seed 6 noise 0.3                      166.7    166.7      0.0 by sentence starts, the overlap agreeing
+seed 7 noise 0.2                      227.3    227.3      0.0 by sentence starts, the overlap agreeing
+seed 7 noise 0.3                      303.0    303.0      0.0 by sentence starts, the overlap agreeing
+seed 8 noise 0.2                       70.7     70.7      0.0 the last episode's delay, borne out (z=2
+seed 8 noise 0.3                      212.1    212.1      0.0 by sentence starts, the overlap agreeing
+seed 9 noise 0.2                      257.6    257.6      0.0 by sentence starts, the overlap agreeing
+seed 9 noise 0.3                      378.8    378.8      0.0 sure on two stretches at once
+seed 10 noise 0.2                     212.1    212.1      0.0 the same best, borne out by the talking 
+seed 10 noise 0.3                     318.2    318.2      0.0 by sentence starts, borne out (delay=135
+seed 11 noise 0.2                     227.3    227.3      0.0 
+seed 11 noise 0.3                     348.5    181.8   -166.7 BACKED
+seed 12 noise 0.2                     257.6    257.6      0.0 
+seed 12 noise 0.3                     151.5    151.5      0.0 the same best, borne out by the talking 
+SUMMARY case1 blurred films=24 soonerB(>=5s)=2 laterB(>=5s)=0 soonerAny=2 laterAny=0 meanA=248.9 meanB=238.8 medianA=242.4 medianB=227.3 keptByBacked=2 unlearnedA=0 unlearnedB=0 wrongA=0 wrongB=0
+harness: pairs 24, A backed notes 0, B silent 16 (A==B decisions in 16), B not learned by backed path 22 (same learned time+delay as A in 22)
+shown-wrong s A=90 B=90; map-wrong s A=0 B=0
