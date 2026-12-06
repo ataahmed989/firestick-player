@@ -5590,7 +5590,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (left < FETCH_MIN_LEFT) return
         val saved = SavedSubtitles.forVideo(this, entry.key)
         val language = saved.firstOrNull { it.file == file.name }?.language
-        val next = findResults.firstOrNull { r -> saved.none { it.fileId == r.result.fileId } && (language == null || r.result.language == language) } ?: return
+        // Results for another episode (the search's season or episode changed) aren't this one's.
+        val ep = guideEpisode(entry)
+        val next = findResults.firstOrNull { r ->
+            saved.none { it.fileId == r.result.fileId } && (language == null || r.result.language == language) &&
+                (ep == null || r.result.season <= 0 || (r.result.season == ep.season && r.result.number == ep.number))
+        } ?: return
         val r = next.result
         val dir = downloadDir().apply { mkdirs() }
         io.execute {
