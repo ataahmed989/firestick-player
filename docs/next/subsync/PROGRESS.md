@@ -193,7 +193,7 @@ e948e88.
 Asked after E11 (a wrong file's −13.1 s from one look, kept after the give-up). Dev seeds 1–8, held out 401–432 (wrong
 files) and 1001–1032 (`SyncSafetyBench`), the change frozen before the held-out runs.
 
-- One-look delay left at the give-up, right file, held out: right in 66 of 83 runs where one was left; the prior it would
+- One-look delay left at the give-up, right file, held out: right in 74 of 95 runs where one was left; the prior it would
   go back to is right only when the last episode's delay was. Going back to the prior would lose more than it saves, so
   it stays (no change). For a wrong file, every delay is wrong, so it makes no difference which is shown.
 - Found instead: a wrong file in use is sometimes called sure. Dev 9/96 runs; held out 5/384 (1.3 %): 2 by the last
