@@ -758,6 +758,7 @@ class OffsetTracker(
         if (z2 < rules.z2) return notYet("not borne out since (z=${"%.1f".format(java.util.Locale.ROOT, z2)})")
         val hp = SyncMatcher.heard(tl.speech, tl.heard, frame(t.fromMs), frame(now) + 1) ?: return notYet("too little heard")
         val res = SyncMatcher.match(hp, lines, t.delayMs, learnRangeMs)
+        System.getenv("FIX_C")?.toIntOrNull()?.let { if (res.lines < it) return if (fresh < 4 * rules.freshMaxMs) null else notYet("too few lines (${res.lines})") }
         if (abs(res.delayMs - t.delayMs) > GUESS_SLACK_MS || res.r < MIN_GUESS_R || res.runnerUp > rules.runnerUp * res.r) {
             return notYet("another shift fits both looks as well")
         }
@@ -998,12 +999,24 @@ class OffsetTracker(
             confirmFails(tl, before, res.delayMs, learnCenterMs, learnRangeMs, now)?.let { return decide(Outcome.NOT_SURE, it) }
             if (onset != null) note = "by sentence starts, borne out ($onset)"
         }
+        if (onset == null && !clean) startsElsewhere(tl, res.delayMs, proofFrom, now, learnCenterMs, zRange)?.let {
+            return decide(Outcome.NOT_SURE, "sure, but $it")
+        }
         map.add(Segment(0, res.delayMs))
         candidate = null
         suspectMs = -1
         rejectedMs = null
         checked(tl, res.delayMs, proofFrom, now, exactly = false)
         return decide(Outcome.LEARNED, if (startsNote.isEmpty()) note else listOf(note, startsNote).filter { it.isNotEmpty() }.joinToString(", "))
+    }
+
+    /** BENCH SWITCH (temporary): FIX_B unset = off, "strict" = too few line starts fails too, "lenient" = too few passes. */
+    private fun startsElsewhere(tl: SpeechTimeline, delay: Long, from: Long, now: Long, center: Long, range: Long): String? {
+        val mode = System.getenv("FIX_B") ?: return null
+        val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range)
+            ?: return if (mode == "strict") "too few line starts to bear it out" else null
+        val off = om.delayMs - ONSET_LATE_MS - delay
+        return if (abs(off) > STARTS_AGREE_ANYWHERE_MS) "line starts best elsewhere ($om)" else null
     }
 
     /**
@@ -1900,6 +1913,8 @@ class OffsetTracker(
         const val ONSET_LATE_MS = 100L
         // [byLineStarts]: how far either side of the overlap's best line starts are looked at, and what makes them clear.
         const val STARTS_RANGE_MS = 1_200L
+        /** A sure delay: where line starts fit best over every shift in reach lies within this of it. */
+        const val STARTS_AGREE_ANYWHERE_MS = 300L
         private const val STARTS_EDGE_MS = 150L
         private const val STARTS_MIN_ONSETS = 8
         private const val STARTS_MIN_HITS = 8
