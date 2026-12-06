@@ -100,13 +100,16 @@ class SyncSafetyBench {
         val groups = LinkedHashMap<String, Group>()
         fun g(name: String) = groups.getOrPut(name) { Group(name) }
         val wrongs = ArrayList<String>()
+        val all = ArrayList<Run>()
+        val only = System.getenv("SYNC_BENCH_ONLY")
         fun keep(r: Run, vararg names: String) {
+            all += r
             for (n in names) g(n).runs += r
             r.wrongLearned().firstOrNull()?.let { wrongs += "${r.label}: $it" }
         }
 
         // 1. Lines that stay up after the talking, no prior and the right prior.
-        for (seed in seeds) for (pace in listOf(FakeFilm.TALKY, FakeFilm.SPARSE)) for (noise in listOf(0.08, 0.3)) for (linger in listOf(0, 300, 600, 900, 1500)) {
+        if (only == null || only == "linger") for (seed in seeds) for (pace in listOf(FakeFilm.TALKY, FakeFilm.SPARSE)) for (noise in listOf(0.08, 0.3)) for (linger in listOf(0, 300, 600, 900, 1500)) {
             val film = FakeFilm.make(seed, minutes = 8, delayMs = 1_300, pace = pace, noise = noise, missed = if (noise > 0.1) 0.3 else 0.1, lingerMs = linger)
             val truth: (Long) -> Long? = { 1_300L }
             val kind = if (noise > 0.1) "blurred" else "clear"
@@ -116,7 +119,7 @@ class SyncSafetyBench {
         }
 
         // 2. A bumper (no lines, no ad talk, no format hint) shifting the timing by 0.4–0.6 s, early in the film.
-        for (seed in seeds) for (noise in listOf(0.08, 0.3)) for (linger in listOf(0, 900)) for (bump in listOf(400L, -400L, 500L, -500L, 600L, -600L)) for (at in listOf(60_000L, 150_000L)) {
+        if (only == null || only == "bump") for (seed in seeds) for (noise in listOf(0.08, 0.3)) for (linger in listOf(0, 900)) for (bump in listOf(400L, -400L, 500L, -500L, 600L, -600L)) for (at in listOf(60_000L, 150_000L)) {
             val film = FakeFilm.make(seed, minutes = 10, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY, noise = noise,
                 missed = if (noise > 0.1) 0.3 else 0.1, breaks = listOf(Break(at, adMs = 30_000, skipMs = 30_000 - bump)), adTalk = false, lingerMs = linger)
             val bumper = film.ads.first()
@@ -131,7 +134,7 @@ class SyncSafetyBench {
         }
 
         // 3. Wrong last-episode delays.
-        for (seed in seeds) for (noise in listOf(0.08, 0.3)) for (off in listOf(-1_300L, 300L, -300L, 500L, -500L, 5_000L, -5_000L, 30_000L, -30_000L)) {
+        if (only == null || only == "prior") for (seed in seeds) for (noise in listOf(0.08, 0.3)) for (off in listOf(-1_300L, 300L, -300L, 500L, -500L, 5_000L, -5_000L, 30_000L, -30_000L)) {
             val film = FakeFilm.make(seed, minutes = 10, delayMs = 1_300, pace = if (seed % 2 == 0L) FakeFilm.SPARSE else FakeFilm.TALKY, noise = noise,
                 missed = if (noise > 0.1) 0.3 else 0.1, lingerMs = if (seed % 3 == 0L) 900 else 0)
             val prior = 1_300 + off
@@ -142,6 +145,16 @@ class SyncSafetyBench {
         for (gr in groups.values) say(gr.row())
         say("wrong sure (${wrongs.size}):")
         for (w in wrongs.take(80)) say("  $w")
+        // The runs whose delay in use was wrong longest, and the decisions that left it so.
+        say("longest wrong in the map:")
+        for (r in all.sortedByDescending { it.mapWrongMs }.take(8).filter { it.mapWrongMs > 0 }) {
+            say("  ${r.label}: ${r.mapWrongMs / 1000} s")
+            for (d in r.p.decisions.filter { it.outcome != Outcome.WAIT && it.outcome != Outcome.NOT_SURE }) {
+                val t = r.truth(d.toMs)
+                say("    ${d.toMs / 1000} s ${d.outcome} ${d.delayMs} (truth ${t ?: "ad"})")
+            }
+            say("    map: " + r.p.tracker.segments.joinToString { "${it.fromMs / 1000} s: ${it.delayMs}" })
+        }
         System.getenv("SYNC_BENCH_OUT")?.let { File(it).writeText(out.toString()) }
     }
 }
