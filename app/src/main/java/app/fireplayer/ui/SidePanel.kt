@@ -529,7 +529,7 @@ class SidePanel(private val activity: Activity) {
      * A note under the rows; [accent] makes it blue, for something that needs doing, such as a change to save. [maxLines]
      * keeps a note with a name in it (one the viewer typed) as short as it was written to be.
      */
-    fun message(text: String, accent: Boolean = false, maxLines: Int = Int.MAX_VALUE) {
+    fun message(text: CharSequence, accent: Boolean = false, maxLines: Int = Int.MAX_VALUE) {
         list.addView(noteText(activity, rows, accent).apply {
             this.text = text
             if (maxLines != Int.MAX_VALUE) {

@@ -124,6 +124,13 @@ object RowLayouts {
         return out
     }
 
+    /** The My List row's titles on [page]: all of them on Home, only films on Movies, only series on TV Shows. */
+    fun myListOn(page: Page): Source = when (page) {
+        Page.MOVIES -> Source.MyListOf(Kind.MOVIE)
+        Page.SHOWS -> Source.MyListOf(Kind.SERIES)
+        else -> Source.MyList
+    }
+
     /** What to store for [entries]. */
     fun layoutOf(entries: List<RowEntry>): List<Pair<String, Boolean>> = entries.map { it.spec.key to it.on }
 
@@ -138,7 +145,8 @@ object RowLayouts {
         fun row(label: String, style: RowStyle, source: Source, continueRow: Boolean = false) =
             RowSpec(key, label, style, source, continueRow)
         return when (parts[0]) {
-            "my_list" -> if (parts.size == 1) row("My List", RowStyle.POSTER, Source.MyList) else null
+            // On Movies or TV Shows, only that page's kind: the same titles as that row of the My List page.
+            "my_list" -> if (parts.size == 1) row("My List", RowStyle.POSTER, myListOn(page)) else null
             "next_episodes" -> if (parts.size == 1) row("Next Episodes", RowStyle.POSTER, Source.NextEpisodes()) else null
             "popular" -> kind?.takeIf { parts.size == 2 }?.let { row("Popular" + suffix(page, it), RowStyle.POSTER, Source.Catalog(it, Cinemeta.TOP)) }
             "featured" -> kind?.takeIf { parts.size == 2 }?.let { row("Featured" + suffix(page, it), RowStyle.POSTER, Source.Catalog(it, Cinemeta.FEATURED)) }

@@ -75,7 +75,10 @@ class RowSettingsTest {
         }
         assertEquals(RowStyle.GENRES, home("genres.series").style)
         assertEquals(Source.Genres(Kind.SERIES), home("genres.series").source)
-        assertEquals(Source.MyList, RowLayouts.addedSpec(Page.MOVIES, key(Page.MOVIES, "my_list"), year)!!.source)
+        // My List added to Movies or TV Shows holds only that page's kind; on Home, all of it.
+        assertEquals(Source.MyListOf(Kind.MOVIE), RowLayouts.addedSpec(Page.MOVIES, key(Page.MOVIES, "my_list"), year)!!.source)
+        assertEquals(Source.MyListOf(Kind.SERIES), RowLayouts.addedSpec(Page.SHOWS, key(Page.SHOWS, "my_list"), year)!!.source)
+        assertEquals(Source.MyList, RowLayouts.addedSpec(Page.HOME, key(Page.HOME, "my_list"), year)!!.source)
         // On a kind's own tab, its rows need no kind after their name; the other kind's and both do.
         assertEquals("Action", RowLayouts.addedSpec(Page.MOVIES, key(Page.MOVIES, "genre.movie.Action"), year)!!.label)
         assertEquals("Popular · Series", RowLayouts.addedSpec(Page.MOVIES, key(Page.MOVIES, "popular.series"), year)!!.label)

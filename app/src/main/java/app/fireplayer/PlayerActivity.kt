@@ -5437,6 +5437,16 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 refresh()
             }
             renderAutoSync(this)
+            // Which way to press, under the last row, as the notes in the other windows.
+            message(boldArrows("Subtitles before the speech: press right (→ +)\n(shows them later)"))
+            message(boldArrows("Speech before the subtitles: press left (← −)\n(shows them sooner)"))
+        }
+    }
+
+    /** [text] with its arrows and + / − in bold, so they stand out in a note. */
+    private fun boldArrows(text: String): CharSequence = android.text.SpannableString(text).apply {
+        Regex("[←→+−]").findAll(text).forEach {
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), it.range.first, it.range.last + 1, 0)
         }
     }
 
