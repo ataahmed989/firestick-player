@@ -29,7 +29,7 @@ class OtherFilesTest {
     }
 
     /** A run: the film plays with [inUse] tracked as AutoSync does, [others] looked at after each undecided look. */
-    private class Race(val film: FakeFilm, inUse: SyncMatcher.Lines, val others: OtherFiles) {
+    private class Race(val film: FakeFilm, inUse: SyncMatcher.Lines, val others: OtherFiles, val windowMs: Long? = null) {
         val p = Playback(film, OffsetTracker(inUse))
         var pick: OtherFiles.Pick? = null
         var pickAtMs = 0L
@@ -45,7 +45,9 @@ class OtherFilesTest {
                     val d = p.decisions[n++]
                     if (d.outcome != OffsetTracker.Outcome.NOT_SURE || p.tracker.segments.isNotEmpty()) continue
                     looks++
-                    val got = others.look(p.timeline, d.fromMs, d.toMs, d.result)
+                    // [windowMs]: each look on only the last stretch, as on the TV once the 6 minutes looked at slide.
+                    val from = windowMs?.let { maxOf(0L, d.toMs - it) } ?: d.fromMs
+                    val got = others.look(p.timeline, from, d.toMs, d.result)
                     if (DIAG) println("  ${p.posMs / 1000} s in use r=${d.result?.r?.let { "%.3f".format(it) }} heard ${d.fromMs / 1000}-${d.toMs / 1000}: ${others.lastNote}")
                     got?.let {
                         pick = it
@@ -208,6 +210,22 @@ class OtherFilesTest {
         val t = rightAmongWrong(101L..124L)
         println("seeds 101-124 again: all wrong $a; right among wrong $t")
         assertEquals(0, a.wrongPicks + t.wrongPicks + t.delayOff)
+    }
+
+    /** Found on the TV: looks on a sliding stretch hold about the same talking each, which mustn't stop the second look. */
+    @Test
+    fun slidingStretchesStillPickTheRightFile() {
+        var picked = 0
+        for (seed in 1L..4L) for (talky in listOf(true, false)) {
+            val f = film(seed, talky, 0.08)
+            val r = Race(f, wrongLines(seed, talky), others("wrong" to wrongLines(seed + 1, talky), "right" to film(seed, talky, 0.0).subs),
+                windowMs = 150_000L).go(10 * min)
+            val pk = r.pick ?: continue
+            assertTrue("$pk", pk.name == "right" && abs(pk.delayMs - 1_300) <= 300)
+            picked++
+        }
+        println("sliding 150 s stretches: picked $picked of 8")
+        assertTrue("picked $picked", picked >= 6)
     }
 
     @Test

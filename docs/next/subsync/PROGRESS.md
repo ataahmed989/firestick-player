@@ -153,7 +153,9 @@ backed off for dropped frames), matches them against the same heard stretch. One
   use fits at most 0.6 of its overlap on that stretch;
 - where its lines start agrees (line-starts check as in stage 1, and the onset match over every shift in reach within
   300 ms);
-- it does so twice at the same delay (±300 ms) with ≥ 10 s more talking in between;
+- it does so twice at the same delay (±300 ms) with ≥ 10 s of talking heard after the first look's stretch (first TV
+  run, build 408: counted as talking within each look, which stays flat once the 6-minute stretches slide, so it never
+  switched; fixed, `slidingStretchesStillPickTheRightFile`; bench unchanged);
 - no other file fits at another delay with over 0.7 of its overlap.
 
 A file that never beats r 0.08 over 2 min of talking is ruled out and not looked at again. The player switches to the

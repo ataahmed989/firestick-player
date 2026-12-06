@@ -14,9 +14,9 @@ import kotlin.math.abs
 class OtherFiles {
 
     class Candidate(val name: String, val lines: SyncMatcher.Lines) {
-        /** The delay a look first found it fit by the bar, and how much talking that look had. */
+        /** The delay a look first found it fit by the bar, and where that look's stretch ended. */
         internal var firstDelayMs: Long? = null
-        internal var firstSpeechMs = 0L
+        internal var firstToMs = 0L
         /** Looks so far, and the best overlap any had: for the log. */
         var looks = 0
             internal set
@@ -92,10 +92,12 @@ class OtherFiles {
             if (first == null || abs(first - delay) > AGREE_MS) {
                 // The first time by the bar, or by it at another delay: counted from here.
                 c.firstDelayMs = delay
-                c.firstSpeechMs = h.speechMs
+                c.firstToMs = toMs
                 continue
             }
-            if (h.speechMs - c.firstSpeechMs >= AGAIN_SPEECH_MS) fits += Fit(c, res, delay)
+            // Talking heard since the first look's stretch ended (the stretches looked at slide, so how much each has
+            // says nothing of what's new).
+            if (speechBetween(speech, heard, c.firstToMs, toMs) >= AGAIN_SPEECH_MS) fits += Fit(c, res, delay)
         }
         lastNote = notes.joinToString(" | ")
         if (fits.isEmpty()) return null
@@ -105,6 +107,13 @@ class OtherFiles {
         val other = fits.filter { it !== best }.maxByOrNull { it.result.r }
         if (other != null && abs(other.delayMs - best.delayMs) > AGREE_MS && other.result.r > best.result.r * CLEAR_OF_OTHER) return null
         return Pick(best.candidate.name, best.delayMs, best.result, inUseR)
+    }
+
+    private fun speechBetween(speech: java.util.BitSet, heard: java.util.BitSet, fromMs: Long, toMs: Long): Long {
+        if (toMs <= fromMs) return 0L
+        val s = speech.get((fromMs / 10).toInt(), (toMs / 10).toInt())
+        s.and(heard.get((fromMs / 10).toInt(), (toMs / 10).toInt()))
+        return s.cardinality() * 10L
     }
 
     private class Fit(val candidate: Candidate, val result: SyncMatcher.Result, val delayMs: Long)
@@ -122,7 +131,7 @@ class OtherFiles {
         const val MAX_RUNNER_UP = 0.7
         /** The file in use fits at most this share of the other's overlap on the same stretch. */
         const val IN_USE_SHARE = 0.6
-        /** The second look by the bar: within this of the first one's delay, with this much more talking heard. */
+        /** The second look by the bar: within this of the first one's delay, with this much talking heard after the first one's stretch. */
         const val AGREE_MS = 300L
         const val AGAIN_SPEECH_MS = 10_000L
         /** Where lines start, at their best over every shift in reach, within this of the delay picked. */
