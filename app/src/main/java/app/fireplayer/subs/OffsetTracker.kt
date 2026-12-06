@@ -990,7 +990,7 @@ class OffsetTracker(
             // By sentence starts (or steady) on one look and the overlap, sure, on another: two ways agreeing. The looks are
             // mostly of the same stretch, so (as below) the talking since must bear it out too: a wrong file's lines fit
             // both ways by chance on the same talking (the wrong-file bench).
-            if (System.getenv("NO_FIX_A") == null) confirmFails(tl, before, res.delayMs, learnCenterMs, learnRangeMs, now)?.let { return decide(Outcome.NOT_SURE, it) }
+            confirmFails(tl, before, res.delayMs, learnCenterMs, learnRangeMs, now)?.let { return decide(Outcome.NOT_SURE, it) }
             note = "by sentence starts, the overlap agreeing"
         } else {
             // Again (by sentence starts too): the look is mostly of the same stretch as the first, the talking before a

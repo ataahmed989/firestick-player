@@ -188,7 +188,23 @@ Quiet fetch (1.0.410, E11 with E3's file in use): asked after 50 s of talking, E
 fit (this episode's talking matches weakly, r ≈ 0.1 for both files), so nothing was switched. Fetch-try bug fixed in
 e948e88.
 
+## One-look delays and wrong files in use (`TentativeBench`)
+
+Asked after E11 (a wrong file's −13.1 s from one look, kept after the give-up). Dev seeds 1–8, held out 401–432 (wrong
+files) and 1001–1032 (`SyncSafetyBench`), the change frozen before the held-out runs.
+
+- One-look delay left at the give-up, right file, held out: right in 66 of 83 runs where one was left; the prior it would
+  go back to is right only when the last episode's delay was. Going back to the prior would lose more than it saves, so
+  it stays (no change). For a wrong file, every delay is wrong, so it makes no difference which is shown.
+- Found instead: a wrong file in use is sometimes called sure. Dev 9/96 runs; held out 5/384 (1.3 %): 2 by the last
+  episode's delay borne out on 9–11 lines, 3 by two overlap looks (z 4.1–5.4). Once sure, the other files aren't tried.
+- Change kept: sentence starts on one look and the overlap on another are mostly the same talking, so that pair now needs
+  the talking since to bear it out too, like any second look. Dev wrong files 9 → 1; held-out wrong files 5 → 5 (didn't
+  carry over). Right files, held out: wrong sures 24→22 (no prior), 21→20 (right prior), 119→111 (bumps), 27→27 (wrong
+  priors); synced within the window 578→570, 576→571, 2781→2730, 549→549; medians the same, a few p75s +15 s.
+- Not changed: the remaining wrong-file sures (few lines on the last episode's delay; chance fits by the overlap).
+  Raising those bars slows every right file; an owner's call.
+
 ## Next exact step
-1. A review of the branch before any release.
-2. Open question for the owner: one look sure by sentence starts puts its delay in use for an unsaved file (released
-   behaviour); on E11 that was a wrong file's −13.1 s, kept after the give-up. Measure on held-out seeds before any change.
+1. Owner's call on the wrong-file sures above (leave, or stricter bars for the last episode's delay on few lines).
+2. A review of the branch before any release.
