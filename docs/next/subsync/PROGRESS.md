@@ -202,9 +202,35 @@ files) and 1001–1032 (`SyncSafetyBench`), the change frozen before the held-ou
   the talking since to bear it out too, like any second look. Dev wrong files 9 → 1; held-out wrong files 5 → 5 (didn't
   carry over). Right files, held out: wrong sures 24→22 (no prior), 21→20 (right prior), 119→111 (bumps), 27→27 (wrong
   priors); synced within the window 578→570, 576→571, 2781→2730, 549→549; medians the same, a few p75s +15 s.
-- Not changed: the remaining wrong-file sures (few lines on the last episode's delay; chance fits by the overlap).
-  Raising those bars slows every right file; an owner's call.
+
+### Line starts must agree before a sure by the overlap (kept)
+
+A sure delay by the overlap is kept only when where line starts meet sentence starts best, over every shift in reach,
+lies within 300 ms of it (too few line starts: passes). Not on the last episode's delay's short look (it cost 4 of 58
+quick keeps on `aRightPriorIsKeptAsItIsByTheShortLook` for 3 of 768 bump runs) and not on the film's own track. Tuned
+on seeds 1–8 and 401–432; frozen; held out on fresh seeds 3001–3032 and 601–664.
+
+| held out 3001–3032 | wrong sures before → after | synced before → after | synced ≤ 60 s |
+|---|---|---|---|
+| all, no prior (640) | 12 → 3 | 572 → 554 | 0 → 0 |
+| all, right prior (640) | 12 → 2 | 572 → 552 | 106 → 106 |
+| blurred (320) | 11 → 2 | 252 → 234 | 0 → 0 |
+| all bumps (3072) | 82 → 69 | 2673 → 2596 | 346 → 346 |
+| wrong priors (576) | 19 → 17 | 546 → 535 | 16 → 16 |
+
+Medians unchanged or better. Runs not synced keep the one-look delay in use, right in 127 of 134 where it was left
+(hard files, `TentativeBench`, held out 601–664), so the cost is the badge staying at "confirming", not wrong subtitles.
+
+Tried and dropped: a minimum of lines before the last episode's delay is kept (no fewer false sures overall; the quick
+right-prior keep slowed from 90 to 151 s median on dev seeds).
+
+### Still open: a wrong file in use called sure
+
+Held out 601–664: 8 of 768 wrong-file runs (1.0 %), unchanged by either change: 4 by the same best over several looks,
+2 by sentence starts then the overlap, 1 by the last episode's delay, 1 by the overlap. Those are the paths made for
+talking that matches loosely (music under it); closing them costs right files where that's all there is. On the TV,
+both wrong files tried (E6's on E5, E3's on E11) were never called sure. Left as is; the other files and a quiet fetch
+still cover a wrong file while it's not sure.
 
 ## Next exact step
-1. Owner's call on the wrong-file sures above (leave, or stricter bars for the last episode's delay on few lines).
-2. A review of the branch before any release.
+A review of the branch before any release.

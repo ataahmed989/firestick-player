@@ -1016,7 +1016,6 @@ class OffsetTracker(
      * Too few line starts to tell: it passes (no worse than before). Null when it agrees; else why not, for the log.
      */
     private fun startsElsewhere(tl: SpeechTimeline, delay: Long, from: Long, now: Long, center: Long, range: Long): String? {
-        if (System.getenv("NO_FIX_B") != null) return null // BENCH SWITCH (temporary): held-out comparison only
         // Lined up against the film's own subtitles: no talking to go by (as [startsContradict]).
         if (clean) return null
         val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range) ?: return null
