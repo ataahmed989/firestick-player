@@ -137,6 +137,12 @@ Screening, 1 run each, up to 90 s an attempt; final, 3 runs each of what passes.
 3. An episode whose lines stay up long after the talking (SDH-like): no change to an early delay.
 Logged per run: Matched / Synced seconds, every LEARNED / MOVED / TUNED with its note, dropped frames, the cost line.
 
+## TV screening result (6 Dec, build 1.0.407)
+See `TV-2026-12-06-stage1.md`. No wrong change on any run. The film's own track: sure in 4.2 s. Talking only (Iron Man,
+the one show here without its own tracks): never sure, the last episode's delay kept, an unsure −23.8 s never shown.
+Scenarios 2 and 3 as planned (talking only, no delay known; lingering lines) had no title in this library: they stay
+covered offline. Final runs not done: nothing in screening gave a sync on the talking path to repeat.
+
 ## Next exact step
-The TV screening above on a build of this branch. Meanwhile offline: stage 3 (up to 3 cached downloaded files on one
-heard timeline), the next real gain (a wrong file costs 6+ minutes now).
+Offline: stage 3 (up to 3 cached downloaded files on one heard timeline), the next real gain (a wrong file costs 6+
+minutes now). For a TV check of the talking path, a title with no subtitles inside the video is needed.
