@@ -5585,7 +5585,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun fetchAnotherFile() {
         val entry = currentEntry() ?: return
         val file = autoSync.file ?: return
-        if ((player?.videoFormat?.height ?: 0) > 1_100 || !fetchedFor.add(entry.key)) return
+        if ((player?.videoFormat?.height ?: 0) > 1_100 || entry.key in fetchedFor) return
         val left = openSubtitles.remaining ?: return
         if (left < FETCH_MIN_LEFT) return
         val saved = SavedSubtitles.forVideo(this, entry.key)
@@ -5596,6 +5596,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             saved.none { it.fileId == r.result.fileId } && (language == null || r.result.language == language) &&
                 (ep == null || r.result.season <= 0 || (r.result.season == ep.season && r.result.number == ep.number))
         } ?: return
+        // Once a video, counted only when there's a file to fetch: an ask with nothing to fetch doesn't use up the try.
+        fetchedFor += entry.key
         val r = next.result
         val dir = downloadDir().apply { mkdirs() }
         io.execute {
