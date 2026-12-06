@@ -758,12 +758,11 @@ class OffsetTracker(
         if (z2 < rules.z2) return notYet("not borne out since (z=${"%.1f".format(java.util.Locale.ROOT, z2)})")
         val hp = SyncMatcher.heard(tl.speech, tl.heard, frame(t.fromMs), frame(now) + 1) ?: return notYet("too little heard")
         val res = SyncMatcher.match(hp, lines, t.delayMs, learnRangeMs)
-        System.getenv("FIX_C")?.toIntOrNull()?.let { if (res.lines < it) return if (fresh < 4 * rules.freshMaxMs) null else notYet("too few lines (${res.lines})") }
         if (abs(res.delayMs - t.delayMs) > GUESS_SLACK_MS || res.r < MIN_GUESS_R || res.runnerUp > rules.runnerUp * res.r) {
             return notYet("another shift fits both looks as well")
         }
         startsContradict(tl, t.delayMs, t.fromMs, now)?.let { return notYet("line starts don't bear it out ($it)") }
-        if (System.getenv("FIX_BP") != null) startsElsewhere(tl, t.delayMs, t.fromMs, now, t.delayMs, learnRangeMs)?.let { return notYet(it) }
+        startsElsewhere(tl, t.delayMs, t.fromMs, now, t.delayMs, learnRangeMs)?.let { return notYet(it) }
         freshBestOff(h2, t.delayMs)?.let { return notYet("the talking since fits ${SyncMatcher.formatShift(it)} better") }
         priorTried = null
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
@@ -1011,11 +1010,17 @@ class OffsetTracker(
         return decide(Outcome.LEARNED, if (startsNote.isEmpty()) note else listOf(note, startsNote).filter { it.isNotEmpty() }.joinToString(", "))
     }
 
-    /** BENCH SWITCH (temporary): FIX_B unset = off, "strict" = too few line starts fails too, "lenient" = too few passes. */
+    /**
+     * A sure delay checked a second way, on its own: where line starts meet sentence starts best, over every shift in
+     * reach of [center] (not only close by, as [byLineStarts] looks), must lie within [STARTS_AGREE_ANYWHERE_MS] of
+     * [delay]. A wrong file's lines fit the overlap by chance now and then; their starts seldom fit at the same shift too.
+     * Too few line starts to tell: it passes (no worse than before). Null when it agrees; else why not, for the log.
+     */
     private fun startsElsewhere(tl: SpeechTimeline, delay: Long, from: Long, now: Long, center: Long, range: Long): String? {
-        val mode = System.getenv("FIX_B") ?: return null
-        val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range)
-            ?: return if (mode == "strict") "too few line starts to bear it out" else null
+        if (System.getenv("NO_FIX_B") != null) return null // BENCH SWITCH (temporary): held-out comparison only
+        // Lined up against the film's own subtitles: no talking to go by (as [startsContradict]).
+        if (clean) return null
+        val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range) ?: return null
         val off = om.delayMs - ONSET_LATE_MS - delay
         return if (abs(off) > STARTS_AGREE_ANYWHERE_MS) "line starts best elsewhere ($om)" else null
     }
