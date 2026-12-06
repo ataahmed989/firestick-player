@@ -1018,10 +1018,18 @@ class OffsetTracker(
      * Whether line starts say [delay] is wrong on [from]..[now]: enough of them meeting sentence starts close by
      * ([STARTS_SUPPORT_HITS]), and at [delay] itself less than [STARTS_SUPPORT_SHARE] as often. Too few to tell: no.
      */
+    /**
+     * Line starts point away from [delay]: enough of them, meeting the talking there clearly less often than at their own
+     * best, and that best more than [STARTS_MOVE_MS] away (closer, the two agree to within the matches' own scatter).
+     */
+    private fun startsPointAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean =
+        om.hits >= STARTS_SUPPORT_HITS && abs(om.delayMs - ONSET_LATE_MS - delay) > STARTS_MOVE_MS &&
+            om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS) < om.hits * STARTS_SUPPORT_SHARE
+
     private fun startsContradict(tl: SpeechTimeline, delay: Long, from: Long, now: Long): SyncMatcher.OnsetResult? {
         if (clean) return null
         val om = SyncMatcher.onsetMatch(tl, lines, from, now, delay, STARTS_RANGE_MS, STARTS_MIN_ONSETS) ?: return null
-        return om.takeIf { it.hits >= STARTS_SUPPORT_HITS && it.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS) < it.hits * STARTS_SUPPORT_SHARE }
+        return om.takeIf { startsPointAway(it, delay) }
     }
 
     /**
@@ -1065,7 +1073,7 @@ class OffsetTracker(
             return Starts(byStarts, "put right by where lines start (${SyncMatcher.formatShift(byStarts - delay)}; $om)")
         }
         val there = om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS)
-        if (om.hits >= STARTS_SUPPORT_HITS && there < om.hits * STARTS_SUPPORT_SHARE) {
+        if (startsPointAway(om, delay)) {
             return Starts(null, "line starts don't bear it out ($there met there, $om)")
         }
         // (Line starts clear elsewhere, but the overlap doesn't fit there: neither is followed, the overlap's is kept.)
