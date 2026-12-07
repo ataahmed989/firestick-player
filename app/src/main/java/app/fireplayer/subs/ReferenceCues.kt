@@ -6,7 +6,8 @@ import java.util.TreeMap
  * The cue times of one of the film's own subtitle tracks, as they load ([EmbeddedCues]): what auto sync lines
  * downloaded subtitles up against when the file has one. A track muxed into the file is timed to this very file, ads
  * and bumpers included, so where its cues are on screen is a far better guide than where people talk: any language
- * will do (only the timing is used, not the words), and picture subtitles too.
+ * will do (the timing is what's used), and picture subtitles too. A text track's words are kept as well: in the
+ * downloaded file's language, lines alike word for word say the delay in seconds of film ([LineWords]).
  *
  * Plain Kotlin (no Android, no Media3), so it can be tested on its own. Not thread safe: [EmbeddedCues] guards it.
  */
@@ -61,6 +62,8 @@ class ReferenceCues(val info: Info) {
     private val cues = TreeMap<Long, Long>()
     // Where a cue with no end of its own waits for one (pictures are shown until the next one, or a clear).
     private var openFrom = -1L
+    // Text cues' words ([LineWords.words]) by start, for the cues kept.
+    private val words = TreeMap<Long, String>()
 
     /** Cues with words (or pictures) said so far. */
     val count: Int get() = cues.size
@@ -84,8 +87,15 @@ class ReferenceCues(val info: Info) {
             if (cues[startMs].let { it == null || it == OPEN }) cues[startMs] = OPEN
             openFrom = startMs
         }
+        texts.joinToString(" ") { LineWords.words(it) }.trim().replace(SPACES, " ").takeIf { it.isNotEmpty() }?.let { words[startMs] = it }
         while (cues.size > MAX_CUES) cues.pollFirstEntry()
+        cues.firstKey().let { first -> if (words.isNotEmpty() && words.firstKey() < first) words.headMap(first).clear() }
     }
+
+    /** The text cues starting from [fromMs] to [toMs] (film time) with their words, by start. */
+    fun lines(fromMs: Long, toMs: Long): List<LineWords.Line> =
+        if (fromMs > toMs) emptyList() else words.subMap(fromMs, true, toMs, true).map { (s, w) -> LineWords.Line(s, w) }
+
 
     private fun closeOpen(atMs: Long) {
         val from = openFrom
@@ -104,6 +114,7 @@ class ReferenceCues(val info: Info) {
 
     companion object {
         private const val OPEN = Long.MIN_VALUE
+        private val SPACES = Regex(" +")
         // A cue longer than this is a sign or a picture never cleared: as talking, it would only blur the timing.
         private const val MAX_CUE_MS = 10_000L
         // About two films' worth of lines, so memory stays small (16 bytes a cue) whatever the file does.

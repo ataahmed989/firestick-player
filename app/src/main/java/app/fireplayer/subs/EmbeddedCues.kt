@@ -154,6 +154,32 @@ class EmbeddedCues {
                 .map { Track(it.info, it.intervals(runTo), it.count) }
         }
 
+        /**
+         * The text cues of the track whose [ReferenceCues.Info.key] is [key] starting from [fromMs] to [toMs] (film
+         * time), with their words ([LineWords]): all that has loaded, the few seconds not yet settled too (a cue
+         * missing there only means one line fewer to go by).
+         */
+        fun lines(key: String, fromMs: Long, toMs: Long): List<LineWords.Line> = synchronized(this) {
+            tracks.values.firstOrNull { it.info.key == key && !it.info.picture }?.lines(fromMs, toMs) ?: emptyList()
+        }
+
+        /**
+         * [lines] of track [key] loaded lately: the last [windowMs] up to where loading has got, in the stretch being
+         * loaded now (what was loaded before a jump is elsewhere in the film); with where they're from and to.
+         */
+        fun loadedLines(key: String, windowMs: Long): Triple<List<LineWords.Line>, Long, Long> = synchronized(this) {
+            if (runFrom < 0 || runTo <= runFrom) return@synchronized Triple(emptyList(), -1L, -1L)
+            val from = maxOf(runFrom, runTo - windowMs)
+            Triple(lines(key, from, runTo), from, runTo)
+        }
+
+        /** The text tracks that could be lined up against by their words (as [candidates], not pictures), by key. */
+        fun textKeys(): List<String> = synchronized(this) {
+            val total = covered().sumOf { it[1] - it[0] }
+            tracks.values.filter { !it.info.forced && !it.info.picture && (total < ReferenceCues.MIN_COVERED_MS || it.perMinute(total) >= ReferenceCues.MIN_PER_MINUTE) }
+                .map { it.info.key }
+        }
+
         /** The stretches of film loaded (ms), each trusted up to [SETTLE_MS] before its end. */
         fun covered(): List<LongArray> = synchronized(this) {
             val all = java.util.TreeMap(runs)

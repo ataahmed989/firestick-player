@@ -300,6 +300,8 @@ class AutoSync(
         val filmUri: String? = null,
         /** The film's own track to line up against (chosen, or picked for this film before); null for the best. */
         val trackKey: String? = null,
+        /** [trackKey] is the viewer's choice (Sync with), not auto's pick from before: no other track is taken up. */
+        val trackChosen: Boolean = false,
         /** Only ever the talking (chosen so). */
         val speechOnly: Boolean = false,
         /** The talking first; the film's own subtitles only should listening give up. */
@@ -860,6 +862,7 @@ class AutoSync(
             jumps = jumps,
             filmUri = uri,
             trackKey = trackKey,
+            trackChosen = choice != null && choice != SPEECH,
             speechOnly = speechOnly,
             speechFirst = speechFirstKey == savedKey(),
             dropped = droppedTracks[savedKey()],
@@ -1015,6 +1018,13 @@ class AutoSync(
         var trackFailed = false
         var speechFailed = false
         var dropped: String? = null
+        // Lining up by the words ([byWords]): when to look next, when it was last logged, the track whose lines were found
+        // to be the file's word for word (the talking can't turn it down), and whether Resync was pressed since (the
+        // viewer says what's in use is wrong: the words neither keep a track nor take one up from then on).
+        var wordsAt = 0L
+        var wordsLogAt = 0L
+        var wordsTrack: String? = null
+        var wordsOff = false
         // What a decision of the delay in use being right was last told for (once per source).
         var keptTold: Basis? = null
         // The sure-once delay last told to the main thread to put in use ([tentative]).
@@ -1345,18 +1355,18 @@ class AutoSync(
         }
 
         /** Lining up against track [key] of the film's own from here on, carrying on from what's known. */
-        fun toTrack(current: Job, key: String, why: String) {
+        fun toTrack(current: Job, key: String, why: String, afresh: Boolean = false) {
             val source = embedded?.source(current.filmUri) ?: return
             // What's known as it's put in (another track's fine-tuning added), then in this track's own terms: less the
-            // talking's fine-tuning found for it before, put in again.
-            val before = tracker?.segments?.takeIf { it.isNotEmpty() }?.let { if (mode == Mode.TRACK) trimmed(it) else it } ?: current.segments
+            // talking's fine-tuning found for it before, put in again. [afresh]: nothing (the words decide at once).
+            val before = if (afresh) emptyList() else tracker?.segments?.takeIf { it.isNotEmpty() }?.let { if (mode == Mode.TRACK) trimmed(it) else it } ?: current.segments
             trimMs = if (current.trimTrack == key) current.trimMs else 0L
             trimCandidate = null
             val known = if (trimMs == 0L) before else before.map { it.copy(delayMs = it.delayMs - trimMs) }
             if (trimMs != 0L) Log.i(TAG, "the film's subtitles fine-tuned by the talking as before: ${SyncMatcher.formatShift(trimMs)}")
             Log.i(TAG, "lining up with the film's own subtitles ($why): $key; tracks: ${source.describe()}; not listening meanwhile")
             tracker = OffsetTracker(current.lines, known, current.centerMs, current.rangeMs, knownJumps = current.jumps, clean = true,
-                priorMs = current.priorMs.takeIf { known.isEmpty() })
+                priorMs = current.priorMs.takeIf { known.isEmpty() && !afresh })
             reference = ReferenceSync()
             trackKey = key
             mode = Mode.TRACK
@@ -1378,6 +1388,66 @@ class AutoSync(
             aheadTracker = null
             cost.against = "film's subtitles ($key)"
             main.post { usingTrack(current, key) }
+        }
+
+        /**
+         * Whether the film's own subtitles may be lined up against by their words ([byWords]) for [current]: not when
+         * the viewer asked for the talking (Speech, or Resync twice in a row), nor once Resync turned the delay down.
+         */
+        fun wordsAllowed(current: Job): Boolean =
+            current.filmUri != null && embedded != null && !current.speechOnly && !(current.speechFirst && current.dropped == null) &&
+                !(current.relearnAtMs != null && current.rejectInUse) && !wordsOff
+
+        /**
+         * The film's own text track whose lines loaded lately are the file's, word for word, at one delay, sure
+         * ([LineWords.Match.sure]), and what was found; null for none. Only the viewer's track when one is chosen. Of
+         * several (regular and SDH, say), the one with most lines alike, the one picked before among equals.
+         */
+        fun byWords(current: Job, source: EmbeddedCues.Source): Pair<String, LineWords.Match>? {
+            val keys = source.textKeys().filter { !current.trackChosen || it == current.trackKey }
+            if (keys.isEmpty() || current.lines.words.size == 0) return null
+            val range = maxOf(current.rangeMs, LineWords.RANGE_MS)
+            var best: Pair<String, LineWords.Match>? = null
+            var seen: Pair<String, LineWords.Match>? = null
+            var from = -1L
+            var to = -1L
+            for (k in keys) {
+                val (film, a, z) = source.loadedLines(k, LineWords.WINDOW_MS)
+                from = a
+                to = z
+                val m = LineWords.match(film, current.lines.words, current.centerMs, range) ?: continue
+                if (seen == null || m.lines > seen.second.lines) seen = k to m
+                if (!m.sure) continue
+                val b = best
+                if (b == null || m.lines > b.second.lines || m.lines == b.second.lines && k == current.trackKey) best = k to m
+            }
+            val now = SystemClock.elapsedRealtime()
+            val told = best ?: seen
+            if (told != null && (best != null || now >= wordsLogAt)) {
+                wordsLogAt = now + WORDS_LOG_EVERY_MS
+                Log.i(TAG, "the film's own subtitles by the words (${OffsetTracker.clock(from)}-${OffsetTracker.clock(to)} loaded): ${told.first}: ${told.second}")
+            }
+            return best
+        }
+
+        /**
+         * The film's own track [key] has the file's lines word for word ([byWords]): lined up against at once, at the
+         * delay its lines say, while nothing is known yet (or only by the talking, which the words outweigh).
+         */
+        fun takeByWords(current: Job, key: String, m: LineWords.Match) {
+            if (mode != Mode.TRACK || trackKey != key) toTrack(current, key, "its lines are the file's, word for word", afresh = mode != Mode.TRACK)
+            val tr = tracker ?: return
+            val ref = reference ?: return
+            if (mode != Mode.TRACK) return
+            wordsTrack = key
+            if (dropped == key || current.dropped == key) {
+                // Turned down by the talking before: the words outweigh it (talking is hard to hear in some films).
+                Log.i(TAG, "the film's subtitles the talking turned down are the file's, word for word: used again")
+                dropped = null
+                main.post { wordsMatched(current, key) }
+            }
+            val d = tr.learnedByWords(ref.timeline, m.delayMs, m.fromMs, m.toMs, "by the words: $m") ?: return
+            handle(current, tr, ref.timeline, d, 0)
         }
 
         /** The film's own tracks, best first (logged and told), or empty while none is worth it. */
@@ -1696,12 +1766,20 @@ class AutoSync(
         }
 
         /** The talking is sure of another delay, twice: the track goes, and it's found by listening from what it said. */
-        fun dropTrack(current: Job, res: CrossCheck.Result, why: String) {
-            val key = trackKey ?: return
+        fun dropTrack(current: Job, res: CrossCheck.Result, why: String): Boolean {
+            val key = trackKey ?: return false
+            if (key == wordsTrack) {
+                // Its lines are the file's, word for word: the talking is what's wrong here (music, effects, another
+                // language spoken). Two disagreements in a row again before it's said again.
+                Log.i(TAG, "not dropping the film's subtitles ($why): their lines are the file's, word for word")
+                lastVerdict = null
+                return false
+            }
             dropped = key
             main.post { trackDropped(current, key) }
             toSpeech(current, why, emptyList(), res.delayMs, keepPrior = false)
             main.post { if (current.generation == generation) setState(state, "The film's own subtitles didn't match the speech, so it goes by the speech now.") }
+            return true
         }
 
         /** The talking heard in this check judged; a track the talking disagrees with is dropped. */
@@ -1781,6 +1859,10 @@ class AutoSync(
                     trackFailed = false
                     speechFailed = false
                     dropped = current.dropped
+                    wordsAt = 0L
+                    wordsLogAt = 0L
+                    wordsTrack = null
+                    wordsOff = false
                     keptTold = null
                     toldTentative = null
                     crossing = false
@@ -1827,6 +1909,8 @@ class AutoSync(
                 }?.let { rq ->
                     val tr = tracker
                     val ref = reference
+                    wordsOff = true
+                    wordsTrack = null
                     // Listening ahead: the film heard ahead by the press was heard before it, though it's after where it
                     // was pressed, so the delay turned down doesn't come back on that.
                     val heardTo = if (aheadState == Ahead.ON && speechAhead.runFromMs >= 0) speechAhead.edgeMs else -1L
@@ -1872,7 +1956,12 @@ class AutoSync(
                         lookAt = now + REFERENCE_CHECK_MS
                         val source = embedded?.source(current.filmUri)
                         val best = source?.candidates()?.filter { it.info.key != dropped }?.maxOfOrNull { it.count } ?: 0
-                        if (source != null && best >= REFERENCE_MIN_CUES) {
+                        // A text track with the file's own lines, word for word: taken up at once, the delay with it.
+                        val words = if (source != null && wordsAllowed(current)) byWords(current, source) else null
+                        if (words != null) {
+                            takeByWords(current, words.first, words.second)
+                            continue
+                        } else if (source != null && best >= REFERENCE_MIN_CUES) {
                             val ranked = rank(current, source)
                             rankAt = now + RANK_EVERY_MS
                             ranks = 1
@@ -1900,6 +1989,15 @@ class AutoSync(
                     } else {
                         cost.maybeLog(ref.timeline, current.lines, tr)
                         val now = SystemClock.elapsedRealtime()
+                        // Nothing found yet: the words may say it at once (on this track, or another text track).
+                        if (tr.learning && now >= wordsAt && wordsAllowed(current)) {
+                            wordsAt = now + REFERENCE_CHECK_MS
+                            val words = byWords(current, source)
+                            if (words != null) {
+                                takeByWords(current, words.first, words.second)
+                                continue
+                            }
+                        }
                         if (now >= rankAt && ranks < RANKS_MAX) {
                             rankAt = now + RANK_EVERY_MS
                             ranks++
@@ -1992,7 +2090,7 @@ class AutoSync(
                                     if (verdict == CrossCheck.Verdict.AGREES) main.post { checked(current, moved = false) }
                                     if (!twice && verdict != CrossCheck.Verdict.DISAGREES) considerTrim(current, tr2, res)
                                     when {
-                                        twice -> dropTrack(current, res, "it disagrees with the speech heard ahead")
+                                        twice -> if (!dropTrack(current, res, "it disagrees with the speech heard ahead")) crossAheadFrom = to
                                         // Checked on, stretch after stretch, all through the film: the next one decides
                                         // what this one couldn't. Unsure: this one grows (up to twice a check's length).
                                         verdict != CrossCheck.Verdict.UNSURE -> crossAheadFrom = to
@@ -2024,6 +2122,20 @@ class AutoSync(
                     }
                 }
 
+                // Going by the talking with the film's own subtitles there (speech first after the talking turned a track
+                // down, or after it failed): a text track with the file's lines word for word is taken up, and its delay.
+                if (mode == Mode.SPEECH && !trackFailed && wordsAllowed(current)) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= wordsAt) {
+                        wordsAt = now + WORDS_SPEECH_EVERY_MS
+                        val source = embedded?.source(current.filmUri)
+                        val words = source?.let { byWords(current, it) }
+                        if (words != null) {
+                            takeByWords(current, words.first, words.second)
+                            continue
+                        }
+                    }
+                }
                 // Listening with the film's own subtitles there (chosen so, or after they failed): ranked now and then all
                 // the same, for the "Sync with" choice.
                 if (mode == Mode.SPEECH && ranks < RANKS_MAX && current.filmUri != null) {
@@ -2314,6 +2426,19 @@ class AutoSync(
         checkingAt = -1
     }
 
+    /**
+     * On the main thread: the film's own track [trackKey], turned down by the talking before, has the file's lines word
+     * for word: used again, the next time it's opened too.
+     */
+    private fun wordsMatched(current: Job, trackKey: String) {
+        if (current.generation != generation) return
+        if (droppedTracks[savedKey()] == trackKey) {
+            droppedTracks.remove(savedKey())
+            prefs.forgetDroppedSyncTrack(savedKey())
+        }
+        if (speechFirstKey == savedKey()) speechFirstKey = null
+    }
+
     // Where the panel's "Rechecking" is for a skip ([jumpChecking]), not Check sync, or -1.
     private var jumpCheckAt = -1L
 
@@ -2586,6 +2711,9 @@ class AutoSync(
         private const val REFERENCE_EVERY_MS = 500L
         private const val REFERENCE_CHECK_MS = 1_000L
         private const val REFERENCE_MIN_CUES = 8
+        // By the words ([LineWords]): how often while going by the talking, and how often a look not sure is logged.
+        private const val WORDS_SPEECH_EVERY_MS = 5_000L
+        private const val WORDS_LOG_EVERY_MS = 15_000L
         // The film's own tracks are ranked again this often (for the "Sync with" choice), at most this many times, and
         // once the delay is known, only around it.
         private const val RANK_EVERY_MS = 2 * 60_000L
@@ -2683,7 +2811,8 @@ class AutoSync(
          * the delay from before proven by the talking ("prior confirmed"), or found with nothing to go on.
          */
         fun methodOf(note: String, onTrack: Boolean): String = when {
-            onTrack -> if ("the last episode's delay" in note) "prior confirmed, the film's own subtitles" else "the film's own subtitles"
+            onTrack -> if ("by the words" in note) "the film's own subtitles, by the words"
+                else if ("the last episode's delay" in note) "prior confirmed, the film's own subtitles" else "the film's own subtitles"
             "the last episode's delay" in note -> "prior confirmed, short look"
             "sentence starts" in note -> "full search, sentence starts"
             "the same best" in note -> "full search, steady"
