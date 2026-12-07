@@ -318,5 +318,15 @@ English SDH; English (pictures)" (pictures last, though they had 8 cues to the t
 Left on the TV: 1.0.415 installed (data kept), E2 resumed for a moment, E4 not kept (under 30 s); trim-caches, then
 kill-all; left on Glass Home; log stream, socat and tailscaled stopped.
 
+Released as 1.0.417 (PR #125).
+
+### The owner's rules, after 1.0.417 (7 Dec)
+- Looked for whenever the last episode watched last had a file from Find subtitles on (and auto sync lined it up), even
+  when this episode has its own subtitles in that language, or had one downloaded before. Last time the film's own
+  subtitles, or none: nothing.
+- No limits: not the downloads left today, not 4K (Ask is there for who wants a say).
+- Off unless turned on (`like_last` unset reads Off; a choice made before is kept).
+- That very file downloaded for this episode before: its kept copy goes on, no download spent.
+
 ## Next exact step
-Release when the owner says (everything in the branch is in the 1.0.415 test build).
+TV check of the new rules on a test build, then release when the owner says.

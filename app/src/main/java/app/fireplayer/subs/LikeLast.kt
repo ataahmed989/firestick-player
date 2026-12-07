@@ -3,8 +3,8 @@ package app.fireplayer.subs
 import java.util.Locale
 
 /**
- * Subtitles like last episode's: when the last episode watched of a show had downloaded subtitles that auto sync lined
- * up, this episode's file of the same kind (the same release group, source or uploader) is found, put first in Find
+ * Subtitles like last episode's: when the last episode watched of a show last had downloaded subtitles on, that auto sync
+ * lined up, this episode's file of the same kind (the same release group, source or uploader) is found, put first in Find
  * subtitles, and offered or put on at the start, with last episode's delay in at once. The rules, pure: what's kept of
  * the last episode ([Last]), when to look ([wanted]) and which file it is ([pick]). The player does the rest.
  */
@@ -17,8 +17,8 @@ object LikeLast {
         OFF("off", "Off");
 
         companion object {
-            /** As kept in the settings; Ask when it was never set (or can't be read). */
-            fun of(key: String?): Mode = entries.firstOrNull { it.key == key } ?: ASK
+            /** As kept in the settings; Off when it was never set (or can't be read). */
+            fun of(key: String?): Mode = entries.firstOrNull { it.key == key } ?: OFF
         }
     }
 
@@ -80,30 +80,21 @@ object LikeLast {
     class Pick(val result: OpenSubtitles.Result, val how: How, val shown: String)
 
     /**
-     * Whether to look for this episode's file like last episode's: the last episode watched ([last]) had a downloaded file
-     * that auto sync lined up, it was another episode than this one ([season], [number]), the film has none of its own
-     * subtitles in that file's language ([embedded]: the languages of its subtitle tracks, forced ones left out), and none
-     * was downloaded for it in that language before ([saved]: one an episode, kept on or turned off since).
+     * Whether to look for this episode's file like last episode's: the last episode watched ([last]) last had a
+     * downloaded file on, auto sync lined it up, and it was another episode than this one ([season], [number]). Whatever
+     * this episode has of its own, or had downloaded before, it's looked for.
      */
-    fun wanted(last: Last?, season: Int, number: Int, embedded: List<String?>, saved: List<String?>): Boolean =
-        whyNot(last, season, number, embedded, saved) == null
+    fun wanted(last: Last?, season: Int, number: Int): Boolean = whyNot(last, season, number) == null
 
     /** Why this episode's file like last episode's isn't wanted ([wanted]), for the log; null when it is. */
-    fun whyNot(last: Last?, season: Int, number: Int, embedded: List<String?>, saved: List<String?>): String? {
+    fun whyNot(last: Last?, season: Int, number: Int): String? {
         if (last == null) return "nothing kept for the show"
         if (!last.downloaded) return "last episode had no downloaded subtitles"
         if (!last.synced) return "S${last.season} E${last.number}'s file wasn't lined up"
         if (last.season == season && last.number == number) return "it's the episode they were for"
-        val language = last.language ?: return "the language of last episode's file isn't known"
-        if (embedded.any { it != null && primary(it) == primary(language) }) return "the film has its own ${named(language)} subtitles"
-        if (saved.any { it != null && primary(it) == primary(language) }) return "${named(language)} subtitles were downloaded for it before"
-        // A file whose language isn't known might be it.
-        if (saved.any { it == null }) return "subtitles were downloaded for it before"
+        if (last.language == null) return "the language of last episode's file isn't known"
         return null
     }
-
-    /** A language for people ("English"), or its code when it has no name. */
-    private fun named(code: String): String = Locale.forLanguageTag(primary(code)).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
 
     /**
      * Of [results] (in the order they're shown, best first), the one for exactly [season] and [number] that's the same
@@ -149,8 +140,6 @@ object LikeLast {
     private val NO_UPLOADER = setOf("anonymous", "opensubtitles")
 
     private fun language(code: String): String = code.lowercase(Locale.ROOT).replace('_', '-')
-
-    private fun primary(code: String): String = language(code).substringBefore('-')
 
     /** What a release's name says: its groups, its source (as [AutoSync.sourceOf] puts it), and the episodes it names. */
     private class Name(val groups: List<String>, val source: String?, private val episodes: List<Pair<Int, Int>>,

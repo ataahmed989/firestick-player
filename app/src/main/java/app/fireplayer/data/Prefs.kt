@@ -277,11 +277,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("auto_sync", v).apply()
 
     /**
-     * Subtitles like last episode's ([app.fireplayer.subs.LikeLast]): what happens at an episode's start, "ask" (unset),
-     * "auto" or "off".
+     * Subtitles like last episode's ([app.fireplayer.subs.LikeLast]): what happens at an episode's start, "ask", "auto"
+     * or "off" (unset).
      */
     var likeLastMode: String
-        get() = sp.getString("like_last", "ask") ?: "ask"
+        get() = sp.getString("like_last", "off") ?: "off"
         set(v) = sp.edit().putString("like_last", v).apply()
 
     /**

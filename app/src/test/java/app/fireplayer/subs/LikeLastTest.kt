@@ -190,50 +190,39 @@ class LikeLastTest {
 
     @Test
     fun lookedForOnlyAfterADownloadedFileThatSynced() {
-        assertTrue(LikeLast.wanted(synced, 2, 4, embedded = listOf("ar", null), saved = emptyList()))
-        assertFalse(LikeLast.wanted(null, 2, 4, emptyList(), emptyList()))
+        assertTrue(LikeLast.wanted(synced, 2, 4))
+        assertFalse(LikeLast.wanted(null, 2, 4))
         // The film's own subtitles or none, last time.
-        assertFalse(LikeLast.wanted(LikeLast.Last.none(2, 3), 2, 4, emptyList(), emptyList()))
+        assertFalse(LikeLast.wanted(LikeLast.Last.none(2, 3), 2, 4))
         // Auto sync never got there (gave up, or a delay set by hand).
-        assertFalse(LikeLast.wanted(synced.copy(synced = false), 2, 4, emptyList(), emptyList()))
+        assertFalse(LikeLast.wanted(synced.copy(synced = false), 2, 4))
     }
 
     @Test
     fun notForTheSameEpisodeAgain() {
-        assertFalse(LikeLast.wanted(synced, 2, 3, emptyList(), emptyList()))
+        assertFalse(LikeLast.wanted(synced, 2, 3))
         // Last time's was another season's: this one is still another episode.
-        assertTrue(LikeLast.wanted(synced, 3, 3, emptyList(), emptyList()))
-    }
-
-    @Test
-    fun notWhenTheFilmHasItsOwnInThatLanguage() {
-        assertFalse(LikeLast.wanted(synced, 2, 4, embedded = listOf("ar", "en"), saved = emptyList()))
-        assertFalse(LikeLast.wanted(synced, 2, 4, embedded = listOf("en-US"), saved = emptyList()))
-        assertFalse(LikeLast.wanted(synced, 2, 4, embedded = listOf("EN"), saved = emptyList()))
-        assertTrue(LikeLast.wanted(synced, 2, 4, embedded = listOf("und", null, "fr"), saved = emptyList()))
-    }
-
-    @Test
-    fun oneDownloadAnEpisode() {
-        // Downloaded for this episode before (on, or turned off since): nothing more.
-        assertFalse(LikeLast.wanted(synced, 2, 4, emptyList(), saved = listOf("en")))
-        // One in another language doesn't count.
-        assertTrue(LikeLast.wanted(synced, 2, 4, emptyList(), saved = listOf("ar")))
-        // A file whose language isn't known might be it.
-        assertFalse(LikeLast.wanted(synced, 2, 4, emptyList(), saved = listOf(null)))
+        assertTrue(LikeLast.wanted(synced, 3, 3))
     }
 
     @Test
     fun whyNotIsSaid() {
-        // For the log. As on the TV (Korra S2): every episode has its own English subtitles, so none was looked for.
-        assertEquals("the film has its own English subtitles", LikeLast.whyNot(synced, 2, 4, embedded = listOf("ar", "en-US"), saved = emptyList()))
-        assertNull(LikeLast.whyNot(synced, 2, 4, embedded = listOf("ar"), saved = emptyList()))
-        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4, emptyList(), emptyList()))
-        assertEquals("it's the episode they were for", LikeLast.whyNot(synced, 2, 3, emptyList(), emptyList()))
-        assertEquals("English subtitles were downloaded for it before", LikeLast.whyNot(synced, 2, 4, emptyList(), saved = listOf("en")))
-        assertEquals("subtitles were downloaded for it before", LikeLast.whyNot(synced, 2, 4, emptyList(), saved = listOf(null)))
-        assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4, emptyList(), emptyList()))
-        assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4, emptyList(), emptyList()))
+        // For the log. Whatever this episode has of its own (as Korra's English) or had downloaded, it's looked for.
+        assertNull(LikeLast.whyNot(synced, 2, 4))
+        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4))
+        assertEquals("it's the episode they were for", LikeLast.whyNot(synced, 2, 3))
+        assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4))
+        assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4))
+    }
+
+    @Test
+    fun offUnlessTurnedOn() {
+        // Never set (or not readable): Off. What's kept stays as it was.
+        assertEquals(LikeLast.Mode.OFF, LikeLast.Mode.of(null))
+        assertEquals(LikeLast.Mode.OFF, LikeLast.Mode.of("later"))
+        assertEquals(LikeLast.Mode.ASK, LikeLast.Mode.of("ask"))
+        assertEquals(LikeLast.Mode.AUTO, LikeLast.Mode.of("auto"))
+        assertEquals(LikeLast.Mode.OFF, LikeLast.Mode.of("off"))
     }
 
     // Kept per show: read back as written, and nothing that can't be read is taken for something it isn't.
