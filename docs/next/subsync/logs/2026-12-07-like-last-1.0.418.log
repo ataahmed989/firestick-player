@@ -1,0 +1,56 @@
+11:38:00.681: the film's own subtitles, best first: English (BD) fair match (r=0.52, z=4.0, 71% of lines, 15 cues); Russian ([Korra-Avatar]) weak match (r=0.40, z=2.8, 67% of lines, 16 cues)
+11:38:00.685: lining up with the film's own subtitles (the best of them): en|BD|text|; tracks: ru "[Korra-Avatar]": 16 cues, en "BD": 15 cues; not listening meanwhile
+11:38:03.524: in use after 3.2 s, confirming: −5.9 s, sure once by the film's own subtitles
+11:38:03.525: sync timing: estimate after 3.0 s of listening (3.2 s after the subtitle was chosen), the film's own subtitles: −5.9 s
+11:40:00.832: the film's own subtitles, best first: English (BD) fair match (r=0.37, z=3.9, 81% of lines, 44 cues); Russian ([Korra-Avatar]) weak match (r=0.22, z=2.6, 77% of lines, 45 cues)
+11:41:14.461: in use after 194.1 s, confirming: −38.2 s, sure once by the film's own subtitles
+11:41:14.461: sync timing: estimate after 194.0 s of listening (194.1 s after the subtitle was chosen), the film's own subtitles: −38.2 s
+11:41:19.794: like last episode's: S2 E4 kept for the show, The.Legend.of.Korra.S02E04.1080p.BluRay.x264-TENEIGHTY, not lined up
+11:42:01.264: the film's own subtitles, best first: English (BD) weak match (r=0.22, z=3.3, 81% of lines, 75 cues); Russian ([Korra-Avatar]) weak match (r=0.20, z=3.1, 73% of lines, 76 cues)
+11:43:00.511: cost over 300 s, processor (% of one core): listening thread 3736 ms 1.25%, side decoder 0 ms 0.00%, whole player 131318 ms 43.77%; matching 43 × 67 ms (worst 194 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~144 KB, segments 0, lining up against film's subtitles (en|BD|text|); listening ahead waiting: decoded 0:00:00 of film (x0.0), heard before and not decoded again 0:00:00, lead 0 s, ahead decoder 0 ms 0.00%, sound let go 283 s (ring full), backlog max 0 pieces, playhead filled 0 s
+11:43:29.629: film's subtitles: gave_up 0.0 s | heard 0:04:40-0:06:50 | no sure match in 6 min | segments 
+11:43:29.629: listening instead of lining up with the film's subtitles (no delay fits)
+11:43:29.632: going by the speech: no delay fits
+11:43:30.707: listening ahead from 0:01:20: audio/vnd.dts 6 ch 48000 Hz, heard to 0:06:56, playing 0:06:31
+11:44:00.746: ahead (playing 0:07:01): gave_up +170.2 s | heard 0:01:20-0:07:20 | best delay=170240ms sure=false r=0.315 next=0.294 z=3.0 talk=32s lines=21 | no sure match in 6 min | segments 
+11:44:00.746: gave up, by the numbers: heard 63 s, 52% of it talking; 140 lines there, on screen 84% of the time; best +53.2 s r=0.235 z=2.5, next −12.5 s r=0.216 z=2.3; best within 5 s of the search's edge (0.0 s ± 60 s): no; lines at another speed: ×25/23.976 +46.6 s r=0.278 z=2.8, ×23.976/25 +4.5 s r=0.389 z=3.8, ×24/23.976 +53.2 s r=0.232 z=2.5, ×23.976/24 +53.4 s r=0.241 z=2.5, ×25/24 +47.0 s r=0.277 z=2.9, ×24/25 +4.1 s r=0.402 z=4.0; best speed: none stands out | this look took 323 ms of processor
+11:44:01.516: the film's own subtitles, best first: English (BD) weak match (r=0.14, z=2.4, 87% of lines, 116 cues); Russian ([Korra-Avatar]) weak match (r=0.15, z=2.8, 86% of lines, 117 cues)
+11:44:44.790: other files: none to try after 48 s of talking, asking for one
+11:46:01.844: the film's own subtitles, best first: English (BD) weak match (r=0.15, z=2.4, 88% of lines, 124 cues); Russian ([Korra-Avatar]) weak match (r=0.17, z=3.2, 82% of lines, 125 cues)
+11:46:33.122: the film's own subtitles, best first: English (BD) weak match (r=0.18, z=2.9, 87% of lines, 124 cues); Russian ([Korra-Avatar]) weak match (r=0.13, z=2.5, 76% of lines, 125 cues)
+11:46:33.124: lining up with the film's own subtitles (the best of them): en|BD|text|; tracks: ru "[Korra-Avatar]": 125 cues, en "BD": 124 cues; not listening meanwhile
+11:46:33.341: in use after 1.0 s, confirming: −37.9 s, sure once by the film's own subtitles
+11:46:33.342: sync timing: estimate after 0.8 s of listening (1.0 s after the subtitle was chosen), the film's own subtitles: −37.9 s
+11:48:00.522: cost over 300 s, processor (% of one core): listening thread 14048 ms 4.68%, side decoder 0 ms 0.00%, whole player 106815 ms 35.60%; matching 31 × 146 ms (worst 387 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~152 KB, segments 0, lining up against film's subtitles (en|BD|text|); listening ahead waiting: decoded 0:01:28 of film (x0.3), heard before and not decoded again 0:00:00, lead -65 s, ahead decoder 7126 ms 2.38%, sound let go 121 s (ring full), backlog max 64 pieces, playhead filled 22 s
+11:48:33.530: the film's own subtitles, best first: English (BD) weak match (r=0.13, z=2.3, 93% of lines, 162 cues); Russian ([Korra-Avatar]) weak match (r=0.13, z=2.4, 88% of lines, 163 cues)
+11:49:35.793: like last episode's: S2 E4 kept for the show, The.Legend.of.Korra.S02E04.WEB-DL.x264-Krissz5435, not lined up
+11:50:33.834: the film's own subtitles, best first: English (BD) weak match (r=0.13, z=2.4, 95% of lines, 196 cues); Russian ([Korra-Avatar]) weak match (r=0.17, z=2.9, 90% of lines, 197 cues)
+11:50:39.389: like last episode's: not looked for, S2 E4's file wasn't lined up
+11:52:07.666: listening ahead from 0:15:31: audio/vnd.dts 6 ch 48000 Hz, heard to 0:15:32, playing 0:15:32
+11:52:09.731: quick look: undecided 10 s after 0:15:31, delay in use −0.5 s: all of it delay=0ms z=3.5 hits=5 next=5 onsets=6 at-centre=1
+11:52:16.091: the film's own subtitles, best first: English weak match (r=0.65, z=2.5, 100% of lines, 8 cues); English SDH weak match (r=0.65, z=2.5, 100% of lines, 8 cues); English (pictures) weak match (r=0.65, z=2.5, 100% of lines, 8 cues)
+11:52:16.092: lining up with the film's own subtitles (as chosen): en|English|text|; tracks: en "English": 8 cues, en SDH "English SDH": 8 cues, en pictures: 8 cues; not listening meanwhile
+11:53:02.528: checked against the speech heard ahead: unsure: the talking says −64.7 s, in use −0.5 s | heard 0:15:39-0:16:31 | best r=0.37 (z=2.6), in use r=-0.04 (z=-0.3)
+11:53:32.540: checked against the speech heard ahead: unsure: the talking says −36.3 s, in use −0.5 s | heard 0:15:39-0:17:01 | best r=0.26 (z=2.8), in use r=0.03 (z=0.4)
+11:53:59.560: film's subtitles: kept −0.5 s | heard 0:15:31-0:17:31 | best delay=-650ms sure=true r=0.475 next=0.266 z=4.5 talk=81s lines=42 | in use r=0.475 | segments 0:00:00−0.5 s
+11:54:09.005: checked against the speech heard ahead: unsure: the talking says −36.6 s, in use −0.5 s | heard 0:15:39-0:17:32 | best r=0.23 (z=3.1), in use r=0.03 (z=0.5)
+11:54:16.494: the film's own subtitles, best first: English fair match (r=0.53, z=3.1, 100% of lines, 45 cues); English SDH fair match (r=0.53, z=3.1, 100% of lines, 45 cues); English (pictures) fair match (r=0.48, z=3.2, 97% of lines, 46 cues)
+11:54:39.284: checked against the speech heard ahead: unsure: the talking says −36.6 s, in use −0.5 s | heard 0:15:39-0:18:02 | best r=0.21 (z=3.2), in use r=0.05 (z=0.8)
+11:55:02.308: checked against the speech heard ahead: unsure: the talking says −36.5 s, in use −0.5 s | heard 0:15:39-0:18:32 | best r=0.19 (z=3.1), in use r=0.05 (z=0.9)
+11:55:33.480: checked against the speech heard ahead: unsure: the talking says +141.0 s, in use −0.5 s | heard 0:15:39-0:19:02 | best r=0.15 (z=2.7), in use r=0.04 (z=0.9)
+11:55:57.125: checked against the speech heard ahead: unsure: the talking says +141.0 s, in use −0.5 s | heard 0:15:39-0:19:32 | best r=0.15 (z=2.8), in use r=0.06 (z=1.2)
+11:56:04.307: like last episode's: S2 E2 kept for the show, The Legend of Korra - 02x02 - The Southern Lights.WEB-DL, lined up at −0.5 s
+11:56:16.680: the film's own subtitles, best first: English fair match (r=0.48, z=3.0, 100% of lines, 51 cues); English SDH fair match (r=0.48, z=3.0, 100% of lines, 51 cues); English (pictures) weak match (r=0.33, z=2.7, 97% of lines, 62 cues)
+11:56:34.319: like last episode's: looking for one like The Legend of Korra - 02x02 - The Southern Lights.WEB-DL by TripTucker (ask)
+11:56:34.738: like last episode's: The Legend of Korra - 02x03 - Civil Wars (1).PROPER.WEB-DL (same source: WEB DL), first in Find subtitles
+11:56:34.740: like last episode's: asked
+11:56:50.025: like last episode's: downloaded and on, last episode's delay −0.5 s in
+11:56:50.372: sync timing: the last episode's delay (−0.5 s) in use straight away, kept until the talking decides
+11:56:50.574: the film's own subtitles, best first: English weak match (r=0.53, z=2.4, 66% of lines, 8 cues); English SDH weak match (r=0.53, z=2.4, 66% of lines, 8 cues); English (pictures) fair match (r=0.46, z=3.1, 100% of lines, 9 cues)
+11:56:50.574: lining up with the film's own subtitles (as chosen): en|English|text|; tracks: en "English": 8 cues, en SDH "English SDH": 8 cues, en pictures: 9 cues; not listening meanwhile
+11:57:38.273: film's subtitles: learned −0.5 s | heard 0:00:39-0:01:09 | best delay=-560ms sure=false r=0.755 next=0.523 z=3.0 talk=13s lines=5 | the last episode's delay, borne out (z=2.7 since) | segments 0:00:00−0.5 s
+11:57:38.274: not checking against the speech heard ahead (too long): as the film plays
+11:57:38.274: first delay in 47.9 s since auto sync started for these subtitles, by the film's own subtitles
+11:57:38.274: sync timing: estimate after 47.8 s of listening (47.9 s after the subtitle was chosen), prior confirmed, the film's own subtitles: −0.5 s
+11:57:38.274: sync timing: sure after 47.8 s of listening (47.9 s after the subtitle was chosen), prior confirmed, the film's own subtitles: −0.5 s
+11:57:38.279: like last episode's: S2 E3 kept for the show, The Legend of Korra - 02x03 - Civil Wars (1).PROPER.WEB-DL, lined up at −0.5 s
