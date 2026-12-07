@@ -250,6 +250,9 @@ class OffsetTracker(
     /** The quick look's last undecided look in words, for the log (what it saw, so a slow one can be told why). */
     var quickNote: String? = null
         private set
+    // The jump [quickNote] is about, and where the film was when it was last put in words.
+    private var quickNoteFromMs = -1L
+    private var quickNoteAtMs = 0L
     // Finding the first delay: the sentence starts' last look, for [progress].
     private var lastOnset: SyncMatcher.OnsetResult? = null
 
@@ -430,8 +433,13 @@ class OffsetTracker(
                         "quick look, the latest film: ${SyncMatcher.formatShift(dl - cur)} in use from ${clock(rf)}, to be confirmed ($latest)")
                 }
             }
-            quickNote = "undecided ${(now - from) / 1000} s after ${clock(from)}, delay in use ${SyncMatcher.formatShift(cur)}: all of it $o at-centre=${o.atCentre}" +
-                (latest?.let { "; the latest ${QUICK_RECENT_MS / 1000} s $it at-centre=${it.atCentre}" } ?: "")
+            // Every look changes its numbers: told every [QUICK_NOTE_EVERY_MS] of film at most after the same jump.
+            if (from != quickNoteFromMs || now - quickNoteAtMs >= QUICK_NOTE_EVERY_MS) {
+                quickNoteFromMs = from
+                quickNoteAtMs = now
+                quickNote = "undecided ${(now - from) / 1000} s after ${clock(from)}, delay in use ${SyncMatcher.formatShift(cur)}: all of it $o at-centre=${o.atCentre}" +
+                    (latest?.let { "; the latest ${QUICK_RECENT_MS / 1000} s $it at-centre=${it.atCentre}" } ?: "")
+            }
             // Neither, with a fair stretch heard: further off than that reaches (an ad break cut in or out of the film
             // jumped over). The same sentence starts over [NEAR_MS], standing out as a first delay's must.
             if (now - from >= QUICK_WIDE_AFTER_MS) {
@@ -1957,6 +1965,8 @@ class OffsetTracker(
         // typical time (for the panel's percent, with the first half going to hearing enough to look at all).
         private const val QUICK_MAX_MS = 120_000L
         private const val QUICK_TYPICAL_MS = 45_000L
+        // An undecided quick look in the log: once in this much film after the same jump.
+        private const val QUICK_NOTE_EVERY_MS = 15_000L
         private const val QUICK_HALF = 40
         // The percent shown stops short of 100 until the decision itself.
         private const val PROGRESS_MAX = 95
