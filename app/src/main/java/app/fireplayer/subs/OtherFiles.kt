@@ -86,7 +86,7 @@ class OtherFiles {
             // (None over the whole stretch can also be far too many line starts to go by, in fast talk: then the latest
             // part alone.)
             val om = SyncMatcher.onsetMatch(timeline, c.lines, fromMs, toMs, centerMs, rangeMs)
-                ?: if (OffsetTracker.REVIEW_FIX && toMs - fromMs > ONSETS_SHORT_MS) SyncMatcher.onsetMatch(timeline, c.lines, toMs - ONSETS_SHORT_MS, toMs, centerMs, rangeMs) else null
+                ?: if (toMs - fromMs > ONSETS_SHORT_MS) SyncMatcher.onsetMatch(timeline, c.lines, toMs - ONSETS_SHORT_MS, toMs, centerMs, rangeMs) else null
             if (om == null || abs(om.delayMs - OffsetTracker.ONSET_LATE_MS - delay) > ONSETS_AGREE_MS) {
                 notes += "  (line starts best elsewhere: ${om ?: "too few"})"
                 continue

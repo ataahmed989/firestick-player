@@ -157,8 +157,6 @@ class OffsetTracker(
         var waitTalkMs = CONFIRM_TALK_MS
         // Found by sentence starts ([SyncMatcher.onsetMatch]): borne out by the next look on fresh talking.
         var byOnsets = false
-        /** Steady: the overlap's own best it was found at, before line starts put it right ([delayMs]): later looks agree with that. */
-        var rawMs: Long? = null
     }
 
     /** A guess [delayMs] that stood out on the talking [fromMs]..[toMs] in the segment from [segmentFromMs] ([guess]). */
@@ -896,14 +894,16 @@ class OffsetTracker(
                 steadyFromMs = now
             }
             val c = candidate
-            val agrees = c != null && clear && abs((if (REVIEW_FIX) c.rawMs ?: c.delayMs else c.delayMs) - res.delayMs) <= STEADY_AGREE_MS
+            // (Put right by line starts more than [STEADY_AGREE_MS] away, a steady delay doesn't agree with the overlap's own
+            // best again, so it isn't confirmed this way: it stays in use, unconfirmed. Left so: confirming it here too was
+            // no better on any bench, and this path is where most wrong files called sure came by.)
+            val agrees = c != null && clear && abs(c.delayMs - res.delayMs) <= STEADY_AGREE_MS
             if (!agrees && clear && steadyLooks >= STEADY_LOOKS && now - steadyFromMs >= STEADY_FILM_MS && fitsLatest(tl, res.delayMs, from, now)) {
                 val starts = byLineStarts(tl, res.delayMs, from, now)
                 val d = starts.delayMs ?: return decide(Outcome.NOT_SURE, "the same best on $steadyLooks looks, but ${starts.note}")
                 candidate = Candidate(d, -1, from, now, from).also {
                     it.byOnsets = true
                     it.waitTalkMs = LEARN_CONFIRM_TALK_MS
-                    it.rawMs = res.delayMs
                 }
                 return Decision(Outcome.NOT_SURE, segments, d, now, from, now, res, Double.NaN,
                     "sure once, the same best on $steadyLooks looks" + if (d != res.delayMs) ", ${starts.note}" else "")
@@ -1915,8 +1915,6 @@ class OffsetTracker(
         const val STARTS_RANGE_MS = 1_200L
         /** A sure delay: where line starts fit best over every shift in reach lies within this of it. */
         const val STARTS_AGREE_ANYWHERE_MS = 300L
-        /** BENCH SWITCH (temporary): the review's fixes, off with NO_REVIEW_FIX for the held-out comparison. */
-        internal val REVIEW_FIX = System.getenv("NO_REVIEW_FIX") == null
         private const val STARTS_EDGE_MS = 150L
         private const val STARTS_MIN_ONSETS = 8
         private const val STARTS_MIN_HITS = 8
