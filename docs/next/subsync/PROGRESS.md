@@ -232,5 +232,26 @@ talking that matches loosely (music under it); closing them costs right files wh
 both wrong files tried (E6's on E5, E3's on E11) were never called sure. Left as is; the other files and a quiet fetch
 still cover a wrong file while it's not sure.
 
+## Branch review (7 Dec)
+
+A code review of the branch against main: 7 important, 3 nits. Fixed:
+- Quiet fetch used Find subtitles' results even from another video searched earlier (a film's results have no
+  episode to filter by): only this video's now.
+- It asked for another file while a delay was sure, or one look's delay waited for its confirmation: not then (unless
+  that wait went on for twice the talking).
+- Other files were looked at on the last episode's delay's looks, which have no fit of the file in use to set against
+  theirs (the in-use share always passed): only on looks that matched the file in use.
+- A switched-to file's delay could stay pending and start a later follow: cleared for every file followed.
+- An auto switch to a file not yet in the player reloads it (as a download by hand does) and closed any open panel: the
+  panel stays now. The reload stays (a side-loaded file needs one).
+- Panel words for a switched file said "the last episode"; comment and orphaned docs in `OffsetTracker` corrected.
+- Other files: no line starts to go by over a whole stretch can be far too many in fast talk: the latest 150 s then.
+
+Measured and left: a clarity bar on the line-starts check (the review's suggestion) gave back every wrong sure the check
+stops (seeds 1-8: bumps 14 -> 24); confirming steady delays moved by line starts changed no bench, and that path is where
+most wrong files called sure came by, so it stays unconfirmed there (in use, not saved). Benches otherwise unchanged;
+all unit tests pass.
+
 ## Next exact step
-A review of the branch before any release.
+A TV check of the review's player-side fixes (quiet fetch, auto switch with a panel open) on a test build, then release
+when the owner says.
