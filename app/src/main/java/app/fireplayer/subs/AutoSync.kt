@@ -1879,7 +1879,7 @@ class AutoSync(
                             if (chosen != null) toTrack(current, chosen, if (chosen == current.trackKey) "as chosen" else "the best of them")
                         } else if (if (source == null) now - lookingSince > REFERENCE_WAIT_MS else source.tracksKnown && !source.hasCandidates()) {
                             // Nothing of the film read here (a stream in pieces, say), or no track but forced ones.
-                            Log.i(TAG, "no subtitles of the film's own to line up against${source?.let { ": " + it.describe() } ?: ""}")
+                            Log.i(TAG, "no subtitles of the film's own to line up against${source?.describe()?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""}")
                             mode = Mode.SPEECH
                             main.post { noTrack(current) }
                         }
