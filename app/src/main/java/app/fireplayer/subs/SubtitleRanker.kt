@@ -46,6 +46,23 @@ object SubtitleRanker {
     /** A result with its score (1 to 99) and short notes on why ([best] is the top one). */
     class Ranked(val result: OpenSubtitles.Result, val score: Int, val notes: List<String>, val stretch: Float) {
         var best = false
+        /** The file like last episode's ([lastFirst]), put first: why it's that kind. */
+        var like: LikeLast.Pick? = null
+    }
+
+    /**
+     * [ranked] (best first) with this episode's file like last episode's ([LikeLast.pick]) first and marked ([Ranked.like]),
+     * the rest as they were; the top one is [Ranked.best]. [last] null (or no such file): as it was.
+     */
+    fun lastFirst(ranked: List<Ranked>, last: LikeLast.Last?, season: Int?, number: Int?): List<Ranked> {
+        ranked.forEach { it.like = null }
+        val pick = if (last == null || season == null || number == null) null
+        else LikeLast.pick(ranked.map { it.result }, last, season, number)
+        val top = pick?.let { p -> ranked.firstOrNull { it.result === p.result } }
+        val list = if (top == null) ranked else listOf(top) + ranked.filter { it !== top }
+        top?.like = pick
+        list.forEachIndexed { i, r -> r.best = i == 0 }
+        return list
     }
 
     fun rank(results: List<OpenSubtitles.Result>, video: Video): List<Ranked> {

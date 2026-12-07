@@ -26,6 +26,11 @@ object SavedSubtitles {
         val lastUsed: Long,
         /** On screen when the video was left: chosen again when it's opened. */
         val on: Boolean,
+        /**
+         * Who uploaded them, when known (kept since subtitles like last episode's: earlier lines haven't it, and an
+         * earlier version reading the list skips it).
+         */
+        val uploader: String? = null,
     )
 
     const val KEEP_DAYS = 30
@@ -56,8 +61,9 @@ object SavedSubtitles {
         alsoFor(dir(context), video, file, System.currentTimeMillis())
 
     /** A file just downloaded for [video]: kept, and the one on ([on] false: kept only, what's on stays on). */
-    fun add(context: Context, video: String, file: File, language: String?, release: String, fileId: Long, on: Boolean = true) =
-        add(dir(context), video, file, language, release, fileId, System.currentTimeMillis(), on)
+    fun add(context: Context, video: String, file: File, language: String?, release: String, fileId: Long, on: Boolean = true,
+            uploader: String? = null) =
+        add(dir(context), video, file, language, release, fileId, System.currentTimeMillis(), on, uploader)
 
     /** [fileName] chosen for [video] (or, with null, other subtitles or none): the one on, and the newest use. */
     fun use(context: Context, video: String, fileName: String?) = use(dir(context), video, fileName, System.currentTimeMillis())
@@ -85,16 +91,17 @@ object SavedSubtitles {
     internal fun alsoFor(dir: File, video: String, file: String, now: Long): Boolean {
         if (forVideo(dir, video).any { it.file == file }) return false
         val s = find(dir, file) ?: return false
-        add(dir, video, File(dir, s.file), s.language, s.release, s.fileId, now)
+        add(dir, video, File(dir, s.file), s.language, s.release, s.fileId, now, uploader = s.uploader)
         return true
     }
 
     @Synchronized
-    internal fun add(dir: File, video: String, file: File, language: String?, release: String, fileId: Long, now: Long, on: Boolean = true) {
+    internal fun add(dir: File, video: String, file: File, language: String?, release: String, fileId: Long, now: Long, on: Boolean = true,
+                     uploader: String? = null) {
         // A list that can't be read isn't replaced by one with only this file in it.
         val list = (read(dir) ?: return).filterNot { it.video == video && (it.file == file.name || it.fileId == fileId) }
             .map { if (on && it.video == video && it.on) it.copy(on = false) else it }
-        write(dir, list + Saved(video, file.name, language, clean(release), fileId, now, on))
+        write(dir, list + Saved(video, file.name, language, clean(release), fileId, now, on, uploader?.let { clean(it) }?.ifBlank { null }))
     }
 
     @Synchronized
@@ -131,7 +138,7 @@ object SavedSubtitles {
     }
 
     private fun Saved.copy(lastUsed: Long = this.lastUsed, on: Boolean = this.on) =
-        Saved(video, file, language, release, fileId, lastUsed, on)
+        Saved(video, file, language, release, fileId, lastUsed, on, uploader)
 
     private fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
 
@@ -143,7 +150,8 @@ object SavedSubtitles {
             f.readLines().mapNotNull { line ->
                 val p = line.split('\t')
                 if (p.size < 7) return@mapNotNull null
-                Saved(p[0], p[1], p[2].ifEmpty { null }, p[3], p[4].toLongOrNull() ?: 0L, p[5].toLongOrNull() ?: 0L, p[6] == "1")
+                Saved(p[0], p[1], p[2].ifEmpty { null }, p[3], p[4].toLongOrNull() ?: 0L, p[5].toLongOrNull() ?: 0L, p[6] == "1",
+                    p.getOrNull(7)?.ifEmpty { null })
             }
         }.getOrNull() ?: return null
         cached = list
@@ -161,7 +169,8 @@ object SavedSubtitles {
         val done = runCatching {
             dir.mkdirs()
             tmp.writeText(list.joinToString("") { s ->
-                listOf(clean(s.video), s.file, s.language.orEmpty(), s.release, s.fileId, s.lastUsed, if (s.on) 1 else 0)
+                // The uploader last, where an earlier version reading the list doesn't look.
+                listOf(clean(s.video), s.file, s.language.orEmpty(), s.release, s.fileId, s.lastUsed, if (s.on) 1 else 0, s.uploader.orEmpty())
                     .joinToString("\t") + "\n"
             })
             tmp.renameTo(File(dir, INDEX))

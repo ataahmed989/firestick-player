@@ -63,10 +63,10 @@ class SavedSubtitlesTest {
         // The same download again takes the old row's place.
         SavedSubtitles.add(dir, film, a, "en", "Film.2019.1080p.WEB", 11, now + 30)
         assertEquals(listOf("11-a.srt", "12-b.srt"), SavedSubtitles.forVideo(dir, film).map { it.file })
-        // On disk as in memory: seven fields a row, three rows.
+        // On disk as in memory: three rows, each the seven fields an earlier version reads, then the uploader.
         val rows = index(dir).readLines()
         assertEquals(3, rows.size)
-        assertTrue(rows.all { it.split('\t').size == 7 })
+        assertTrue(rows.all { it.split('\t').size == 8 })
         assertFalse(File(dir, SavedSubtitles.INDEX + ".tmp").exists())
         // A file gone from the folder isn't offered.
         b.delete()
@@ -228,5 +228,33 @@ class SavedSubtitlesTest {
         assertEquals(0, swept.times)
         assertFalse(none.exists())
         assertEquals(emptyList<String>(), SavedSubtitles.forVideo(none, film).map { it.file })
+    }
+
+    /**
+     * Who uploaded a file is kept last on its line: a list from an earlier version (seven fields) is read as it was, and
+     * one written now is still read by an earlier version (which takes the first seven and skips the rest).
+     */
+    @Test
+    fun theUploaderIsKeptWhereAnEarlierVersionDoesntLook() {
+        val dir = folder()
+        val a = subtitle(dir, "11-a.srt")
+        val b = subtitle(dir, "12-b.srt")
+        index(dir).writeText("$film\t11-a.srt\ten\tShow.S01E01.720p.HDTV.x264-AVS\t11\t${now - day}\t1\n")
+        val old = SavedSubtitles.forVideo(dir, film).single()
+        assertEquals("Show.S01E01.720p.HDTV.x264-AVS", old.release)
+        assertNull(old.uploader)
+        assertTrue(old.on)
+        SavedSubtitles.add(dir, film, b, "en", "Show.S01E01.720p.WEB.H264-GGEZ", 12, now, on = false, uploader = "sub\tsmith")
+        assertEquals(listOf("sub smith", null), SavedSubtitles.forVideo(dir, film).map { it.uploader })
+        // The one on stays on (the file added wasn't put on), with nothing of it lost.
+        assertEquals(listOf(false, true), SavedSubtitles.forVideo(dir, film).map { it.on })
+        // As an earlier version reads it: seven fields, the same as before.
+        val rows = index(dir).readLines().map { it.split('\t') }
+        assertTrue(rows.all { it.size == 8 })
+        val first = rows.single { it[1] == "11-a.srt" }
+        assertEquals(listOf(film, "11-a.srt", "en", "Show.S01E01.720p.HDTV.x264-AVS", "11", "${now - day}", "1"), first.take(7))
+        // Kept for another copy too: with its uploader.
+        assertTrue(SavedSubtitles.alsoFor(dir, other, "12-b.srt", now + 1))
+        assertEquals("sub smith", SavedSubtitles.forVideo(dir, other).single().uploader)
     }
 }
