@@ -5718,12 +5718,18 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (likeLastFor == entry.key) return
         val p = player ?: return
         if (p.currentTracks.groups.isEmpty() || resumeKept != null || resumeRead != null) return
-        if (likeLastEpisode(entry) == null) return
+        val (show, ep) = likeLastEpisode(entry) ?: return
         likeLastFor = entry.key
         val mode = LikeLast.Mode.of(prefs.likeLastMode)
         if (mode == LikeLast.Mode.OFF || !openSubtitles.isConfigured || entry.key in likeLastDone) return
         if (subsChosenFor == entry.key || autoSync.file != null) return
         val last = likeLastNow(entry) ?: return
+        // Asked about this episode already (Not now, or no answer): not again when it's played on. Find subtitles still
+        // has the file first.
+        if (mode == LikeLast.Mode.ASK && prefs.likeLastAsked(show) == "${ep.season}/${ep.number}") {
+            android.util.Log.i(LIKE_LAST_TAG, "like last episode's: asked about this episode before")
+            return
+        }
         likeLastRoom()?.let { why ->
             android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not looked for, $why")
             return
@@ -5782,6 +5788,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         likeLastDone += entry.key
         val like = top.like ?: return
+        likeLastEpisode(entry)?.let { (show, ep) -> prefs.saveLikeLastAsked(show, "${ep.season}/${ep.number}") }
         android.util.Log.i(LIKE_LAST_TAG, "like last episode's: asked")
         if (controlsShown) hideControls()
         likeLastAskOpen = true

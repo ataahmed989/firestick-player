@@ -292,6 +292,12 @@ class Prefs(context: Context) {
 
     fun saveLikeLast(show: String, text: String) = records.edit().putString(profiles.key("likelast|$show"), text).apply()
 
+    /** The episode ("season/number") of [show] last asked about subtitles like last episode's, so it's asked once. */
+    fun likeLastAsked(show: String): String? = records.getString(profiles.key("likelastasked|$show"), null)
+
+    fun saveLikeLastAsked(show: String, episode: String) =
+        records.edit().putString(profiles.key("likelastasked|$show"), episode).apply()
+
     // The one subtitle delay for the whole film (ms) that older versions kept, keyed by the subtitle file's name and the
     // film: still read when that's all there is; nothing writes it any more (see [saveSyncedSegments]).
     fun syncedDelayMs(key: String): Long? = if (records.contains("sync|$key")) records.getLong("sync|$key", 0L) else null
