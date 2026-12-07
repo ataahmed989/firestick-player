@@ -1022,9 +1022,8 @@ class OffsetTracker(
         // Lined up against the film's own subtitles: no talking to go by (as [startsContradict]).
         if (clean) return null
         val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range) ?: return null
-        // Only a clear best counts against it (as [lineStarts] goes by): a flat or chance one says nothing.
-        val clear = om.hits >= STARTS_MIN_HITS && om.z >= STARTS_Z && om.runnerUp <= om.hits * STARTS_RUNNER_UP
-        if (REVIEW_FIX && !clear) return null
+        // Any best elsewhere counts against it, clear or not (a flat one too): measured, only a clear best counting gave
+        // back every wrong sure this check stops (seeds 1-8: bumps 14 -> 24), for 3 % more synced. Not sure enough, then.
         val off = om.delayMs - ONSET_LATE_MS - delay
         return if (abs(off) > STARTS_AGREE_ANYWHERE_MS) "line starts best elsewhere ($om)" else null
     }
