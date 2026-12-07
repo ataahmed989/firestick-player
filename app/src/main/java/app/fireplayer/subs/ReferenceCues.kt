@@ -50,6 +50,11 @@ class ReferenceCues(val info: Info) {
             if (forced) append(" forced")
             label?.let { append(" \"").append(it).append('"') }
         }
+
+        companion object {
+            /** Whether a track's [key] (one kept as a choice) is a picture track's: its kind is its second last part. */
+            fun isPicturesKey(key: String): Boolean = key.split('|').let { it.size >= 4 && it[it.size - 2] == "pictures" }
+        }
     }
 
     // Cues by start (ms) to end (ms); an end of OPEN until the next cue or a clear says when it went.
@@ -120,13 +125,13 @@ class ReferenceCues(val info: Info) {
         /**
          * Which of [tracks] (with how many cues each has had over [coveredMs] of film loaded) to line up against, or
          * null for none: never a forced track (only a few lines), nor one with too few cues for the film loaded
-         * (once [MIN_COVERED_MS] of it says so); regular subtitles before SDH/CC; text before pictures (sound notes
-         * can be told from talking); the one with the most cues among equals.
+         * (once [MIN_COVERED_MS] of it says so); text before pictures, SDH/CC too (sound notes can be told from
+         * talking); regular subtitles before SDH/CC; the one with the most cues among equals.
          */
         fun choose(tracks: List<ReferenceCues>, coveredMs: Long): ReferenceCues? = tracks
             .filter { !it.info.forced }
             .filter { coveredMs < MIN_COVERED_MS || it.perMinute(coveredMs) >= MIN_PER_MINUTE }
-            .sortedWith(compareBy<ReferenceCues>({ it.info.hearingImpaired }, { it.info.picture }, { -it.count }))
+            .sortedWith(compareBy<ReferenceCues>({ it.info.picture }, { it.info.hearingImpaired }, { -it.count }))
             .firstOrNull()
 
         /** Film loaded before a track's cue count says anything about it (forced tracks look like others at first). */

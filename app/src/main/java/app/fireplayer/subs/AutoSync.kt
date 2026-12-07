@@ -133,13 +133,25 @@ class AutoSync(
     /** One of [otherFiles] fits where the file in use doesn't: on the main thread, with the delay it fits at. */
     var onOtherFileFits: ((File, Long) -> Unit)? = null
     // A file switched to because it fit, and the delay it fit at: in use at once when it's followed, kept until the
-    // talking decides (as the last episode's is).
-    private var switchStart: Pair<String, Long>? = null
+    // talking decides (as the last episode's is). Or one like last episode's, with last episode's delay ([lastEpisode]).
+    private var switchStart: Triple<String, Long, Boolean>? = null
     /** The delay in use as [Basis.PRIOR] is one a switched-to file fit at, not the last episode's (for the panel's words). */
     private var fromSwitch = false
 
-    /** The player is switching to [file] because it fit at [delayMs] ([onOtherFileFits]). */
-    fun startWith(file: File, delayMs: Long) { switchStart = file.name to delayMs }
+    /**
+     * The player is switching to [file] because it fit at [delayMs] ([onOtherFileFits]); or, [lastEpisode], putting on
+     * this episode's file like last episode's, which starts from the delay last episode's was lined up with.
+     */
+    fun startWith(file: File, delayMs: Long, lastEpisode: Boolean = false) { switchStart = Triple(file.name, delayMs, lastEpisode) }
+
+    /** A delay was found for the file followed (on the main thread): it's lined up. */
+    var onSynced: (() -> Unit)? = null
+
+    /**
+     * The delay the file followed starts with, as auto sync lined it up (found now or kept from before); null with none
+     * found, or with auto sync left out of it (a delay set by hand, or undone).
+     */
+    fun syncedStartMs(): Long? = if (file == null || byHand) null else segments.firstOrNull()?.delayMs
 
     private val main = Handler(Looper.getMainLooper())
     private var key: String? = null
@@ -331,7 +343,9 @@ class AutoSync(
         otherFiles = emptyList()
         // A delay to start a switched-to file with is for that file's follow only, whichever way it goes below (none
         // followed meanwhile, as while the player reloads: it waits for one).
-        val switched = if (subtitle == null) null else switchStart?.takeIf { it.first == subtitle.name }?.second
+        val start = if (subtitle == null) null else switchStart?.takeIf { it.first == subtitle.name }
+        val switched = start?.second
+        val lastEpisode = start?.third == true
         if (subtitle != null) switchStart = null
         fromSwitch = false
         // These subtitles go: so does the delay auto sync put in for them (one set by hand stays, as it always did).
@@ -411,13 +425,13 @@ class AutoSync(
         if (prior != null) {
             priorMs = prior
             basis = Basis.PRIOR
-            fromSwitch = switched != null
+            fromSwitch = switched != null && !lastEpisode
             val now = delayUs()
             if (abs(prior * 1000 - now) >= MIN_MOVE_US) {
                 undoUs = now
                 moveDelay(prior * 1000)
             }
-            if (switched != null) {
+            if (fromSwitch) {
                 setState(State.LISTENING, "These fit the talking (${SyncMatcher.formatShift(prior)}), checking…")
                 Log.i(TAG, "sync timing: switched to another downloaded file, its delay (${SyncMatcher.formatShift(prior)}) in use straight away, kept until the talking decides")
             } else {
@@ -825,7 +839,8 @@ class AutoSync(
         val speechOnly = choice == SPEECH
         // Even when only listening, the film's own tracks are ranked, for the "Sync with" choice.
         val uri = if (embedded != null) filmUri() else null
-        val trackKey = choice?.takeIf { it != SPEECH } ?: prefs.syncTrack(savedKey())
+        // Auto's own pick from before, unless it was pictures: they're ranked again, so text is taken if the film has it.
+        val trackKey = choice?.takeIf { it != SPEECH } ?: prefs.syncTrack(savedKey())?.takeUnless { ReferenceCues.Info.isPicturesKey(it) }
         val prior = priorMs.takeIf { known.isEmpty() && relearnAtMs == null }
         val preferred = listOfNotNull(subtitleLanguage, prefs.subtitleLanguage.ifEmpty { null }, "en").distinct()
         val ahead = armAhead()
@@ -1865,7 +1880,7 @@ class AutoSync(
                             if (chosen != null) toTrack(current, chosen, if (chosen == current.trackKey) "as chosen" else "the best of them")
                         } else if (if (source == null) now - lookingSince > REFERENCE_WAIT_MS else source.tracksKnown && !source.hasCandidates()) {
                             // Nothing of the film read here (a stream in pieces, say), or no track but forced ones.
-                            Log.i(TAG, "no subtitles of the film's own to line up against${source?.let { ": " + it.describe() } ?: ""}")
+                            Log.i(TAG, "no subtitles of the film's own to line up against${source?.describe()?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""}")
                             mode = Mode.SPEECH
                             main.post { noTrack(current) }
                         }
@@ -2496,6 +2511,7 @@ class AutoSync(
         setState(State.SYNCED, syncedText())
         startFollowing()
         stopHolding()
+        onSynced?.invoke()
     }
 
     private fun publishMapping(current: Job, segs: List<OffsetTracker.Segment>, confirmed: java.util.BitSet, changes: List<Long>) {

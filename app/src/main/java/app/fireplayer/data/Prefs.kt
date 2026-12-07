@@ -276,6 +276,28 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_sync", true)
         set(v) = sp.edit().putBoolean("auto_sync", v).apply()
 
+    /**
+     * Subtitles like last episode's ([app.fireplayer.subs.LikeLast]): what happens at an episode's start, "ask" (unset),
+     * "auto" or "off".
+     */
+    var likeLastMode: String
+        get() = sp.getString("like_last", "ask") ?: "ask"
+        set(v) = sp.edit().putString("like_last", v).apply()
+
+    /**
+     * The subtitles the last episode watched of [show] had on ([app.fireplayer.subs.LikeLast.Last], encoded), this
+     * profile's ([Profiles.key]); null when none is kept.
+     */
+    fun likeLast(show: String): String? = records.getString(profiles.key("likelast|$show"), null)
+
+    fun saveLikeLast(show: String, text: String) = records.edit().putString(profiles.key("likelast|$show"), text).apply()
+
+    /** The episode ("season/number") of [show] last asked about subtitles like last episode's, so it's asked once. */
+    fun likeLastAsked(show: String): String? = records.getString(profiles.key("likelastasked|$show"), null)
+
+    fun saveLikeLastAsked(show: String, episode: String) =
+        records.edit().putString(profiles.key("likelastasked|$show"), episode).apply()
+
     // The one subtitle delay for the whole film (ms) that older versions kept, keyed by the subtitle file's name and the
     // film: still read when that's all there is; nothing writes it any more (see [saveSyncedSegments]).
     fun syncedDelayMs(key: String): Long? = if (records.contains("sync|$key")) records.getLong("sync|$key", 0L) else null

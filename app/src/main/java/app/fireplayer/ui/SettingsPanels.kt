@@ -479,8 +479,19 @@ class SettingsPanels(
         choice("Audio language", languages.map { languageName(it) }, languages.indexOf(prefs.audioLanguage)) {
             prefs.audioLanguage = languages[it]
         }
-        if (autoSync) autoSyncRow(this)
+        if (autoSync) {
+            autoSyncRow(this)
+            likeLastRow(this)
+        }
         if (resume) resumeRow(this)
+    }
+
+    /** Subtitles like last episode's ([app.fireplayer.subs.LikeLast]): at an episode's start, ask, put them on, or not. */
+    private fun likeLastRow(panel: SidePanel): Unit = with(panel) {
+        val modes = app.fireplayer.subs.LikeLast.Mode.entries
+        choice("Subtitles like last episode's", modes.map { it.label }, modes.indexOf(app.fireplayer.subs.LikeLast.Mode.of(prefs.likeLastMode))) {
+            prefs.likeLastMode = modes[it].key
+        }
     }
 
     /** Resume where I left off: under Defaults in the VOD window, under Playback in its category. */
