@@ -5626,7 +5626,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         autoSync.file?.let { gaveWay += entry.key to it.name }
         autoSync.startWith(f, delayMs)
         useSaved(entry, s, quietly = true)
-        showNotice("Switched to ${savedRelease(s.file) ?: "other"} subtitles: they fit the talking", 4_000)
+        // Named by their release group when the file has one ("Switched to Downloaded subtitles" read oddly on the TV).
+        val group = savedRelease(s.file)?.takeIf { it != "Downloaded" }
+        showNotice(if (group != null) "Switched to $group subtitles: they fit the talking" else "Switched to another downloaded file: it fits the talking", 4_000)
     }
 
     /** Where Find subtitles puts the subtitles it downloads. */
