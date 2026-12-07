@@ -258,5 +258,43 @@ Subtitles panel open (it stayed open and followed). E12: asked after 49 s of tal
 fetched E12's own result. E6 and E12: the right file never stood out, so nothing switched and nothing was called sure.
 Not seen: a switch needing a reload ("These fit the talking"). Fixed after: the switch notice's wording (8380796).
 
+## Subtitles like last episode's (7 Dec)
+
+When the show's last episode watched had a downloaded file that auto sync lined up, and this episode has no subtitles
+of its own in that language (and none downloaded in it), this episode's file of the same kind is found: the same release
+group (also between dots, Addic7ed's way), uploader, or else source (`AutoSync.sourceOf`); exact season and episode, that
+language, not machine translated. It goes first in Find subtitles ("Like last episode's") and, at the start, is asked
+about (Settings > Defaults > Subtitles like last episode's: Ask, the default) or put on (Automatically), with last
+episode's delay in at once; auto sync checks it as usual, other files stay the backup. Not with fewer than 2 downloads
+left today, nor for 4K on a TV short of memory (`GlassLoad.heavy`). Asked once an episode.
+
+Code: `LikeLast` (the rules), `SubtitleRanker.lastFirst`, `AutoSync.startWith(…, lastEpisode)`, `onSynced`,
+`syncedStartMs`; in the player `checkLikeLast`, `askLikeLast`, `noteLikeLast`; `SettingsPanels.likeLastRow`.
+Stored, backward compatible: the setting `like_last`; per profile in the records `likelast|tmdb:ID` (one tab-separated
+line: season, episode, downloaded, synced, language, release, uploader, delay) and `likelastasked|tmdb:ID`
+("season/episode"); `kept.tsv` gains an 8th column, the uploader (older versions read 7 and ignore it; tested).
+
+Matching, tests first: 23 tuning cases (`LikeLastTest`). Held out, run once with the rule fixed: 15 of 16 (the miss: a
+group between dots before the language); a second round written before that rule: 8 of 8. All 2,691 unit tests pass.
+
+TV check (Max, 1.0.414, Iron Man S1; log: logs/2026-12-07-like-last-ironman.log):
+- E5 (its WEBRip NF file synced before, −0.4 s): after 3 min, "kept for the show … lined up at −0.4 s".
+- E13 (no subtitles inside, nothing saved): E13's WEBRip NF file found in 0.5 s by its source (the file has no group,
+  and no uploader was on record), first in Find subtitles marked "Like last episode's", and asked. Untouched, the
+  question went after 15 s; played on, it was asked again (fixed after). Put them on: downloaded and on about 3 s later,
+  −0.4 s in at once ("the last episode's delay in use straight away").
+- That file never fit this video (best −10.7 s or −46.4 s, z ≤ 3.3): auto sync stayed unsure, so E13 was kept as "not
+  lined up" and the next episode is offered nothing. One download used.
+- The Settings row: under Defaults, after Auto sync subtitles.
+
+Fixed after the TV check (in the branch, not in 1.0.414): asked once an episode, not again when it's played on; the
+source shown as the release writes it ("WEBRip NF", was "webrip nf"). Logs: no "…line up against: " with nothing
+after it; an undecided quick look told every 15 s of film (was every look: 10 lines in 60 s on E5).
+
+Left on the TV: 1.0.414 installed (data kept); E13's WEBRip NF file saved for it (E13 back to Off and to the start,
+unwatched); Iron Man's like-last note "S1 E13, not lined up" (offers nothing). E5 put back at 0:04:22 (was 0:04:24); E10,
+Daredevil S3 E1 and Korra S3 E2 resumed for a moment, Korra last at 9:34, so Continue Watching is as found. Log prune
+list `~! ~1000/!`, kill-all, trim-caches; left on Glass Home; log stream, socat and tailscaled stopped.
+
 ## Next exact step
-Release when the owner says (the wording fix is in the next build).
+Release when the owner says (the fixes after the TV check are in the branch, not in the 1.0.414 test build).

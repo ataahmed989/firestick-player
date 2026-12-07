@@ -1,0 +1,62 @@
+12-07 00:30:20.144 I/AutoSync(12662): no subtitles of the film's own to line up against:
+12-07 00:30:22.100 I/AutoSync(12662): listening ahead from 0:04:24: audio/flac 2 ch 48000 Hz, heard to 0:04:25, playing 0:04:25
+12-07 00:30:22.857 I/AutoSync(12662): quick look: undecided 15 s after 0:04:24, delay in use −0.4 s: all of it delay=1320ms z=3.5 hits=3 next=2 onsets=6 at-centre=1
+12-07 00:30:24.531 I/AutoSync(12662): quick look: undecided 20 s after 0:04:24, delay in use −0.4 s: all of it delay=1320ms z=3.6 hits=4 next=3 onsets=9 at-centre=3
+12-07 00:30:26.418 I/AutoSync(12662): quick look: undecided 25 s after 0:04:24, delay in use −0.4 s: all of it delay=1320ms z=3.3 hits=4 next=3 onsets=10 at-centre=3
+12-07 00:30:29.928 I/AutoSync(12662): quick look: undecided 30 s after 0:04:24, delay in use −0.4 s: all of it delay=1320ms z=3.1 hits=4 next=3 onsets=11 at-centre=3
+12-07 00:30:33.409 I/AutoSync(12662): quick look: undecided 35 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=2.8 hits=4 next=4 onsets=12 at-centre=4
+12-07 00:30:38.886 I/AutoSync(12662): quick look: undecided 40 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=2.7 hits=4 next=4 onsets=13 at-centre=4
+12-07 00:30:44.017 I/AutoSync(12662): quick look: undecided 45 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=3.1 hits=5 next=5 onsets=16 at-centre=5
+12-07 00:30:50.212 I/AutoSync(12662): quick look: undecided 50 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=3.1 hits=5 next=5 onsets=17 at-centre=5
+12-07 00:30:55.767 I/AutoSync(12662): quick look: undecided 55 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=3.1 hits=5 next=5 onsets=18 at-centre=5
+12-07 00:30:59.795 I/AutoSync(12662): quick look: undecided 60 s after 0:04:24, delay in use −0.4 s: all of it delay=-380ms z=3.1 hits=5 next=5 onsets=19 at-centre=5; the latest 45 s delay=-430ms z=3.7 hits=4 next=3 onsets=13 at-centre=4
+12-07 00:31:04.999 I/AutoSync(12662): ahead (playing 0:05:08): kept −0.4 s | heard 0:04:44-0:05:29 | quick look: the delay in use fits the latest film (delay=-430ms z=4.3 hits=4 next=2 onsets=11) | segments 0:00:00−0.4 s
+12-07 00:31:15.223 I/AutoSync(12662): ahead (playing 0:05:19): not_sure −0.4 s | heard 0:04:24-0:05:39 | best delay=152840ms sure=false r=0.231 next=0.220 z=3.0 talk=31s lines=16 | in use r=0.165 | segments 0:00:00−0.4 s
+12-07 00:31:31.160 I/AutoSync(12662): ahead (playing 0:05:34): not_sure −0.4 s | heard 0:04:24-0:05:54 | best delay=43320ms sure=false r=0.231 next=0.214 z=3.1 talk=35s lines=24 | in use r=0.213 | segments 0:00:00−0.4 s
+12-07 00:31:58.374 I/AutoSync(12662): ahead (playing 0:06:02): not_sure −0.4 s | heard 0:04:24-0:06:24 | best delay=-340ms sure=false r=0.226 next=0.187 z=3.8 talk=43s lines=28 | in use r=0.226 | segments 0:00:00−0.4 s
+12-07 00:32:13.151 I/AutoSync(12662): ahead (playing 0:06:16): not_sure −0.4 s | heard 0:04:24-0:06:39 | best delay=-310ms sure=false r=0.251 next=0.195 z=4.2 talk=48s lines=31 | in use r=0.248 | segments 0:00:00−0.4 s
+12-07 00:32:29.188 I/AutoSync(12662): ahead (playing 0:06:33): not_sure −0.4 s | heard 0:04:24-0:06:54 | best delay=-340ms sure=false r=0.237 next=0.187 z=4.2 talk=52s lines=35 | in use r=0.237 | segments 0:00:00−0.4 s
+12-07 00:32:54.564 I/AutoSync(12662): ahead (playing 0:06:58): kept −0.4 s | heard 0:04:24-0:07:24 | best delay=-340ms sure=true r=0.261 next=0.190 z=5.1 talk=58s lines=41 | in use r=0.261 | segments 0:00:00−0.4 s
+12-07 00:34:18.814 I/AutoSync(12662): like last episode's: S1 E5 kept for the show, Iron.Man.Armored.Adventures.S01E05.Whiplash.WEBRip.NF.en[cc], lined up at −0.4 s
+12-07 00:35:20.438 I/AutoSync(12662): cost over 300 s, processor (% of one core): listening thread 7639 ms 2.54%, side decoder 0 ms 0.00%, whole player 98119 ms 32.67%; matching 7 × 146 ms (worst 208 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~153 KB, segments 1, lining up against speech; listening ahead on: decoded 0:05:22 of film (x1.1), heard before and not decoded again 0:00:00, lead 34 s, ahead decoder 5969 ms 1.99%, sound let go 0 s (ring full), backlog max 31 pieces, playhead filled 1 s
+12-07 00:35:48.678 I/AutoSync(12662): quick look: undecided 15 s after 0:04:12, delay in use −0.4 s: all of it delay=-1230ms z=3.1 hits=2 next=1 onsets=5 at-centre=1
+12-07 00:35:50.705 I/AutoSync(12662): quick look: undecided 20 s after 0:04:12, delay in use −0.4 s: all of it delay=-4380ms z=2.6 hits=2 next=2 onsets=6 at-centre=1
+12-07 00:35:52.092 I/AutoSync(12662): quick look: undecided 25 s after 0:04:12, delay in use −0.4 s: all of it delay=-4380ms z=2.1 hits=2 next=2 onsets=7 at-centre=1
+12-07 00:35:53.125 I/AutoSync(12662): quick look: undecided 30 s after 0:04:12, delay in use −0.4 s: all of it delay=-4380ms z=2.4 hits=3 next=3 onsets=11 at-centre=2
+12-07 00:35:54.815 I/AutoSync(12662): quick look: undecided 35 s after 0:04:12, delay in use −0.4 s: all of it delay=1320ms z=2.8 hits=4 next=3 onsets=14 at-centre=3
+12-07 00:35:56.867 I/AutoSync(12662): quick look: undecided 40 s after 0:04:12, delay in use −0.4 s: all of it delay=-4380ms z=2.5 hits=4 next=4 onsets=15 at-centre=4
+12-07 00:35:56.976 I/AutoSync(12662): quick look: undecided 45 s after 0:04:12, delay in use −0.4 s: all of it delay=-380ms z=3.2 hits=5 next=4 onsets=16 at-centre=5
+12-07 00:36:13.034 I/AutoSync(12662): quick look: undecided 50 s after 0:04:12, delay in use −0.4 s: all of it delay=-380ms z=3.2 hits=5 next=4 onsets=17 at-centre=5
+12-07 00:37:49.838 I/AutoSync(12662): like last episode's: looking for one like Iron.Man.Armored.Adventures.S01E05.Whiplash.WEBRip.NF.en[cc] (ask)
+12-07 00:37:50.374 I/AutoSync(12662): like last episode's: Iron.Man.Armored.Adventures.S01E13.Hide.and.Seek.WEBRip.NF.en[cc] (same source: webrip nf), first in Find subtitles
+12-07 00:37:50.375 I/AutoSync(12662): like last episode's: asked
+12-07 00:38:05.396 I/AutoSync(12662): like last episode's: no answer, the question went
+12-07 00:40:01.032 I/AutoSync(12662): like last episode's: looking for one like Iron.Man.Armored.Adventures.S01E05.Whiplash.WEBRip.NF.en[cc] (ask)
+12-07 00:40:01.081 I/AutoSync(12662): like last episode's: Iron.Man.Armored.Adventures.S01E13.Hide.and.Seek.WEBRip.NF.en[cc] (same source: webrip nf), first in Find subtitles
+12-07 00:40:01.082 I/AutoSync(12662): like last episode's: asked
+12-07 00:40:16.091 I/AutoSync(12662): like last episode's: no answer, the question went
+12-07 00:41:15.343 I/AutoSync(12662): like last episode's: looking for one like Iron.Man.Armored.Adventures.S01E05.Whiplash.WEBRip.NF.en[cc] (ask)
+12-07 00:41:15.395 I/AutoSync(12662): like last episode's: Iron.Man.Armored.Adventures.S01E13.Hide.and.Seek.WEBRip.NF.en[cc] (same source: webrip nf), first in Find subtitles
+12-07 00:41:15.395 I/AutoSync(12662): like last episode's: asked
+12-07 00:41:19.697 I/AutoSync(12662): like last episode's: downloaded and on, last episode's delay −0.4 s in
+12-07 00:41:19.956 I/AutoSync(12662): sync timing: the last episode's delay (−0.4 s) in use straight away, kept until the talking decides
+12-07 00:41:20.063 I/AutoSync(12662): no subtitles of the film's own to line up against:
+12-07 00:41:23.448 I/AutoSync(12662): listening ahead from 0:01:31: audio/flac 2 ch 48000 Hz, heard to 0:01:33, playing 0:01:33
+12-07 00:42:07.227 I/AutoSync(12662): ahead (playing 0:02:16): not_sure −10.7 s | heard 0:01:31-0:03:08 | best delay=-10670ms sure=false r=0.231 next=0.170 z=3.3 talk=33s lines=10 | segments
+12-07 00:42:18.203 I/AutoSync(12662): ahead (playing 0:02:27): not_sure −10.7 s | heard 0:01:31-0:03:23 | best delay=-10670ms sure=false r=0.198 next=0.167 z=3.2 talk=39s lines=15 | segments
+12-07 00:42:34.612 I/AutoSync(12662): ahead (playing 0:02:43): not_sure −10.4 s | heard 0:01:31-0:03:38 | best delay=-10430ms sure=false r=0.177 next=0.135 z=3.3 talk=45s lines=22 | segments
+12-07 00:42:34.612 I/AutoSync(12662): other files: none to try after 45 s of talking, asking for one
+12-07 00:42:51.078 I/AutoSync(12662): ahead (playing 0:03:00): not_sure −10.4 s | heard 0:01:31-0:03:53 | best delay=-10430ms sure=false r=0.148 next=0.140 z=3.0 talk=52s lines=28 | segments
+12-07 00:43:14.964 I/AutoSync(12662): ahead (playing 0:03:23): not_sure −10.9 s | heard 0:01:31-0:04:08 | best delay=-10930ms sure=false r=0.146 next=0.139 z=3.0 talk=57s lines=33 | segments
+12-07 00:43:22.763 I/AutoSync(12662): ahead (playing 0:03:31): not_sure −46.4 s | heard 0:01:31-0:04:23 | best delay=-46410ms sure=false r=0.133 next=0.133 z=2.7 talk=64s lines=51 | segments
+12-07 00:43:32.940 I/AutoSync(12662): ahead (playing 0:03:41): not_sure −10.7 s | heard 0:01:31-0:04:38 | best delay=-10710ms sure=false r=0.133 next=0.133 z=2.9 talk=69s lines=43 | segments
+12-07 00:44:11.876 I/AutoSync(12662): ahead (playing 0:04:20): not_sure −46.4 s | heard 0:01:31-0:05:08 | best delay=-46410ms sure=false r=0.139 next=0.117 z=3.1 talk=73s lines=63 | segments
+12-07 00:44:30.839 I/AutoSync(12662): ahead (playing 0:04:39): not_sure −46.4 s | heard 0:01:31-0:05:23 | best delay=-46410ms sure=false r=0.125 next=0.106 z=3.0 talk=78s lines=69 | segments
+12-07 00:44:44.815 I/AutoSync(12662): ahead (playing 0:04:53): not_sure −46.4 s | heard 0:01:31-0:05:38 | best delay=-46410ms sure=false r=0.119 next=0.105 z=2.9 talk=83s lines=75 | segments
+12-07 00:45:15.445 I/AutoSync(12662): like last episode's: S1 E13 kept for the show, Iron.Man.Armored.Adventures.S01E13.Hide.and.Seek.WEBRip.NF.en[cc], not lined up
+12-07 00:45:31.345 I/AutoSync(12662): ahead (playing 0:05:40): not_sure −46.4 s | heard 0:01:31-0:06:08 | best delay=-46450ms sure=false r=0.114 next=0.107 z=3.0 talk=87s lines=78 | segments
+12-07 00:46:17.007 I/AutoSync(12662): ahead (playing 0:06:25): not_sure −46.7 s | heard 0:01:31-0:06:53 | best delay=-46670ms sure=false r=0.114 next=0.095 z=3.3 talk=93s lines=82 | segments
+12-07 00:46:20.219 I/AutoSync(12662): cost over 300 s, processor (% of one core): listening thread 8882 ms 2.96%, side decoder 0 ms 0.00%, whole player 96521 ms 32.16%; matching 12 × 238 ms (worst 359 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~150 KB, segments 0, lining up against speech; listening ahead on: decoded 0:05:35 of film (x1.1), heard before and not decoded again 0:00:00, lead 29 s, ahead decoder 5333 ms 1.78%, sound let go 0 s (ring full), backlog max 43 pieces, playhead filled 1 s
+12-07 00:49:51.109 I/AutoSync(12662): sync timing: the last episode's delay (−0.4 s) in use straight away, kept until the talking decides
+12-07 00:49:51.215 I/AutoSync(12662): no subtitles of the film's own to line up against:
+12-07 00:49:52.889 I/AutoSync(12662): listening ahead from 0:01:31: audio/flac 2 ch 48000 Hz, heard to 0:01:32, playing 0:01:32
