@@ -144,6 +144,10 @@ class ReferenceBench {
             val back = ArrayList<Long?>()
             val gap = ArrayList<Long?>()
             val breaks = ArrayList<Long?>()
+            val estimate = ArrayList<Long?>()
+            val priorOff = ArrayList<Long?>()
+            val priorOffEstimate = ArrayList<Long?>()
+            val priorRight = ArrayList<Long?>()
             var wrong = 0
             for (seed in seeds) {
                 val film = legion(seed, pace)
@@ -155,6 +159,20 @@ class ReferenceBench {
                 open += t
                 if (VERBOSE && seed <= 3) println("  seed $seed opening ($t s; first line ${firstLine / 1000} s): " + run.decisions.filter { it.second.outcome != OffsetTracker.Outcome.WAIT }.take(14).joinToString("\n    ") { "${it.first / 1000}: ${it.second}" })
                 openLead += t?.let { (firstLine / 1000) - it }
+                // The delay put in use first (a look sure once, shown while the next confirms it), right.
+                fun shown(tr: OffsetTracker): Long? = tr.delayAt(firstLine) ?: tr.tentativeMs
+                val e = Run(film, cues, OffsetTracker(film.subs, knownJumps = listOf(3_700L, 1_300L), clean = true))
+                estimate += e.playUntil(10 * min) { shown(e.tracker)?.let { abs(it - 1_300) <= 300 } == true }
+                // Next episode: last episode's delay put in at once (as it starts), 5 s off, or right.
+                for ((off, sink) in listOf(5_000L to priorOff, 0L to priorRight)) {
+                    val prior = 1_300L + off
+                    val p = Run(film, cues, OffsetTracker(film.subs, learnCenterMs = prior, knownJumps = listOf(3_700L, 1_300L), clean = true, priorMs = prior))
+                    sink += p.playUntil(10 * min) { p.tracker.delayAt(firstLine)?.let { abs(it - 1_300) <= 300 } == true }
+                    if (off != 0L) {
+                        val q = Run(film, cues, OffsetTracker(film.subs, learnCenterMs = prior, knownJumps = listOf(3_700L, 1_300L), clean = true, priorMs = prior))
+                        priorOffEstimate += q.playUntil(10 * min) { shown(q.tracker)?.let { abs(it - 1_300) <= 300 } == true }
+                    }
+                }
                 // Skips as on the Max: from 8:20 ten minutes ahead, then five back, then back into the stretch skipped.
                 run.play(8 * min + 20_000)
                 run.seek(18 * min + 20_000)
@@ -185,6 +203,10 @@ class ReferenceBench {
                 wrong += (run.tracker.segments + through.tracker.segments).count { s -> truth.none { abs(it - s.delayMs) <= 300 } }
             }
             row("opening: synced after (s)", open)
+            row("opening: right delay first shown after (s)", estimate)
+            row("last episode's delay right: synced after (s)", priorRight)
+            row("last episode's delay 5 s off: right shown after (s)", priorOffEstimate)
+            row("last episode's delay 5 s off: synced after (s)", priorOff)
             row("opening: synced before the first line by (s)", openLead)
             row("skip 10 min ahead: right for the next line after (s)", ahead)
             row("skip 5 min back: right for the next line after (s)", back)

@@ -24,15 +24,17 @@ class LikeLastTest {
         language: String = "en",
         downloads: Int = 0,
         machine: Boolean = false,
+        file: String = "",
+        hash: Boolean = false,
     ) = OpenSubtitles.Result(
         fileId = id++, release = release, language = language, downloads = downloads,
         episode = if (season > 0 && number > 0) "S$season E$number" else null, season = season, number = number,
-        machine = machine, uploader = uploader,
+        machine = machine, uploader = uploader, fileName = file, hashMatch = hash,
     )
 
-    private fun last(release: String, uploader: String? = null, language: String? = "en", season: Int = 2, number: Int = 3) =
+    private fun last(release: String, uploader: String? = null, language: String? = "en", season: Int = 2, number: Int = 3, format: String = "") =
         LikeLast.Last(season, number, downloaded = true, synced = true, language = language, release = release,
-            uploader = uploader, delayMs = 1_250L)
+            uploader = uploader, delayMs = 1_250L, format = format)
 
     private fun pick(last: LikeLast.Last, vararg results: OpenSubtitles.Result, season: Int = 2, number: Int = 4) =
         LikeLast.pick(results.toList(), last, season, number)
@@ -135,6 +137,75 @@ class LikeLastTest {
     }
 
     @Test
+    fun theSameReleaseBeatsGroupAndUploader() {
+        // The very release (group and source both): timed as last episode's file was, whoever uploaded it.
+        val want = res("Harbor.Lights.S02E04.1080p.WEB.H264-GGEZ", uploader = "other")
+        val p = pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", uploader = "subsmith"),
+            res("Harbor.Lights.S02E04.720p.HDTV.x264-GGEZ", uploader = "subsmith"), want)
+        assertEquals(want, p?.result)
+        assertEquals(LikeLast.How.GROUP, p?.how)
+    }
+
+    @Test
+    fun theSameFileTypeAloneIsPicked() {
+        // Nothing alike in the release or uploader: the first of the same file type (as the results are ordered).
+        val want = res("Harbor Lights 2x04", file = "Harbor Lights 2x04.ass")
+        val p = pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "ass"),
+            res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS", file = "Harbor.Lights.S02E04.720p.HDTV.x264-AVS.srt", downloads = 9_000), want)
+        assertEquals(want, p?.result)
+        assertEquals(LikeLast.How.FORMAT, p?.how)
+        assertEquals("ASS", p?.shown)
+    }
+
+    @Test
+    fun neitherTheSamePackNorFileTypeIsNotPicked() {
+        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "ass"),
+            res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS", file = "Harbor.Lights.S02E04.720p.HDTV.x264-AVS.srt")))
+        // A file type not known (an older record, or a result that doesn't say) is no likeness.
+        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ"), res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS")))
+        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "srt"), res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS")))
+    }
+
+    @Test
+    fun theSamePackBeatsTheSameFileType() {
+        val want = res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", file = "x.srt")
+        val p = pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "ass"), res("Harbor Lights 2x04", file = "y.ass"), want)
+        assertEquals(want, p?.result)
+    }
+
+    @Test
+    fun theSameFileTypeBreaksATieInThePack() {
+        val want = res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", file = "b.ass")
+        val p = pick(last("Harbor.Lights.S02E03.720p.WEB.H264-GGEZ", format = "ass"),
+            res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", file = "a.srt", downloads = 5_000), want)
+        assertEquals(want, p?.result)
+    }
+
+    @Test
+    fun lastEpisodesDelayGoesWithTheSamePackOnly() {
+        val l = last("Harbor.Lights.S02E03.720p.WEB.H264-GGEZ", uploader = "subsmith", format = "srt")
+        // The same group, or the same uploader: timed alike, so last episode's delay is the best start.
+        assertTrue(pick(l, res("Harbor.Lights.S02E04.1080p.WEB.H264-GGEZ"))!!.carriesDelay)
+        assertTrue(pick(l, res("Harbor Lights 2x04", uploader = "subsmith"))!!.carriesDelay)
+        // Only the source or the file type alike: another timing as likely as not.
+        val bySource = pick(last("Harbor.Lights.S02E03.720p.WEB.H264", format = "srt"), res("Harbor.Lights.S02E04.720p.WEB.H264"))!!
+        assertEquals(LikeLast.How.SOURCE, bySource.how)
+        assertFalse(bySource.carriesDelay)
+        assertFalse(pick(l, res("Harbor Lights 2x04", file = "a.srt"))!!.carriesDelay)
+        // Made for this very video (its hash): timed to it, whatever last episode's needed.
+        assertFalse(pick(l, res("Harbor.Lights.S02E04.1080p.WEB.H264-GGEZ", hash = true))!!.carriesDelay)
+    }
+
+    @Test
+    fun fileTypes() {
+        assertEquals("srt", LikeLast.formatOf("Show.S01E02.SRT"))
+        assertEquals("ass", LikeLast.formatOf("a/b/Show.S01E02.en.ass"))
+        assertEquals("vtt", LikeLast.formatOf("x.vtt"))
+        assertEquals("", LikeLast.formatOf("Show.S01E02.720p.WEB-GGEZ"))
+        assertEquals("", LikeLast.formatOf(""))
+    }
+
+    @Test
     fun theResultsOwnOrderBreaksATie() {
         val first = res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", downloads = 10)
         val second = res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", downloads = 5_000)
@@ -222,7 +293,7 @@ class LikeLastTest {
     @Test
     fun keptAndReadBack() {
         val l = LikeLast.Last(5, 12, downloaded = true, synced = true, language = "en", release = "Show.S05E12.720p\tHDTV.x264-AVS",
-            uploader = "subs\tmith", delayMs = -2_340L)
+            uploader = "subs\tmith", delayMs = -2_340L, format = "ass")
         val back = LikeLast.Last.decode(l.encode())!!
         assertEquals(5, back.season)
         assertEquals(12, back.number)
@@ -231,6 +302,9 @@ class LikeLastTest {
         assertEquals("Show.S05E12.720p HDTV.x264-AVS", back.release)
         assertEquals("subs mith", back.uploader)
         assertEquals(-2_340L, back.delayMs)
+        assertEquals("ass", back.format)
+        // Kept before the file type was: read with none.
+        assertEquals("", LikeLast.Last.decode(l.encode().substringBeforeLast('\t'))!!.format)
         assertEquals(LikeLast.Last.none(1, 2), LikeLast.Last.decode(LikeLast.Last.none(1, 2).encode()))
         val noUploader = l.copy(uploader = null, language = null)
         assertEquals(noUploader.copy(release = "Show.S05E12.720p HDTV.x264-AVS"), LikeLast.Last.decode(noUploader.encode()))
