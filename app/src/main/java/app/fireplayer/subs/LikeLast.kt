@@ -6,7 +6,7 @@ import java.util.Locale
  * Subtitles like last episode's: when the last episode watched of a show last had downloaded subtitles on, that auto sync
  * lined up, this episode's file of the same kind (the same release group, source or uploader) is found, put first in Find
  * subtitles, and offered or put on at the start, with last episode's delay in at once. The rules, pure: what's kept of
- * the last episode ([Last]), when to look ([wanted]) and which file it is ([pick]). The player does the rest.
+ * the last episode ([Last]), when to look ([whyNot]) and which file it is ([pick]). The player does the rest.
  */
 object LikeLast {
 
@@ -80,13 +80,10 @@ object LikeLast {
     class Pick(val result: OpenSubtitles.Result, val how: How, val shown: String)
 
     /**
-     * Whether to look for this episode's file like last episode's: the last episode watched ([last]) last had a
-     * downloaded file on, auto sync lined it up, and it was another episode than this one ([season], [number]). Whatever
-     * this episode has of its own, or had downloaded before, it's looked for.
+     * Why this episode's file like last episode's isn't looked for, for the log; null when it is: the last episode
+     * watched ([last]) last had a downloaded file on, auto sync lined it up, and it was another episode than this one
+     * ([season], [number]). Whatever this episode has of its own, or had downloaded before, it's looked for.
      */
-    fun wanted(last: Last?, season: Int, number: Int): Boolean = whyNot(last, season, number) == null
-
-    /** Why this episode's file like last episode's isn't wanted ([wanted]), for the log; null when it is. */
     fun whyNot(last: Last?, season: Int, number: Int): String? {
         if (last == null) return "nothing kept for the show"
         if (!last.downloaded) return "last episode had no downloaded subtitles"

@@ -190,29 +190,21 @@ class LikeLastTest {
 
     @Test
     fun lookedForOnlyAfterADownloadedFileThatSynced() {
-        assertTrue(LikeLast.wanted(synced, 2, 4))
-        assertFalse(LikeLast.wanted(null, 2, 4))
+        // Null: looked for. Whatever this episode has of its own (as Korra's English) or had downloaded, it's looked for.
+        assertNull(LikeLast.whyNot(synced, 2, 4))
+        assertEquals("nothing kept for the show", LikeLast.whyNot(null, 2, 4))
         // The film's own subtitles or none, last time.
-        assertFalse(LikeLast.wanted(LikeLast.Last.none(2, 3), 2, 4))
+        assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4))
         // Auto sync never got there (gave up, or a delay set by hand).
-        assertFalse(LikeLast.wanted(synced.copy(synced = false), 2, 4))
+        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4))
+        assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4))
     }
 
     @Test
     fun notForTheSameEpisodeAgain() {
-        assertFalse(LikeLast.wanted(synced, 2, 3))
-        // Last time's was another season's: this one is still another episode.
-        assertTrue(LikeLast.wanted(synced, 3, 3))
-    }
-
-    @Test
-    fun whyNotIsSaid() {
-        // For the log. Whatever this episode has of its own (as Korra's English) or had downloaded, it's looked for.
-        assertNull(LikeLast.whyNot(synced, 2, 4))
-        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4))
         assertEquals("it's the episode they were for", LikeLast.whyNot(synced, 2, 3))
-        assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4))
-        assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4))
+        // Last time's was another season's: this one is still another episode.
+        assertNull(LikeLast.whyNot(synced, 3, 3))
     }
 
     @Test

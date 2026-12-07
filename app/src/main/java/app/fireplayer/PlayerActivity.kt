@@ -5667,7 +5667,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     /**
-     * The last episode watched of [entry]'s show, when this episode's file like its subtitles is wanted ([LikeLast.wanted]:
+     * The last episode watched of [entry]'s show, when this episode's file like its subtitles is wanted ([LikeLast.whyNot]:
      * a downloaded file was last on, lined up, in another episode). Null otherwise, and [whyNot] is told why when last
      * episode had a downloaded file.
      */
