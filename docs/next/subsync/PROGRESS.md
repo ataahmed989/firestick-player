@@ -343,5 +343,8 @@ its own English.
 - Seen, not looked into: on E2 the speech heard ahead said about −36.5 s (unsure, not used) while the film's own
   subtitles kept −0.5 s.
 
+Before the release, the unused `LikeLast.wanted` went, its two tests folded into `whyNot`'s. Released as 1.0.420
+(PR #126); the PR's CI ran the whole unit suite.
+
 ## Next exact step
-Release when the owner says.
+None: waiting for the owner.
