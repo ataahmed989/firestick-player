@@ -328,5 +328,20 @@ Released as 1.0.417 (PR #125).
 - Off unless turned on (`like_last` unset reads Off; a choice made before is kept).
 - That very file downloaded for this episode before: its kept copy goes on, no download spent.
 
+### TV check of 1.0.418 (7 Dec, run 405)
+Log: `logs/2026-12-07-like-last-1.0.418.log`. The owner's TV has Ask (picked before, kept); Korra S2, every episode with
+its own English.
+- E4 after E3 watched with the film's own subtitles: nothing looked for, nothing said.
+- E4 with downloaded files (BluRay TENEIGHTY, then WEB-DL Krissz5435): auto sync lined neither up (this stream's
+  timing jumps about 32 s after 4 min; its own English (BD) fits), so E4 was kept as not lined up.
+- E5 next: "not looked for, S2 E4's file wasn't lined up".
+- E2 again, its kept WEB-DL file put back on by itself: lined up at −0.5 s, kept for the show.
+- E3 next: looked for, "Civil Wars (1).PROPER.WEB-DL" (same source: WEB DL) first in Find subtitles, asked; Put
+  them on downloaded it with −0.5 s in at once; auto sync bore it out after 48 s.
+- Not on the TV: Automatically (the same put-on as Put them on) and the kept copy reused (rare: a kept file goes back
+  on by itself when the episode is played again).
+- Seen, not looked into: on E2 the speech heard ahead said about −36.5 s (unsure, not used) while the film's own
+  subtitles kept −0.5 s.
+
 ## Next exact step
-TV check of the new rules on a test build, then release when the owner says.
+Release when the owner says.
