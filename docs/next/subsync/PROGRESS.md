@@ -252,6 +252,11 @@ stops (seeds 1-8: bumps 14 -> 24); confirming steady delays moved by line starts
 most wrong files called sure came by, so it stays unconfirmed there (in use, not saved). Benches otherwise unchanged;
 all unit tests pass.
 
+## TV check of the review's fixes (1.0.411, 6 Dec)
+Done on the Max (details: TV-2026-12-06-stage3.md). E5: wrong file switched for the right one 2 min 50 s in, with the
+Subtitles panel open (it stayed open and followed). E12: asked after 49 s of talking with nothing sure or waiting, and
+fetched E12's own result. E6 and E12: the right file never stood out, so nothing switched and nothing was called sure.
+Not seen: a switch needing a reload ("These fit the talking"). Fixed after: the switch notice's wording (8380796).
+
 ## Next exact step
-A TV check of the review's player-side fixes (quiet fetch, auto switch with a panel open) on a test build, then release
-when the owner says.
+Release when the owner says (the wording fix is in the next build).
