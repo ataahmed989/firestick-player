@@ -54,6 +54,16 @@ class LikeLastTest {
         val p = pick(last("Harbor Lights S02E03 1080p WEB H264"), res("Harbor.Lights.S02E04.1080p.WEB.H264-CAKES", downloads = 500), want)
         assertEquals(want, p?.result)
         assertEquals(LikeLast.How.SOURCE, p?.how)
+        assertEquals("1080p WEB H264", p?.shown)
+    }
+
+    @Test
+    fun theSourceIsShownAsTheReleaseWritesIt() {
+        // As seen on the TV: Netflix rips named by episode, no group.
+        val want = res("Iron.Man.Armored.Adventures.S02E04.Hide.and.Seek.WEBRip.NF.en[cc]")
+        val p = pick(last("Iron.Man.Armored.Adventures.S02E03.Whiplash.WEBRip.NF.en[cc]"), want)
+        assertEquals(want, p?.result)
+        assertEquals("WEBRip NF", p?.shown)
     }
 
     @Test

@@ -121,10 +121,15 @@ object LikeLast {
             best = when {
                 group != null -> Pick(r, How.GROUP, group)
                 sameUploader -> Pick(r, How.UPLOADER, r.uploader.trim())
-                else -> Pick(r, How.SOURCE, theirs.source.orEmpty())
+                else -> Pick(r, How.SOURCE, written(theirs.source.orEmpty(), r.release))
             }
         }
         return best
+    }
+
+    /** A source's words ([AutoSync.sourceOf]'s, "webrip nf") as [release] writes them ("WEBRip NF"). */
+    private fun written(source: String, release: String): String = source.split(' ').joinToString(" ") { word ->
+        Regex("""(?i)(?<![a-z0-9])${Regex.escape(word)}(?![a-z0-9])""").find(release)?.value ?: word
     }
 
     /** An uploader worth matching: not an anonymous upload, nor the site's own import. */
