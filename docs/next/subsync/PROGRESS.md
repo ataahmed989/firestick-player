@@ -312,6 +312,11 @@ included; pictures only when there's no text, or when the text is a weak match w
 something else). Auto's earlier pick of pictures isn't kept: ranked again, so text is taken. A track picked by hand is
 kept as it was. Segments in the log: a delay of none reads "0:00:00+0.0 s" (was "0:00:000.0 s"). 2,694 unit tests pass.
 
+TV check of test build 1.0.415 (run 402; log: logs/2026-12-07-like-last-korra-1.0.415.log): Korra S2 E4, fresh: "like
+last episode's: not looked for, the film has its own English subtitles". S2 E2 with its file: "best first: English;
+English SDH; English (pictures)" (pictures last, though they had 8 cues to the text's 4; 1.0.414 put them second).
+Left on the TV: 1.0.415 installed (data kept), E2 resumed for a moment, E4 not kept (under 30 s); trim-caches, then
+kill-all; left on Glass Home; log stream, socat and tailscaled stopped.
+
 ## Next exact step
-Ask the owner before the next test build (the fixes after 1.0.414 are in the branch, not on the TV). Release when the
-owner says.
+Release when the owner says (everything in the branch is in the 1.0.415 test build).

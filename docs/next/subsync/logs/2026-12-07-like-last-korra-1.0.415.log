@@ -1,0 +1,4 @@
+12-07 09:58:25.204 I/AutoSync(  456): like last episode's: not looked for, the film has its own English subtitles
+12-07 09:59:24.635 I/AutoSync(  456): listening ahead from 0:14:27: audio/vnd.dts 6 ch 48000 Hz, heard to 0:14:27, playing 0:14:27
+12-07 09:59:43.979 I/AutoSync(  456): the film's own subtitles, best first: English weak match (r=0.57, z=2.3, 100% of lines, 4 cues); English SDH weak match (r=0.57, z=2.3, 100% of lines, 4 cues); English (pictures) weak match (r=0.55, z=2.1, 100% of lines, 8 cues)
+12-07 09:59:43.980 I/AutoSync(  456): lining up with the film's own subtitles (as chosen): en|English|text|; tracks: en "English": 4 cues, en SDH "English SDH": 4 cues, en pictures: 8 cues; not listening meanwhile
