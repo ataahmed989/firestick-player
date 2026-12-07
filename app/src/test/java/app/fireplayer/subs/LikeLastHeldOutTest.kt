@@ -7,6 +7,10 @@ import org.junit.Test
  * Held out: cases [LikeLast.pick] was never tuned on, written before the rule and run once it was fixed. Other shows,
  * groups and ways of naming releases than [LikeLastTest]'s; what's expected is what a person would pick as "the same
  * kind as last episode's" (or none), not what the rule happens to do.
+ *
+ * Run once with the rule fixed: 15 of 16. The miss was H3 (no file picked: a group between dots, Addic7ed's way). H3
+ * then went into the tuning set ([LikeLastTest.aGroupBetweenDotsBeforeTheLanguage]), so it passes now without
+ * counting as held out; the rule for it was checked on a second round written before it ([LikeLastHeldOut2Test]).
  */
 class LikeLastHeldOutTest {
 

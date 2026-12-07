@@ -156,6 +156,24 @@ class LikeLastTest {
         assertNull(pick(last("English"), res("English")))
     }
 
+    @Test
+    fun aGroupBetweenDotsBeforeTheLanguage() {
+        // The first held-out round's one miss (its H3), tuned on since.
+        val want = res("Old Town - 04x10 - The Bridge.LOL.English.C.orig.Addic7ed.com", season = 4, number = 10)
+        val p = pick(last("Old Town - 04x09 - The Well.LOL.English.C.orig.Addic7ed.com", season = 4, number = 9),
+            res("Old Town - 04x10 - The Bridge.DIMENSION.English.C.orig.Addic7ed.com", season = 4, number = 10, downloads = 700), want,
+            season = 4, number = 10)
+        assertEquals(want, p?.result)
+        assertEquals(LikeLast.How.GROUP, p?.how)
+        assertEquals("LOL", p?.shown)
+        // Its source and group after the title's words.
+        val web = res("Harbor - 02x04 - Second Wind.WEB.TBS.English.C.orig.Addic7ed.com")
+        assertEquals(web, pick(last("Harbor - 02x03 - First Light.WEB.TBS.English.HI.C.orig.Addic7ed.com"), web)?.result)
+        // No group, only the title's words: nothing to go by.
+        assertNull(pick(last("Harbor - 02x03 - Pilot Part 2.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Part 3.English.C.orig.Addic7ed.com")))
+        assertNull(pick(last("Harbor - 02x03 - Pilot.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Pilot.English.C.orig.Addic7ed.com")))
+    }
+
     // When to look for one at all.
 
     private val synced = last("Harbor.Lights.S02E03.720p.WEB.H264-GGEZ")

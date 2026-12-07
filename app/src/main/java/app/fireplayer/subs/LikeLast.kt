@@ -160,6 +160,28 @@ object LikeLast {
             private val TAGS = Regex("""\s*[\[(][^\])]*[\])]""")
             private val EXTENSION = Regex("""(?i)\.(srt|ass|ssa|sub|vtt|txt|mkv|mp4|avi)$""")
             private val NOT_GROUPS = setOf("dl", "rip", "264", "265", "hevc", "x264", "x265", "eng", "en", "srt", "sub", "web", "hdtv")
+            // Addic7ed's way ("Show - 04x10 - Title.LOL.English.C.orig.Addic7ed.com"): the groups between the title's last
+            // word and the language, between dots (several joined by + or -).
+            private val LANGUAGE_WORD = Regex(
+                """(?i)\.(english|arabic|french|spanish|portuguese|brazilian|german|italian|dutch|turkish|greek|hebrew|russian|polish|""" +
+                    """romanian|swedish|danish|norwegian|finnish|czech|hungarian|croatian|serbian|bulgarian|chinese|japanese|korean|""" +
+                    """indonesian|malay|vietnamese|thai|persian|hindi)(?=$|[.\s])"""
+            )
+            private val TECHISH = Regex(
+                """(?i)\d{3,4}[pi]|hdtv|pdtv|web|webrip|webdl|dl|rip|bluray|bdrip|brrip|dvdrip|hdrip|amzn|nf|hulu|dsnp|hmax|atvp|pcok|""" +
+                    """[xh]26[45]|hevc|xvid|avc|remux|ddp?\d*|aac\d*|ac3|atmos|truehd|dts|hdr|dv|10bit|repack|proper|internal|hi|sdh"""
+            )
+
+            /** The groups named between dots before the language, in what follows the episode's number ([tail]). */
+            private fun dotGroups(tail: String): List<String> {
+                val language = LANGUAGE_WORD.find(tail) ?: return emptyList()
+                // From the title's last word (after the last space), less that word.
+                val release = tail.substring(0, language.range.first).substringAfterLast(' ').split('.').drop(1)
+                return release.flatMap { it.split('+', '-') }.filter { g ->
+                    g.length in 2..15 && g.all { it.isLetterOrDigit() } && g.any { it.isLetter() } &&
+                        !TECHISH.matches(g) && g.lowercase(Locale.ROOT) !in NOT_GROUPS
+                }
+            }
 
             fun of(release: String): Name {
                 var name = release.trim()
@@ -187,8 +209,8 @@ object LikeLast {
                 }
                 // Groups only after the episode's (or season's) number, so a hyphen in the show's name isn't one.
                 val tail = if (firstAt >= 0) name.substring(firstAt) else name
-                val groups = GROUP.findAll(tail).map { it.groupValues[1] }
-                    .filter { g -> g.any { it.isLetter() } && g.lowercase(Locale.ROOT) !in NOT_GROUPS }.toList()
+                val groups = (GROUP.findAll(tail).map { it.groupValues[1] }
+                    .filter { g -> g.any { it.isLetter() } && g.lowercase(Locale.ROOT) !in NOT_GROUPS }.toList() + dotGroups(tail)).distinct()
                 // The source without a site's tags ("-KILLERS[ettv]" is KILLERS' release).
                 val source = AutoSync.sourceOf(name.replace(TAGS, "")).takeIf { it != "any" }
                 return Name(groups, source, episodes.distinct(), seasons, several)
