@@ -27,6 +27,28 @@ class SyncFlowTest {
     private fun truth(film: FakeFilm) = film.pieces.filter { it.delayMs != null }.map { Segment(it.fromMs, it.delayMs!!) }
 
     @Test
+    fun linesStayingUpAfterTheTalkingAreNotLearnedEarly() {
+        // Lines that stay up 0.6-0.9 s after the talking pull the overlap's best early while it reports sure: these films
+        // were all learned 0.4-0.6 s early before line starts checked the overlap (SyncSafetyBench, seeds 1-2). Now
+        // regressions: each learned within 300 ms, or not learned yet.
+        val cases = listOf(
+            Triple(1L, FakeFilm.SPARSE, 0.08 to 600), Triple(1L, FakeFilm.SPARSE, 0.08 to 900),
+            Triple(1L, FakeFilm.TALKY, 0.3 to 600), Triple(1L, FakeFilm.TALKY, 0.3 to 900), Triple(2L, FakeFilm.TALKY, 0.3 to 600),
+        )
+        var learned = 0
+        for ((seed, pace, nl) in cases) {
+            val (noise, linger) = nl
+            val film = FakeFilm.make(seed, minutes = 8, delayMs = 1_300, pace = pace, noise = noise, missed = if (noise > 0.1) 0.3 else 0.1, lingerMs = linger)
+            val p = Playback(film, OffsetTracker(film.subs))
+            p.play(8 * min)
+            val first = p.decisions.filter { it.outcome == Outcome.LEARNED }
+            assertTrue("seed $seed linger $linger noise $noise: $first", first.all { near(1_300, it.delayMs) })
+            if (first.isNotEmpty()) learned++
+        }
+        assertTrue("learned $learned of ${cases.size}", learned >= 4)
+    }
+
+    @Test
     fun resyncWithEverythingRightKeepsEveryDelay() {
         // All four delays known and right; Resync in the third stretch: nothing changes, anywhere.
         for (seed in 1L..6L) {

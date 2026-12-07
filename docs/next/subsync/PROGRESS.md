@@ -1,0 +1,262 @@
+# Auto sync: progress and checkpoint
+
+Branch `claude/blissful-mayer-2nf8z9`. The external review used 33a19a5; this work starts from 33a19a5 (no code changes between).
+Nothing here is released. Pushing this branch builds nothing: `build.yml` runs on main, on pull requests and by hand only.
+
+## Bottlenecks and risks (from the code and the logs)
+
+| What | Evidence | Effect |
+|---|---|---|
+| A confident estimate needs 30 s of talking and 12 lines at z ≥ 4.5, heard at playing speed | `SyncMatcher.MIN_SPEECH_MS`, `MIN_LINES`; S1 E5 right file 151 s / 213 s | the main reason audio sync takes 2–4 min |
+| Wrong downloaded file: 6 min to give up, then it starts learning again | `LEARN_MAX_MS`; `learnAgain()`; E5 two wrong files | 12+ min before the right file is even tried |
+| Lines that stay up after the talking pull the overlap's best early, while it reports "sure" | FakeFilm bench: 26 wrong "sure" in 268 runs, all 0.4–0.9 s early | wrong delay saved and carried to the next episode |
+| Embedded PGS: only cue times, read as loaded; a wrong +46.5 s looked best for 45 s | PGS log | 117.7 s to sure |
+| Audio cross-check during reference matching: ring full, 122 s of sound let go, 182 pieces dropped | PGS log cost line | wasted decode work; the safeguard stays, the queue doesn't grow |
+
+Already in place: listening ahead (`AheadAudio`, `SpeechAhead`); embedded cue timing collected as loaded (`EmbeddedCues`); `ReferenceCues` keeps intervals only (text only filters out sound notes).
+
+## Ideas a–e
+
+| Idea | Exists | Missing | Verdict |
+|---|---|---|---|
+| a. separate audio read-ahead | listening ahead on the player's own loaded data | a second connection | defer: no evidence that loading is the limit; it would add bytes (interleaved video) and requests |
+| b. listen where talk is dense | nothing | choosing stretches | later (stage 4): far stretches can't prove the opening delay, and cuts change it |
+| c. embedded text by shared words | text is read, then dropped | bounded word anchors | stage 2: the biggest expected gain for SRT/ASS tracks |
+| d. PGS read-ahead | timing is read as loaded | measure the real lead first | measure only; no new OCR |
+| e. several downloaded files | one at a time | up to 3 cached files on one timeline | stage 3 |
+
+## Plan
+
+1. **Stage 1, wrong "sure" (this commit).** Line starts check every sure overlap look while learning.
+2. **Stage 2.** Embedded text tracks: match on shared distinctive words, two separate stretches, abstain when too few.
+3. **Stage 3.** Up to 3 cached downloaded files tried on the same heard timeline.
+4. **Stage 4.** Measure what is still slow before anything else.
+
+## Stage 1: line starts check the overlap
+
+`OffsetTracker.byLineStarts`, applied to the sure-overlap path and the steady path in `learnCheck`. Within ±1.2 s of the overlap's best:
+- line starts that stand out clearly, more than 250 ms away, put it right;
+- line starts that meet the talking at the overlap's delay under 75% as often as at their best close by: not borne out yet;
+- otherwise (they agree, or are too few): unchanged.
+
+It only moves a delay within ±1.2 s of one the search found. It never adds a place to look.
+
+Measured with `SyncSafetyBench` (set `SYNC_BENCH=1`; tables in `bench/`). Commit d460cc3.
+
+| Set | Runs | Wrong "sure" before → after | Synced median before → after |
+|---|---|---|---|
+| tuning seeds 1–2 | 268 | 26 → 6 | about the same |
+| held-out seeds 1001–1016 | 2,144 | **342 → 129** (−62%) | the same or sooner in every group |
+
+Held-out detail (base → new), from `bench/stage1-heldout-*.txt`:
+
+| Group | Wrong "sure" | Synced (of runs) | Mean error | Synced median |
+|---|---|---|---|---|
+| no prior, all lingers (320) | 46 → 8 | 297 → 290 | −106 → −40 ms | 181 → 166 s |
+| right prior, all lingers (320) | 34 → 7 | 296 → 290 | −82 → −30 ms | 136 → 126 s |
+| lines up 600 ms, no prior (64) | 18 → 0 | 62 → 56 | −139 → −9 ms | 212 → 181 s |
+| bumpers 0.4–0.6 s (1,536) | 210 → 99 | 1,435 → 1,414 | −102 → −54 ms | 257 → 242 s |
+| wrong priors 0.3 s–30 s and 0 (288) | 52 → 15 | 272 → 271 | −141 → −78 ms | 151 → 151 s |
+| no lingering, no prior (64) | 0 → 1 | 63 → 63 | −30 → −35 ms | 166 → 166 s |
+
+Not zero: 129 wrong "sure" remain in 2,144 runs. Most are bumpers learned across the break (the delay from before it) and very blurred films with lines staying up. One film without lingering lines (seed 1004, blurred, sparse) newly goes wrong at +0.7 s: a regression to look at in stage 1b. Fewer runs reach Synced in 10 minutes (about 1–2% fewer): the price of holding looks that line starts don't bear out.
+
+Speed is unchanged: this stage is about wrong delays, not time.
+
+Unit tests: all 121 in `app.fireplayer.subs` pass, plus `SyncFlowTest.linesStayingUpAfterTheTalkingAreNotLearnedEarly` (fails on 33a19a5, passes now). Bench on held-out seeds: TV not used yet.
+
+A tie-break tried for the last episode's delay (`startsAllow`) was **reverted**: it kept a prior 0.5 s off on a few lines (SyncFlowTest caught it).
+
+## Stage 1b: short looks across a break, and line starts followed only where the overlap fits
+
+Commit f1b8f91. Two more checks, on the paths that still let wrong delays through:
+- the last episode's delay (`confirmPrior`) and the loose confirm (`looselyConfirmed`) wait while line starts contradict the delay, or while the talking since fits a delay 0.25–1 s away better (`freshBestOff`);
+- line starts only move the overlap's delay where the overlap there is at least 80% as good (`overlapAllows`).
+
+Fresh held-out seeds 2001–2016 (none used for tuning; parameters frozen before the run), 2,464 runs, base 33a19a5 → now:
+
+| Group | Wrong "sure" | Synced (of runs) | Synced median | Time wrong in the map |
+|---|---|---|---|---|
+| no prior, all lingers (320) | 55 → 10 | 286 → 283 | 181 → 166 s | 15,630 → 6,586 s |
+| right prior, all lingers (320) | 37 → 8 | 288 → 286 | 136 → 136 s | 12,089 → 5,851 s |
+| bumpers 0.4–0.6 s (1,536) | 214 → 61 | 1,416 → 1,404 | 272 → 272 s | 138,989 → 111,882 s |
+| wrong priors (288) | 32 → 9 | 279 → 279 | 166 → 166 s | 10,026 → 5,536 s |
+| **all (2,464)** | **338 → 88** (−74%) | 2,269 → 2,252 (−0.7%) | same or sooner | 176,734 → 129,855 s |
+
+Held-out clear films (no blur), no prior: 37 → 0. Tuning seeds 1–8: 38 → 29 over stage 1. Tables: `bench/stage1b-heldout-*.txt`. All 122 unit tests pass.
+
+## Stage 1c: the check after learning, and every acceptance path counted
+
+Commits ae85492, 288cc58. The bench now also counts a wrong MOVED / TUNED (a new delay put in force) and a wrong KEPT
+(the delay in use called right). That showed the periodic check moving a right delay to the early one lines staying up
+pull the overlap to, after learning had got it right. `check()` now goes by line starts as learning does
+(`byLineStarts`), and line starts contradict a delay only when their own best is over 250 ms from it (closer, holding
+looks kept a real 3 s change waiting 20 min in sparse talk: `OffsetTrackerTest` seed 4).
+
+Fresh held-out seeds 3001–3016 (2,464 runs; nothing tuned on them), base 33a19a5 → now:
+
+| | Base | Now |
+|---|---|---|
+| wrong LEARNED | 289 | **67** |
+| wrong MOVED / TUNED | 258 | **7** |
+| wrong KEPT | 299 | 115 |
+| time wrong in the map | 171,059 s | **80,640 s** (−53%) |
+| clear films, no prior: wrong LEARNED / MOVED / KEPT | 28 / 26 / 21 | **0 / 0 / 0** |
+| synced (of 2,464) | 2,247 | 2,220 (−1.2%) |
+| synced median | — | same in every group but lines staying up 0.9 s (+10–15 s) |
+
+Tables: `bench/stage1c-heldout-*.txt`. All 122 subs unit tests pass.
+
+## Remaining risks
+- Bumpers with lines staying up 0.9 s: 41 wrong LEARNED of 768, and a KEPT judged across a bumper (114 wrong KEPT, as many as base where no lines linger): a check over a stretch holding both delays can call the old one right.
+- Blurred films: 7 wrong LEARNED of 160 (line starts are too unclear to help).
+- Real speech onsets may lag differently from FakeFilm's (`ONSET_LATE_MS` 100 ms). Needs the TV.
+- `confirmGuess` / `polish` re-fit on a different measure (frame level) than the rAt that decides them.
+
+## Stage 2: embedded text by shared words — measured, not built
+
+`ReferenceBench` (12 talky + 12 sparse made-up episodes; a film track in another language; how far ahead it loads set
+by `REF_AHEAD_S` / `REF_SPEED`), seconds from opening to synced, median (worst), wrong delays:
+
+| Loading | Talky | Sparse | Wrong |
+|---|---|---|---|
+| 4× until 90 s ahead (the Max on 1080p) | 11 s (14) | 26 s (41) | 0 |
+| 2× until 5 s ahead (the 4K PGS log) | 36 s (51) | 96 s (126) | 0 |
+
+What holds the slow case up (`BENCH_VERBOSE=1`): the right delay is the overlap's best from about 46 s at r ≈ 0.94,
+and it waits for 6 lines at z ≥ 4.5 and a second stretch. The lines arrive only as the film loads. Word anchors would
+need as many lines (3 anchors in each of 2 stretches), only help a track in the downloaded file's own language, and the
+interval match has no wrong delays to fix. So stage 2 would add stored text and code for no measured gain: **not
+built**. The +46.5 s wrong lead in the PGS log is a picture track (no words). To revisit only if the TV shows text
+tracks loading a few seconds ahead *and* in the downloaded file's language.
+
+## TV plan (Max), stage 1 only
+Screening, 1 run each, up to 90 s an attempt; final, 3 runs each of what passes. About 8 + 23 = **31 minutes at most**.
+1. An episode after one already synced (the last episode's delay known): applied at once, never moved away from in 90 s.
+2. A new show (no delay known), much talking: a delay in use within 90 s, right by Check sync, no change after it.
+3. An episode whose lines stay up long after the talking (SDH-like): no change to an early delay.
+Logged per run: Matched / Synced seconds, every LEARNED / MOVED / TUNED with its note, dropped frames, the cost line.
+
+## TV screening result (6 Dec, build 1.0.407)
+See `TV-2026-12-06-stage1.md`. No wrong change on any run. The film's own track: sure in 4.2 s. Talking only (Iron Man,
+the one show here without its own tracks): never sure, the last episode's delay kept, an unsure −23.8 s never shown.
+Scenarios 2 and 3 as planned (talking only, no delay known; lingering lines) had no title in this library: they stay
+covered offline. Final runs not done: nothing in screening gave a sync on the talking path to repeat.
+
+## Stage 3: other downloaded files on the same heard talking
+
+`OtherFiles` holds up to 2 other files saved for this video (same language, most recently used first; none for a
+4K film) and, after each look that leaves the file in use not sure (no delay found yet, listening to the talking, not
+backed off for dropped frames), matches them against the same heard stretch. One is switched to only when:
+
+- its look passes a stricter bar than a file in use gets (sure, z ≥ 4.5, r ≥ 0.2, runner-up ≤ 0.7 r) and the file in
+  use fits at most 0.6 of its overlap on that stretch;
+- where its lines start agrees (line-starts check as in stage 1, and the onset match over every shift in reach within
+  300 ms);
+- it does so twice at the same delay (±300 ms) with ≥ 10 s of talking heard after the first look's stretch (first TV
+  run, build 408: counted as talking within each look, which stays flat once the 6-minute stretches slide, so it never
+  switched; fixed, `slidingStretchesStillPickTheRightFile`; bench unchanged);
+- no other file fits at another delay with over 0.7 of its overlap.
+
+A file that never beats r 0.08 over 2 min of talking is ruled out and not looked at again. The player switches to the
+picked file (its track is attached already, so no re-prepare) with a notice, and its delay goes in at once as a starting
+delay, kept until the talking decides (as the last episode's is). A file switched away from isn't tried again this
+session. Each look's cost is logged ("other files N × M ms"). When there's no other file to try (none saved, or all ruled out)
+and the file in use has had 45 s of talking without being sure, auto sync asks once per file; the player then downloads
+the best search result not saved yet, kept but not put on, and offers it: only after a search in this session (its
+results), with at least 10 downloads left today (as the last download said), not for a 4K film, once per video per
+session.
+
+Bench (`OtherFilesTest`, 12-min films, wrong file in use; tuning seeds 1–8, held out 201–232 run once after the bars
+were fixed; 101–124 were the first held-out set, where one all-wrong run picked a file, which led to the onset check, so
+they are now a regression set):
+
+| set | all wrong | right in use | right among wrong | lines that stay up |
+|---|---|---|---|---|
+| 1–8 | 0/32 picked | 0/32 | 24/32 picked, 0 wrong | 21/32, 0 wrong |
+| 201–232 | 0/128 | 0/128 | 96/128 (126 syncable), 0 wrong file, 0 delay off; median 45 s after the right file alone would be sure | 89 picked, 0 wrong file, 1 at 310 ms early (seed 216, lines up 0.6 s) |
+| 101–124 | 0/96 | | 68/96, 0 wrong | |
+
+So a wrong file in use gives way to the right one at about 3 min of film where it used to take 6+ min to give up and
+then a manual try of the next file.
+
+## TV check, stage 3 (6 Dec, build 1.0.409)
+Iron Man S1 E5 with E6's file in use: the right file found and switched to 1 min 51 s after, sure 2 min 46 s later at
+−0.4 s; no wrong switch. Build 408 never switched (sliding-stretch bug, fixed in 409). See `TV-2026-12-06-stage3.md`.
+
+Quiet fetch (1.0.410, E11 with E3's file in use): asked after 50 s of talking, E11's file fetched 7.6 s later; it never
+fit (this episode's talking matches weakly, r ≈ 0.1 for both files), so nothing was switched. Fetch-try bug fixed in
+e948e88.
+
+## One-look delays and wrong files in use (`TentativeBench`)
+
+Asked after E11 (a wrong file's −13.1 s from one look, kept after the give-up). Dev seeds 1–8, held out 401–432 (wrong
+files) and 1001–1032 (`SyncSafetyBench`), the change frozen before the held-out runs.
+
+- One-look delay left at the give-up, right file, held out: right in 74 of 95 runs where one was left; the prior it would
+  go back to is right only when the last episode's delay was. Going back to the prior would lose more than it saves, so
+  it stays (no change). For a wrong file, every delay is wrong, so it makes no difference which is shown.
+- Found instead: a wrong file in use is sometimes called sure. Dev 9/96 runs; held out 5/384 (1.3 %): 2 by the last
+  episode's delay borne out on 9–11 lines, 3 by two overlap looks (z 4.1–5.4). Once sure, the other files aren't tried.
+- Change kept: sentence starts on one look and the overlap on another are mostly the same talking, so that pair now needs
+  the talking since to bear it out too, like any second look. Dev wrong files 9 → 1; held-out wrong files 5 → 5 (didn't
+  carry over). Right files, held out: wrong sures 24→22 (no prior), 21→20 (right prior), 119→111 (bumps), 27→27 (wrong
+  priors); synced within the window 578→570, 576→571, 2781→2730, 549→549; medians the same, a few p75s +15 s.
+
+### Line starts must agree before a sure by the overlap (kept)
+
+A sure delay by the overlap is kept only when where line starts meet sentence starts best, over every shift in reach,
+lies within 300 ms of it (too few line starts: passes). Not on the last episode's delay's short look (it cost 4 of 58
+quick keeps on `aRightPriorIsKeptAsItIsByTheShortLook` for 3 of 768 bump runs) and not on the film's own track. Tuned
+on seeds 1–8 and 401–432; frozen; held out on fresh seeds 3001–3032 and 601–664.
+
+| held out 3001–3032 | wrong sures before → after | synced before → after | synced ≤ 60 s |
+|---|---|---|---|
+| all, no prior (640) | 12 → 3 | 572 → 554 | 0 → 0 |
+| all, right prior (640) | 12 → 2 | 572 → 552 | 106 → 106 |
+| blurred (320) | 11 → 2 | 252 → 234 | 0 → 0 |
+| all bumps (3072) | 82 → 69 | 2673 → 2596 | 346 → 346 |
+| wrong priors (576) | 19 → 17 | 546 → 535 | 16 → 16 |
+
+Medians unchanged or better. Runs not synced keep the one-look delay in use, right in 127 of 134 where it was left
+(hard files, `TentativeBench`, held out 601–664), so the cost is the badge staying at "confirming", not wrong subtitles.
+
+Tried and dropped: a minimum of lines before the last episode's delay is kept (no fewer false sures overall; the quick
+right-prior keep slowed from 90 to 151 s median on dev seeds).
+
+### Still open: a wrong file in use called sure
+
+Held out 601–664: 8 of 768 wrong-file runs (1.0 %), unchanged by either change: 4 by the same best over several looks,
+2 by sentence starts then the overlap, 1 by the last episode's delay, 1 by the overlap. Those are the paths made for
+talking that matches loosely (music under it); closing them costs right files where that's all there is. On the TV,
+both wrong files tried (E6's on E5, E3's on E11) were never called sure. Left as is; the other files and a quiet fetch
+still cover a wrong file while it's not sure.
+
+## Branch review (7 Dec)
+
+A code review of the branch against main: 7 important, 3 nits. Fixed:
+- Quiet fetch used Find subtitles' results even from another video searched earlier (a film's results have no
+  episode to filter by): only this video's now.
+- It asked for another file while a delay was sure, or one look's delay waited for its confirmation: not then (unless
+  that wait went on for twice the talking).
+- Other files were looked at on the last episode's delay's looks, which have no fit of the file in use to set against
+  theirs (the in-use share always passed): only on looks that matched the file in use.
+- A switched-to file's delay could stay pending and start a later follow: cleared for every file followed.
+- An auto switch to a file not yet in the player reloads it (as a download by hand does) and closed any open panel: the
+  panel stays now. The reload stays (a side-loaded file needs one).
+- Panel words for a switched file said "the last episode"; comment and orphaned docs in `OffsetTracker` corrected.
+- Other files: no line starts to go by over a whole stretch can be far too many in fast talk: the latest 150 s then.
+
+Measured and left: a clarity bar on the line-starts check (the review's suggestion) gave back every wrong sure the check
+stops (seeds 1-8: bumps 14 -> 24); confirming steady delays moved by line starts changed no bench, and that path is where
+most wrong files called sure came by, so it stays unconfirmed there (in use, not saved). Benches otherwise unchanged;
+all unit tests pass.
+
+## TV check of the review's fixes (1.0.411, 6 Dec)
+Done on the Max (details: TV-2026-12-06-stage3.md). E5: wrong file switched for the right one 2 min 50 s in, with the
+Subtitles panel open (it stayed open and followed). E12: asked after 49 s of talking with nothing sure or waiting, and
+fetched E12's own result. E6 and E12: the right file never stood out, so nothing switched and nothing was called sure.
+Not seen: a switch needing a reload ("These fit the talking"). Fixed after: the switch notice's wording (8380796).
+
+## Next exact step
+Release when the owner says (the wording fix is in the next build).

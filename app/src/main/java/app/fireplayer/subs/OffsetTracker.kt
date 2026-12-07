@@ -761,6 +761,8 @@ class OffsetTracker(
         if (abs(res.delayMs - t.delayMs) > GUESS_SLACK_MS || res.r < MIN_GUESS_R || res.runnerUp > rules.runnerUp * res.r) {
             return notYet("another shift fits both looks as well")
         }
+        startsContradict(tl, t.delayMs, t.fromMs, now)?.let { return notYet("line starts don't bear it out ($it)") }
+        freshBestOff(h2, t.delayMs)?.let { return notYet("the talking since fits ${SyncMatcher.formatShift(it)} better") }
         priorTried = null
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
         // The last episode's own delay is kept unless this film's talking clearly fits its own best better: on so few
@@ -892,13 +894,19 @@ class OffsetTracker(
                 steadyFromMs = now
             }
             val c = candidate
+            // (Put right by line starts more than [STEADY_AGREE_MS] away, a steady delay doesn't agree with the overlap's own
+            // best again, so it isn't confirmed this way: it stays in use, unconfirmed. Left so: confirming it here too was
+            // no better on any bench, and this path is where most wrong files called sure came by.)
             val agrees = c != null && clear && abs(c.delayMs - res.delayMs) <= STEADY_AGREE_MS
             if (!agrees && clear && steadyLooks >= STEADY_LOOKS && now - steadyFromMs >= STEADY_FILM_MS && fitsLatest(tl, res.delayMs, from, now)) {
-                candidate = Candidate(res.delayMs, -1, from, now, from).also {
+                val starts = byLineStarts(tl, res.delayMs, from, now)
+                val d = starts.delayMs ?: return decide(Outcome.NOT_SURE, "the same best on $steadyLooks looks, but ${starts.note}")
+                candidate = Candidate(d, -1, from, now, from).also {
                     it.byOnsets = true
                     it.waitTalkMs = LEARN_CONFIRM_TALK_MS
                 }
-                return decide(Outcome.NOT_SURE, "sure once, the same best on $steadyLooks looks")
+                return Decision(Outcome.NOT_SURE, segments, d, now, from, now, res, Double.NaN,
+                    "sure once, the same best on $steadyLooks looks" + if (d != res.delayMs) ", ${starts.note}" else "")
             }
             // A delay put in use (by sentence starts or steady) that this look still points to: kept once the talking
             // since bears it out on its own (looks of the same stretch only repeat the same best), else left waiting.
@@ -925,6 +933,17 @@ class OffsetTracker(
             suspectMs = minOf(freshFromMs, now)
             suspectWhy = Hint.RESYNC
             return decide(Outcome.NOT_SURE, "the delay Resync turned down: only talking from the press on can bring it back")
+        }
+        // Sure by the overlap: where lines start must bear it out, or put it right (lines that stay up after the talking
+        // pull the overlap's best early; see [byLineStarts]).
+        var startsNote = ""
+        if (onset == null && !clean) {
+            val starts = byLineStarts(tl, res.delayMs, from, now)
+            if (starts.delayMs == null) return decide(Outcome.NOT_SURE, starts.note)
+            if (starts.delayMs != res.delayMs) {
+                res = SyncMatcher.Result(starts.delayMs, res.confident, SyncMatcher.rAt(h, lines, starts.delayMs), res.runnerUp, res.z, res.speechMs, res.lines)
+                startsNote = starts.note
+            }
         }
         // Sure, but it doesn't fit the latest talking: the delay before a break inside this stretch. Looks after it. (By
         // sentence starts, the overlap is too weak to tell.)
@@ -966,12 +985,15 @@ class OffsetTracker(
             if (!confirmsAtOnce(tl, res.delayMs, learnCenterMs, learnRangeMs, fits, now)) {
                 // The first delay: confirmed on a little fresh talking, as the subtitles are wrong until it is
                 candidate = Candidate(res.delayMs, -1, from, now, fits).also { if (!clean) it.waitTalkMs = LEARN_CONFIRM_TALK_MS }
-                return decide(Outcome.NOT_SURE, "sure once")
+                return decide(Outcome.NOT_SURE, "sure once" + if (startsNote.isNotEmpty()) ", $startsNote" else "")
             }
             proofFrom = fits
             note = AT_ONCE
         } else if (before.byOnsets && onset == null) {
-            // By sentence starts (or steady) on one look and the overlap, sure, on another: two ways agreeing, kept at once.
+            // By sentence starts (or steady) on one look and the overlap, sure, on another: two ways agreeing. The looks are
+            // mostly of the same stretch, so (as below) the talking since must bear it out too: a wrong file's lines fit
+            // both ways by chance on the same talking (the wrong-file bench).
+            confirmFails(tl, before, res.delayMs, learnCenterMs, learnRangeMs, now)?.let { return decide(Outcome.NOT_SURE, it) }
             note = "by sentence starts, the overlap agreeing"
         } else {
             // Again (by sentence starts too): the look is mostly of the same stretch as the first, the talking before a
@@ -979,13 +1001,80 @@ class OffsetTracker(
             confirmFails(tl, before, res.delayMs, learnCenterMs, learnRangeMs, now)?.let { return decide(Outcome.NOT_SURE, it) }
             if (onset != null) note = "by sentence starts, borne out ($onset)"
         }
+        if (onset == null && !clean) startsElsewhere(tl, res.delayMs, proofFrom, now, learnCenterMs, zRange)?.let {
+            return decide(Outcome.NOT_SURE, "sure, but $it")
+        }
         map.add(Segment(0, res.delayMs))
         candidate = null
         suspectMs = -1
         rejectedMs = null
         checked(tl, res.delayMs, proofFrom, now, exactly = false)
-        return decide(Outcome.LEARNED, note)
+        return decide(Outcome.LEARNED, if (startsNote.isEmpty()) note else listOf(note, startsNote).filter { it.isNotEmpty() }.joinToString(", "))
     }
+
+    /**
+     * A sure delay checked a second way, on its own: where line starts meet sentence starts best, over every shift in
+     * reach of [center] (not only close by, as [byLineStarts] looks), must lie within [STARTS_AGREE_ANYWHERE_MS] of
+     * [delay]. A wrong file's lines fit the overlap by chance now and then; their starts seldom fit at the same shift too.
+     * Too few line starts to tell: it passes (no worse than before). Null when it agrees; else why not, for the log.
+     */
+    private fun startsElsewhere(tl: SpeechTimeline, delay: Long, from: Long, now: Long, center: Long, range: Long): String? {
+        // Lined up against the film's own subtitles: no talking to go by (as [startsContradict]).
+        if (clean) return null
+        val om = SyncMatcher.onsetMatch(tl, lines, from, now, center, range) ?: return null
+        // Any best elsewhere counts against it, clear or not (a flat one too): measured, only a clear best counting gave
+        // back every wrong sure this check stops (seeds 1-8: bumps 14 -> 24), for 3 % more synced. Not sure enough, then.
+        val off = om.delayMs - ONSET_LATE_MS - delay
+        return if (abs(off) > STARTS_AGREE_ANYWHERE_MS) "line starts best elsewhere ($om)" else null
+    }
+
+    /**
+     * Line starts point away from [delay]: enough of them, meeting the talking there clearly less often than at their own
+     * best, and that best more than [STARTS_MOVE_MS] away (closer, the two agree to within the matches' own scatter).
+     */
+    private fun startsPointAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean = pointsAway(om, delay)
+
+    private fun startsContradict(tl: SpeechTimeline, delay: Long, from: Long, now: Long): SyncMatcher.OnsetResult? {
+        if (clean) return null
+        val om = SyncMatcher.onsetMatch(tl, lines, from, now, delay, STARTS_RANGE_MS, STARTS_MIN_ONSETS) ?: return null
+        return om.takeIf { startsPointAway(it, delay) }
+    }
+
+    /**
+     * On talking heard since a first look ([h]), how far its own best within [FRESH_NEAR_MS] lies from [delay], when that's
+     * more than [STARTS_MOVE_MS]; else null. A short look can't tell a delay from one a bumper's worth (0.4–0.6 s) off by
+     * how much it stands out: the peak is that wide. Where the talking since peaks clearly elsewhere, it isn't confirmed.
+     */
+    private fun freshBestOff(h: SyncMatcher.Heard, delay: Long): Long? {
+        val m = SyncMatcher.match(h, lines, delay, FRESH_NEAR_MS)
+        val off = m.delayMs - delay
+        return off.takeIf { abs(it) > STARTS_MOVE_MS && abs(it) < FRESH_NEAR_MS - EDGE_REFINE_MS }
+    }
+
+    /** What [byLineStarts] makes of a delay: the one to go by (null: not borne out yet), and why, for the log. */
+    private class Starts(val delayMs: Long?, val note: String)
+
+    // (The check itself is [lineStarts], for any file's lines: [OtherFiles] puts the delay it picks right by it too.)
+
+    /**
+     * The overlap's sure best [delay] on [from]..[now], beside where lines start ([SyncMatcher.onsetMatch], within
+     * [STARTS_RANGE_MS] of it). The overlap goes by where lines are on screen, ends and all: where lines stay up after the
+     * talking (as real subtitles often do), its best is pulled early, by up to most of the time they stay up (0.4–0.9 s
+     * on made-up films with lines staying up to 0.6–0.9 s, sure at z 4–6). Where lines start isn't pulled: the talking
+     * starts with them. So:
+     *  - line starts standing out clearly within reach, more than [STARTS_MOVE_MS] from [delay]: theirs, less the moment
+     *    talking is heard after it starts ([ONSET_LATE_MS]). Closer than that, the overlap's best is within its usual
+     *    scatter (a tenth of a second or two either way) and is left as it is;
+     *  - else, line starts meeting sentence starts at [delay] (within [STARTS_AGREE_MS]) less than
+     *    [STARTS_SUPPORT_SHARE] as often as at their best close by: not borne out (null); the next look tries again;
+     *  - else (agreeing, or too few to tell): [delay] as it is.
+     * Measured on 693 sure looks of made-up films (seeds 1–8; lines staying up to 0.9 s, bumpers of 0.5–0.6 s): 245
+     * were over 300 ms off. Line starts standing out so were within 300 ms of the truth every time (558 looks) and put
+     * 172 of the 245 right; not bearing out stopped 46 more, and held up 3 of the 448 right looks until the next.
+     * Only ever moves a delay by less than [STARTS_RANGE_MS]: never to another place the search didn't find.
+     */
+    private fun byLineStarts(tl: SpeechTimeline, delay: Long, from: Long, now: Long): Starts =
+        lineStarts(tl, lines, delay, from, now).let { Starts(it.first, it.second) }
 
     // ---- Following it through the film -------------------------------------------
 
@@ -1021,7 +1110,7 @@ class OffsetTracker(
         val seg = map[i]
         val cur = seg.delayMs
         val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return waiting(now)
-        val (res, range) = search(h, cur)
+        var (res, range) = search(h, cur)
         val rHere = SyncMatcher.rAt(h, lines, cur)
         fun decide(o: Outcome, delay: Long, note: String = "", at: Long = now) = Decision(o, segments, delay, at, from, now, res, rHere, note)
 
@@ -1040,6 +1129,15 @@ class OffsetTracker(
                 return decide(Outcome.NOT_SURE, cur, "the delay Resync turned down: only talking from the press on can bring it back")
             }
             rejectedMs = null
+        }
+        // Lines staying up after the talking pull the overlap's best early, sure or not: line starts check it here as
+        // when learning ([byLineStarts]), so a right delay isn't moved to an early one later on.
+        if (!clean) {
+            val starts = byLineStarts(tl, res.delayMs, from, now)
+            if (starts.delayMs == null) return decide(Outcome.NOT_SURE, cur, starts.note)
+            if (starts.delayMs != res.delayMs) {
+                res = SyncMatcher.Result(starts.delayMs, res.confident, SyncMatcher.rAt(h, lines, starts.delayMs), res.runnerUp, res.z, res.speechMs, res.lines)
+            }
         }
         // Judged in the nearer reach only, a match on its own doesn't end the back-off: what it leads to does.
         if (range == RANGE_MS) misses = 0
@@ -1413,6 +1511,8 @@ class OffsetTracker(
         val h = SyncMatcher.heard(tl.speech, tl.heard, frame(c.toMs), frame(now) + 1) ?: return null
         val z = SyncMatcher.zAt(h, lines, c.delayMs, learnCenterMs, learnRangeMs)
         if (z < LOOSE_FRESH_Z || !fitsLatest(tl, c.delayMs, from, now)) return null
+        // The next look's best may be up to [LOOSE_AGREE_MS] off (a bumper's worth): line starts must not say otherwise.
+        if (startsContradict(tl, c.delayMs, from, now) != null || freshBestOff(h, c.delayMs) != null) return null
         map.add(Segment(0, c.delayMs))
         candidate = null
         suspectMs = -1
@@ -1745,6 +1845,39 @@ class OffsetTracker(
     }
 
     companion object {
+        /**
+         * [byLineStarts] for [lines]: the delay to go by (null: line starts don't bear [delay] out yet), and why, for the
+         * log (empty when [delay] stands as it is).
+         */
+        fun lineStarts(tl: SpeechTimeline, lines: SyncMatcher.Lines, delay: Long, from: Long, now: Long): Pair<Long?, String> {
+            val om = SyncMatcher.onsetMatch(tl, lines, from, now, delay, STARTS_RANGE_MS, STARTS_MIN_ONSETS)
+                ?: return delay to ""
+            val clear = om.hits >= STARTS_MIN_HITS && om.z >= STARTS_Z && om.runnerUp <= om.hits * STARTS_RUNNER_UP &&
+                abs(om.delayMs - delay) <= STARTS_RANGE_MS - STARTS_EDGE_MS
+            val byStarts = om.delayMs - ONSET_LATE_MS
+            if (clear && abs(byStarts - delay) > STARTS_MOVE_MS && overlapAllows(tl, lines, byStarts, delay, from, now)) {
+                return byStarts to "put right by where lines start (${SyncMatcher.formatShift(byStarts - delay)}; $om)"
+            }
+            val there = om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS)
+            if (pointsAway(om, delay)) {
+                return null to "line starts don't bear it out ($there met there, $om)"
+            }
+            // (Line starts clear elsewhere, the overlap not fitting there, and not pointing away from it either: the overlap's
+            // is kept. Pointing away, it isn't borne out yet, above.)
+            return delay to ""
+        }
+
+        /** The overlap of [lines] at [byStarts] at least [STARTS_R_SHARE] of its overlap at [delay] on [from]..[now]. */
+        private fun overlapAllows(tl: SpeechTimeline, lines: SyncMatcher.Lines, byStarts: Long, delay: Long, from: Long, now: Long): Boolean {
+            val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(now) + 1) ?: return false
+            val best = SyncMatcher.rAt(h, lines, delay)
+            return best > 0 && SyncMatcher.rAt(h, lines, byStarts) >= best * STARTS_R_SHARE
+        }
+
+        private fun pointsAway(om: SyncMatcher.OnsetResult, delay: Long): Boolean =
+            om.hits >= STARTS_SUPPORT_HITS && abs(om.delayMs - ONSET_LATE_MS - delay) > STARTS_MOVE_MS &&
+                om.hitsNear(delay + ONSET_LATE_MS, STARTS_AGREE_MS) < om.hits * STARTS_SUPPORT_SHARE
+
         /** How far either way of the delay in use a new one is looked for once one is known (and on Resync). */
         const val RANGE_MS = 3 * 60_000L
         /** The nearer reach a change is judged in again when the whole [RANGE_MS] can't call it (see [search]). */
@@ -1778,6 +1911,21 @@ class OffsetTracker(
         private const val ONSET_REFINE_R = 0.15
         // Talking is marked a moment after it starts: sentence starts come out about this much later than the lines'.
         const val ONSET_LATE_MS = 100L
+        // [byLineStarts]: how far either side of the overlap's best line starts are looked at, and what makes them clear.
+        const val STARTS_RANGE_MS = 1_200L
+        /** A sure delay: where line starts fit best over every shift in reach lies within this of it. */
+        const val STARTS_AGREE_ANYWHERE_MS = 300L
+        private const val STARTS_EDGE_MS = 150L
+        private const val STARTS_MIN_ONSETS = 8
+        private const val STARTS_MIN_HITS = 8
+        private const val STARTS_Z = 2.0
+        private const val STARTS_RUNNER_UP = 0.6
+        private const val STARTS_AGREE_MS = 150L
+        private const val STARTS_MOVE_MS = 250L
+        private const val STARTS_SUPPORT_HITS = 6
+        private const val STARTS_SUPPORT_SHARE = 0.75
+        private const val STARTS_R_SHARE = 0.8
+        private const val FRESH_NEAR_MS = 1_000L
         // The quick look after a jump ([quick]): sentence starts within this of the delay in use, on at least this many
         // heard; measured there, the best sits 150–200 ms after the delay itself.
         const val QUICK_RANGE_MS = 4_000L

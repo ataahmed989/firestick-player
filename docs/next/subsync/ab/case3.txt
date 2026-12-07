@@ -1,0 +1,9 @@
+  W5 seed 3 prior 1300: wrong A=learned +26.7 s | heard 0:03:23-0:05:33 | best delay=26680ms sure=true r=0.305 next=0.138 z=4.5 talk=94s lines=32 | segments 0:00:00+26.7 s | B=learned +26.7 s | heard 0:03:23-0:05:33 | best delay=26680ms sure=true r=0.305 next=0.138 z=4.5 talk=94s lines=32 | segments 0:00:00+26.7 s
+W1 blurred prior 0.6-25 s off: runs 144, wrong LEARNED A 0 B 0 (B by backed path 0); learned A 144 B 144; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 0, B backed notes 0; shown-wrong s A 23746 B 23746
+W2 clear prior 1.2-25 s off: runs 60, wrong LEARNED A 0 B 0 (B by backed path 0); learned A 60 B 60; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 0, B backed notes 0; shown-wrong s A 6226 B 6226
+W3 prior on the film's own wrong best: runs 10, wrong LEARNED A 0 B 0 (B by backed path 0); learned A 10 B 10; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 1, B backed notes 1; shown-wrong s A 2535 B 2535
+W4 prior on another film's best (other lines): runs 10, wrong LEARNED A 0 B 0 (B by backed path 0); learned A 0 B 0; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 2, B backed notes 2; shown-wrong s A 0 B 0
+W5 another film's subtitles, saved prior: runs 16, wrong LEARNED A 1 B 1 (B by backed path 0); learned A 1 B 1; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 0, B backed notes 0; shown-wrong s A 0 B 0
+X prior 150-500 ms off (extra, not in totals): runs 84, wrong LEARNED A 0 B 0 (B by backed path 0); learned A 84 B 84; B sooner(>=5s) 0 later(>=5s) 0; B sure-once-backed 8, B backed notes 9; shown-wrong s A 4020 B 4051
+SUMMARY case3 runs=240 wrongA=1 wrongB=1 wrongByBackedB=0
+harness: pairs 324, A backed notes 0, B silent 314 (A==B decisions in 314), B not learned by backed path 323 (same learned time+delay as A in 323)

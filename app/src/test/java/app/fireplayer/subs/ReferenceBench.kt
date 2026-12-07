@@ -115,8 +115,9 @@ class ReferenceBench {
         }
 
         companion object {
-            const val AHEAD_MS = 90_000L
-            const val SPEED = 4
+            // REF_AHEAD_S / REF_SPEED: how far ahead and how fast the film loads (the PGS log on the Max: about 5 s ahead).
+            val AHEAD_MS = (System.getenv("REF_AHEAD_S")?.toLongOrNull() ?: 90L) * 1_000
+            val SPEED = System.getenv("REF_SPEED")?.toLongOrNull() ?: 4L
         }
     }
 
@@ -134,7 +135,7 @@ class ReferenceBench {
 
     @Test
     fun timings() {
-        println("Film's own subtitles (another language), loading 4× until 90 s ahead, ${seeds.count()} episodes each:")
+        println("Film's own subtitles (another language), loading ${Run.SPEED}× until ${Run.AHEAD_MS / 1000} s ahead, ${seeds.count()} episodes each:")
         for ((paceName, pace) in listOf("talky" to FakeFilm.TALKY, "sparse" to FakeFilm.SPARSE)) {
             println(" $paceName episodes")
             val open = ArrayList<Long?>()
@@ -152,6 +153,7 @@ class ReferenceBench {
                 val firstLine = film.lines.first().startMs + 1_300
                 val t = run.playUntil(10 * min) { run.tracker.delayAt(firstLine)?.let { abs(it - 1_300) <= 300 } == true }
                 open += t
+                if (VERBOSE && seed <= 3) println("  seed $seed opening ($t s; first line ${firstLine / 1000} s): " + run.decisions.filter { it.second.outcome != OffsetTracker.Outcome.WAIT }.take(14).joinToString("\n    ") { "${it.first / 1000}: ${it.second}" })
                 openLead += t?.let { (firstLine / 1000) - it }
                 // Skips as on the Max: from 8:20 ten minutes ahead, then five back, then back into the stretch skipped.
                 run.play(8 * min + 20_000)

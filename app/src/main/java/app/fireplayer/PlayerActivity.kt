@@ -140,6 +140,7 @@ import app.fireplayer.subs.FontImport
 import app.fireplayer.subs.MovieHash
 import app.fireplayer.subs.SavedSubtitles
 import app.fireplayer.subs.OpenSubtitles
+import app.fireplayer.subs.OtherFiles
 import app.fireplayer.subs.SubtitleRanker
 import app.fireplayer.subs.Tmdb
 import app.fireplayer.titles.TitleBook
@@ -711,6 +712,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             isVod = { player?.let { !it.isCurrentMediaItemLive && it.duration != C.TIME_UNSET } ?: false },
         )
         autoSync.onMappingChanged = { syncMappingChanged() }
+        // Another downloaded file fits the talking where the one on screen doesn't: switched to, at the delay it fit at.
+        autoSync.onOtherFileFits = { f, delayMs -> switchToFitting(f, delayMs) }
+        // The file on isn't sure and there's no other to try: the next search result, fetched quietly, is.
+        autoSync.wantMoreFiles = { fetchAnotherFile() }
         // A line held back for auto sync is shown once it's lined up (or has waited long enough).
         autoSync.onHoldEnded = { showCues() }
         settingsPanels.onAutoSyncChanged = { autoSync.setOn(prefs.autoSync); followSubtitle() }
@@ -5547,6 +5552,83 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // Which release they were made for (subtitles from the same source start from the last episode's delay).
         val saved = if (file == null || entry == null) null else SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == file.name }
         autoSync.follow(file, entry?.key, saved?.release, saved?.language)
+        // (Only when they differ: a fresh list starts the files' checks over.)
+        val others = if (file == null || entry == null) emptyList() else otherFilesFor(entry, file, saved?.language)
+        if (others != autoSync.otherFiles) autoSync.otherFiles = others
+    }
+
+    // Files switched away from because another fit the talking (video key, file name): not tried again in this session.
+    private val gaveWay = HashSet<Pair<String, String>>()
+
+    /**
+     * The other files downloaded for this video, to be tried against the same talking as [file] while it isn't sure:
+     * the same language, most recently used first. None for a 4K film (no memory spent besides it).
+     */
+    private fun otherFilesFor(entry: Entry, file: File, language: String?): List<File> {
+        if ((player?.videoFormat?.height ?: 0) > 1_100) return emptyList()
+        return SavedSubtitles.forVideo(this, entry.key)
+            .filter { it.file != file.name && (entry.key to it.file) !in gaveWay && (language == null || it.language == null || it.language == language) }
+            .sortedByDescending { it.lastUsed }
+            .map { File(downloadDir(), it.file) }
+            .filter { it.isFile }
+            .take(OtherFiles.MAX)
+    }
+
+    // Videos a file was fetched for quietly ([fetchAnotherFile]): one each per session, to spare the day's downloads.
+    private val fetchedFor = HashSet<String>()
+
+    /**
+     * Downloads the best search result not saved yet for this video, kept but not put on, and offers it to auto sync to try
+     * against the talking. Only after a search here (its results), with downloads to spare ([FETCH_MIN_LEFT]), not for a
+     * 4K film, once per video.
+     */
+    private fun fetchAnotherFile() {
+        val entry = currentEntry() ?: return
+        val file = autoSync.file ?: return
+        if ((player?.videoFormat?.height ?: 0) > 1_100 || entry.key in fetchedFor) return
+        val left = openSubtitles.remaining ?: return
+        if (left < FETCH_MIN_LEFT) return
+        // Only results Find subtitles got for this video (they stay from the last one searched until it's opened again).
+        if (findFor != entry.key) return
+        val saved = SavedSubtitles.forVideo(this, entry.key)
+        val language = saved.firstOrNull { it.file == file.name }?.language
+        // Results for another episode (the search's season or episode changed) aren't this one's.
+        val ep = guideEpisode(entry)
+        val next = findResults.firstOrNull { r ->
+            saved.none { it.fileId == r.result.fileId } && (language == null || r.result.language == language) &&
+                (ep == null || r.result.season <= 0 || (r.result.season == ep.season && r.result.number == ep.number))
+        } ?: return
+        // Once a video, counted only when there's a file to fetch: an ask with nothing to fetch doesn't use up the try.
+        fetchedFor += entry.key
+        val r = next.result
+        val dir = downloadDir().apply { mkdirs() }
+        io.execute {
+            val got = runCatching {
+                openSubtitles.download(r, dir).also { SubtitleRanker.stretch(it, next.stretch) }.let { got ->
+                    val named = File(dir, "${r.fileId}-${got.name}")
+                    if (got.name.startsWith("${r.fileId}-") || !got.renameTo(named)) got else named
+                }
+            }.getOrNull() ?: return@execute
+            handler.post {
+                if (isFinishing || player == null || currentEntry()?.key != entry.key) return@post
+                SavedSubtitles.add(this, entry.key, got, r.language, r.release, r.fileId, on = false)
+                val current = autoSync.file ?: return@post
+                val others = otherFilesFor(entry, current, language)
+                if (others != autoSync.otherFiles) autoSync.otherFiles = others
+            }
+        }
+    }
+
+    private fun switchToFitting(f: File, delayMs: Long) {
+        if (isFinishing || player == null) return
+        val entry = currentEntry() ?: return
+        val s = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == f.name } ?: return
+        autoSync.file?.let { gaveWay += entry.key to it.name }
+        autoSync.startWith(f, delayMs)
+        useSaved(entry, s, quietly = true)
+        // Named by their release group when the file has one ("Switched to Downloaded subtitles" read oddly on the TV).
+        val group = savedRelease(s.file)?.takeIf { it != "Downloaded" }
+        showNotice(if (group != null) "Switched to $group subtitles: they fit the talking" else "Switched to another downloaded file: it fits the talking", 4_000)
     }
 
     /** Where Find subtitles puts the subtitles it downloads. */
@@ -7644,7 +7726,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     /** Puts a subtitle downloaded before back on screen. */
-    private fun useSaved(entry: Entry, s: SavedSubtitles.Saved) {
+    private fun useSaved(entry: Entry, s: SavedSubtitles.Saved, quietly: Boolean = false) {
         val id = savedFiles.entries.firstOrNull { it.value == s.file }?.key
         val option = id?.let { i -> trackOptions(C.TRACK_TYPE_TEXT).firstOrNull { sameId(it, i) } }
         if (option != null) {
@@ -7655,7 +7737,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             pendingExternalSubId?.let { savedFiles[it] = s.file }
             SavedSubtitles.use(this, entry.key, s.file)
             keepChoice(subs = ResumeTracks.Subs.Downloaded(s.file, s.language, entry.key))
-            panel.close()
+            // Switched by auto sync, not from the panel: a panel the viewer has open (another one) stays.
+            if (!quietly) panel.close()
         }
     }
 
@@ -7874,6 +7957,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // ---------------------------------------------------------------------
 
     companion object {
+        /** Downloads left today below which none is spent on a subtitle file nobody chose ([fetchAnotherFile]). */
+        private const val FETCH_MIN_LEFT = 10
         // How far above the controls' info chips the subtitles rest while the controls are up (dp), and how long they
         // take to glide there.
         private const val SUBTITLE_CLEAR_DP = 5f

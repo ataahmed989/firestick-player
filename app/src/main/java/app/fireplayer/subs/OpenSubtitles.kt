@@ -113,12 +113,17 @@ class OpenSubtitles(private val prefs: Prefs) {
         else -> code
     }
 
+    /** Downloads left today, as the last download said (null: none yet this session, or not said). */
+    @Volatile var remaining: Int? = null
+        private set
+
     /** Downloads the subtitle file into [dir] and returns it. */
     fun download(result: Result, dir: File): File {
         ensureLogin()
         val body = JSONObject().put("file_id", result.fileId).toString()
         val json = JSONObject(request("POST", "$base/download", body))
         val remaining = json.optInt("remaining", Int.MIN_VALUE)
+        this.remaining = remaining.takeIf { it != Int.MIN_VALUE }
         val reset = json.optString("reset_time").trim()
         quota = when {
             remaining == Int.MIN_VALUE -> null

@@ -1,0 +1,18 @@
+seed 1 off 150 noise 0.3: shown-wrong s A 0.0 B 0.0; learned A 1130@227 B 1130@227
+    B: not_sure +1.4 s | heard 0:00:04-0:02:01 | best delay=1370ms sure=false r=0.304 next=0.187 z=4.3 talk=80s lines=27 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+seed 1 off -200 noise 0.3: shown-wrong s A 0.0 B 0.0; learned A 1130@227 B 1130@227
+    B: not_sure +1.1 s | heard 0:00:00-0:03:16 | best delay=1140ms sure=false r=0.285 next=0.172 z=4.4 talk=132s lines=45 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+seed 2 off -200 noise 0.3: shown-wrong s A 0.0 B 0.0; learned A 1340@227 B 1340@227
+    B: not_sure +1.2 s | heard 0:00:00-0:02:01 | best delay=1160ms sure=false r=0.327 next=0.242 z=3.8 talk=73s lines=13 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+seed 4 off 150 noise 0.3: shown-wrong s A 0.0 B 0.0; learned A 1290@545 B 1290@545
+    B: not_sure +1.4 s | heard 0:00:00-0:02:16 | best delay=1350ms sure=false r=0.301 next=0.237 z=3.1 talk=84s lines=15 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+seed 7 off 150 noise 0.3: shown-wrong s A 0.0 B 0.0; learned A 1300@212 B 1300@212
+    B: not_sure +1.3 s | heard 0:00:00-0:02:46 | best delay=1310ms sure=false r=0.273 next=0.168 z=3.9 talk=115s lines=35 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+    B: learned +1.3 s | heard 0:00:31-0:03:32 | best delay=1300ms sure=true r=0.334 next=0.172 z=4.9 talk=132s lines=41 | the delay from before agreeing, the next look the same, borne out by the talking since 0:02:46 | segments 0:00:00+1.3 s
+seed 8 off -200 noise 0.3: shown-wrong s A 0.0 B 15.15; learned A 1020@242 B 1020@242
+    B: not_sure +1.0 s | heard 0:00:00-0:02:16 | best delay=990ms sure=false r=0.334 next=0.264 z=4.0 talk=90s lines=13 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+    B: not_sure +1.2 s | heard 0:00:00-0:03:01 | best delay=1240ms sure=false r=0.334 next=0.226 z=4.3 talk=122s lines=19 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+seed 8 off -300 noise 0.3: shown-wrong s A 0.0 B 15.15; learned A 1020@242 B 1020@242
+    B: not_sure +1.0 s | heard 0:00:00-0:02:16 | best delay=990ms sure=false r=0.334 next=0.264 z=4.0 talk=90s lines=13 | sure once, the delay from before agreeing, on each half of the talking too | segments 
+caseX runs with a backed note or a shown difference: 7
+harness: pairs 84, A backed notes 0, B silent 77 (A==B decisions in 77), B not learned by backed path 83 (same learned time+delay as A in 83)
