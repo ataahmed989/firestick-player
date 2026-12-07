@@ -144,7 +144,10 @@ class OffsetTracker(
             result?.let { append(" | best ").append(it) }
             if (!rHere.isNaN()) append(" | in use r=").append("%.3f".format(java.util.Locale.ROOT, rHere))
             if (note.isNotEmpty()) append(" | ").append(note)
-            append(" | segments ").append(segments.joinToString(" ") { "${clock(it.fromMs)}${SyncMatcher.formatShift(it.delayMs)}" })
+            // "0:00:00+0.3 s"; none written "+0.0 s", so it doesn't run into the time.
+            append(" | segments ").append(segments.joinToString(" ") { s ->
+                "${clock(s.fromMs)}${SyncMatcher.formatShift(s.delayMs).let { if (it[0].isDigit()) "+$it" else it }}"
+            })
         }
     }
 

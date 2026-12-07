@@ -5669,14 +5669,17 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     /**
      * The last episode watched of [entry]'s show, when this episode's file like its subtitles is wanted ([LikeLast.wanted]:
      * a downloaded file lined up last time, another episode, none of the film's own subtitles nor one downloaded for it in
-     * that language). Null otherwise.
+     * that language). Null otherwise, and [whyNot] is told why when last episode had a downloaded file.
      */
-    private fun likeLastNow(entry: Entry): LikeLast.Last? {
+    private fun likeLastNow(entry: Entry, whyNot: ((String) -> Unit)? = null): LikeLast.Last? {
         val (show, ep) = likeLastEpisode(entry) ?: return null
         val last = LikeLast.Last.decode(prefs.likeLast(show)) ?: return null
         val embedded = trackOptions(C.TRACK_TYPE_TEXT).filter { !it.external }.map { formatOf(it) }.filter { !forcedish(it) }.map { it.language }
         val saved = SavedSubtitles.forVideo(this, entry.key).map { it.language }
-        return last.takeIf { LikeLast.wanted(it, ep.season, ep.number, embedded, saved) }
+        val why = LikeLast.whyNot(last, ep.season, ep.number, embedded, saved) ?: return last
+        // Without a downloaded file last time, there's nothing to say: that's most episodes.
+        if (last.downloaded) whyNot?.invoke(why)
+        return null
     }
 
     /**
@@ -5723,7 +5726,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val mode = LikeLast.Mode.of(prefs.likeLastMode)
         if (mode == LikeLast.Mode.OFF || !openSubtitles.isConfigured || entry.key in likeLastDone) return
         if (subsChosenFor == entry.key || autoSync.file != null) return
-        val last = likeLastNow(entry) ?: return
+        val last = likeLastNow(entry) { why -> android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not looked for, $why") } ?: return
         // Asked about this episode already (Not now, or no answer): not again when it's played on. Find subtitles still
         // has the file first.
         if (mode == LikeLast.Mode.ASK && prefs.likeLastAsked(show) == "${ep.season}/${ep.number}") {

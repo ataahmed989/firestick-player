@@ -308,9 +308,10 @@ class ReferenceSyncTest {
         val pictures = track(info(picture = true), 300)
         val regular = track(info(language = "de"), 100)
         val covered = 20 * min
-        // Regular before SDH (as asked), text before pictures, the one with most lines among equals; never forced.
+        // Text before pictures (SDH too: as asked), regular before SDH, the one with most lines among equals; never forced.
         assertEquals(regular, ReferenceCues.choose(listOf(forced, sdh, pictures, regular), covered))
-        assertEquals(pictures, ReferenceCues.choose(listOf(forced, sdh, pictures), covered))
+        assertEquals(sdh, ReferenceCues.choose(listOf(forced, sdh, pictures), covered))
+        assertEquals(pictures, ReferenceCues.choose(listOf(forced, pictures), covered))
         assertEquals(sdh, ReferenceCues.choose(listOf(forced, sdh), covered))
         assertEquals(regular, ReferenceCues.choose(listOf(track(info(language = "es"), 60), regular), covered))
         assertNull(ReferenceCues.choose(listOf(forced), covered))
@@ -393,6 +394,73 @@ class ReferenceSyncTest {
             assertEquals("$ranked", listOf("es", "pt", "en", "de"), names)
             assertEquals(ReferenceSync.Strength.WEAK, ranked.last().strength)
             assertTrue("$ranked", ranked.take(2).all { it.strength == ReferenceSync.Strength.STRONG })
+        }
+    }
+
+    @Test
+    fun textComesBeforePictures() {
+        // As on the TV (Korra, a remux): its pictures matched a little better at first (a few more cues loaded) and
+        // Auto took them. Text is taken whenever the film has it, SDH too; pictures only when there's none, or when the
+        // text is a weak match while pictures are a strong one (text for something else).
+        fun r(info: ReferenceCues.Info, s: ReferenceSync.Strength, r: Double = 0.5) = ReferenceSync.Ranked(info, r, 3.0, 0.8, s, 50)
+        val text = ReferenceCues.Info("1", "en", "English", false, false, false)
+        val sdh = ReferenceCues.Info("2", "en", "English SDH", false, true, false)
+        val pictures = ReferenceCues.Info("3", "en", null, false, false, true)
+        val picturesSdh = ReferenceCues.Info("4", "en", "SDH", false, true, true)
+        fun order(vararg ranked: ReferenceSync.Ranked) = ReferenceSync.order(ranked.toList(), listOf("en")).map { it.info.id }
+        val weak = ReferenceSync.Strength.WEAK
+        val fair = ReferenceSync.Strength.FAIR
+        val strong = ReferenceSync.Strength.STRONG
+        assertEquals(listOf("1", "3"), order(r(pictures, fair), r(text, weak)))
+        assertEquals(listOf("2", "3"), order(r(pictures, strong), r(sdh, fair)))
+        assertEquals(listOf("1", "2", "3"), order(r(pictures, fair), r(sdh, weak), r(text, weak)))
+        // Among text, as before: the stronger match, then regular before SDH.
+        assertEquals(listOf("2", "1", "3"), order(r(pictures, fair), r(text, weak), r(sdh, fair)))
+        // Text that's a weak match while pictures are a strong one is for something else (other text still goes first).
+        assertEquals(listOf("3", "1"), order(r(text, weak), r(pictures, strong)))
+        assertEquals(listOf("2", "3", "1"), order(r(text, weak), r(sdh, fair), r(pictures, strong)))
+        // Only pictures: the stronger, then regular before SDH.
+        assertEquals(listOf("4", "3"), order(r(pictures, weak), r(picturesSdh, fair)))
+        assertEquals(listOf("3", "4"), order(r(picturesSdh, fair), r(pictures, fair)))
+        // A kept choice's key says whether it's pictures, whatever the track's name holds.
+        assertTrue(ReferenceCues.Info.isPicturesKey(pictures.key))
+        assertTrue(ReferenceCues.Info.isPicturesKey(picturesSdh.key))
+        assertTrue(ReferenceCues.Info.isPicturesKey(ReferenceCues.Info("5", null, "a|text|b", false, false, true).key))
+        assertFalse(ReferenceCues.Info.isPicturesKey(text.key))
+        assertFalse(ReferenceCues.Info.isPicturesKey(ReferenceCues.Info("6", "en", "pictures|pictures", false, true, false).key))
+        assertFalse(ReferenceCues.Info.isPicturesKey("pictures"))
+    }
+
+    @Test
+    fun theFilmsTextIsRankedBeforeItsPictures() {
+        // Real cues: the film's SDH and pictures, and a text track from another film. The film's text first, then its
+        // pictures; the other film's text (a weak match) after the pictures once they're a strong one.
+        for (seed in 1L..4L) {
+            val film = bumpers(seed)
+            val other = bumpers(seed + 100)
+            val source = EmbeddedCues.Source("film")
+            val tracks = listOf(
+                1 to (ReferenceCues.Info("1", "en", null, false, false, true) to ownTrack(film, seed, "pictures")),
+                2 to (ReferenceCues.Info("2", "en", "English SDH", false, true, false) to ownTrack(film, seed, "sdh")),
+                3 to (ReferenceCues.Info("3", "de", null, false, false, false) to ownTrack(other, seed, "language")),
+            )
+            for ((id, t) in tracks) source.track(id, t.first)
+            source.tracksKnown = true
+            for (at in 0 until 6 * 60 step 1) {
+                val ms = at * 1_000L
+                for ((id, t) in tracks) for (c in t.second) if (c.startMs >= ms && c.startMs < ms + 1_000) {
+                    if (id == 1) {
+                        source.cue(id, c.startMs, null, 1, emptyList())
+                        source.cue(id, c.endMs, null, 0, emptyList())
+                    } else {
+                        source.cue(id, c.startMs, c.endMs - c.startMs, 1, listOf(c.text!!))
+                    }
+                }
+                source.loaded(ms + 1_000)
+            }
+            val ranked = ReferenceSync.rank(source.candidates(), source.covered(), source.loading().second, film.subs, 0, SyncMatcher.RANGE_MS, listOf("en"))
+            println("seed $seed ranked: ${ranked.joinToString("; ")}")
+            assertEquals("$ranked", listOf("2", "1", "3"), ranked.map { it.info.id })
         }
     }
 

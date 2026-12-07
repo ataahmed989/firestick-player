@@ -110,11 +110,7 @@ class ReferenceSync {
 
         /**
          * The film's own [tracks] best first for lining [lines] up against, each with how well it does over the film
-         * loaded ([covered], up to [untilMs]), around [centerMs] ± [rangeMs]. By how strong the match is ([Strength]),
-         * then regular subtitles before SDH before pictures, then the languages in [preferred] (the downloaded
-         * subtitles' own first: their lines are split alike), then the overlap itself, then the file's order. Strength
-         * comes in steps and the language before the exact overlap so the choice doesn't change from one opening to
-         * the next with which lines happen to have loaded.
+         * loaded ([covered], up to [untilMs]), around [centerMs] ± [rangeMs], in [order].
          */
         fun rank(
             tracks: List<EmbeddedCues.Track>,
@@ -140,13 +136,28 @@ class ReferenceSync {
                 }
                 Ranked(t.info, res.r, res.z, coverage, strength, t.count)
             }
+            return order(ranked, preferred)
+        }
+
+        /**
+         * [ranked] best first. Text before pictures, SDH too (its sound notes are left out, and its times are the words'),
+         * unless the text is a weak match while pictures are a strong one (text for something else); then by how strong
+         * the match is ([Strength]), regular subtitles before SDH, the languages in [preferred] (the downloaded
+         * subtitles' own first: their lines are split alike), the overlap itself, and the file's order. Strength comes in
+         * steps and the language before the exact overlap so the choice doesn't change from one opening to the next with
+         * which lines happen to have loaded.
+         */
+        fun order(ranked: List<Ranked>, preferred: List<String>): List<Ranked> {
             fun languageRank(info: ReferenceCues.Info): Int {
                 val lang = info.language?.lowercase()?.substringBefore('-') ?: return preferred.size
                 val i = preferred.indexOfFirst { it.lowercase().substringBefore('-') == lang }
                 return if (i < 0) preferred.size else i
             }
+            val strongPictures = ranked.any { it.info.picture && it.strength == Strength.STRONG }
+            fun pictureLike(r: Ranked) = r.info.picture || (strongPictures && r.strength == Strength.WEAK)
             return ranked.withIndex().sortedWith(
                 compareBy<IndexedValue<Ranked>>(
+                    { if (pictureLike(it.value)) 1 else 0 },
                     { it.value.strength.ordinal },
                     { if (it.value.info.hearingImpaired) 1 else 0 },
                     { if (it.value.info.picture) 1 else 0 },

@@ -85,15 +85,25 @@ object LikeLast {
      * subtitles in that file's language ([embedded]: the languages of its subtitle tracks, forced ones left out), and none
      * was downloaded for it in that language before ([saved]: one an episode, kept on or turned off since).
      */
-    fun wanted(last: Last?, season: Int, number: Int, embedded: List<String?>, saved: List<String?>): Boolean {
-        if (last == null || !last.downloaded || !last.synced) return false
-        if (last.season == season && last.number == number) return false
-        val language = last.language ?: return false
-        if (embedded.any { it != null && primary(it) == primary(language) }) return false
+    fun wanted(last: Last?, season: Int, number: Int, embedded: List<String?>, saved: List<String?>): Boolean =
+        whyNot(last, season, number, embedded, saved) == null
+
+    /** Why this episode's file like last episode's isn't wanted ([wanted]), for the log; null when it is. */
+    fun whyNot(last: Last?, season: Int, number: Int, embedded: List<String?>, saved: List<String?>): String? {
+        if (last == null) return "nothing kept for the show"
+        if (!last.downloaded) return "last episode had no downloaded subtitles"
+        if (!last.synced) return "S${last.season} E${last.number}'s file wasn't lined up"
+        if (last.season == season && last.number == number) return "it's the episode they were for"
+        val language = last.language ?: return "the language of last episode's file isn't known"
+        if (embedded.any { it != null && primary(it) == primary(language) }) return "the film has its own ${named(language)} subtitles"
+        if (saved.any { it != null && primary(it) == primary(language) }) return "${named(language)} subtitles were downloaded for it before"
         // A file whose language isn't known might be it.
-        if (saved.any { it == null || primary(it) == primary(language) }) return false
-        return true
+        if (saved.any { it == null }) return "subtitles were downloaded for it before"
+        return null
     }
+
+    /** A language for people ("English"), or its code when it has no name. */
+    private fun named(code: String): String = Locale.forLanguageTag(primary(code)).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
 
     /**
      * Of [results] (in the order they're shown, best first), the one for exactly [season] and [number] that's the same

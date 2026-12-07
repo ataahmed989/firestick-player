@@ -839,7 +839,8 @@ class AutoSync(
         val speechOnly = choice == SPEECH
         // Even when only listening, the film's own tracks are ranked, for the "Sync with" choice.
         val uri = if (embedded != null) filmUri() else null
-        val trackKey = choice?.takeIf { it != SPEECH } ?: prefs.syncTrack(savedKey())
+        // Auto's own pick from before, unless it was pictures: they're ranked again, so text is taken if the film has it.
+        val trackKey = choice?.takeIf { it != SPEECH } ?: prefs.syncTrack(savedKey())?.takeUnless { ReferenceCues.Info.isPicturesKey(it) }
         val prior = priorMs.takeIf { known.isEmpty() && relearnAtMs == null }
         val preferred = listOfNotNull(subtitleLanguage, prefs.subtitleLanguage.ifEmpty { null }, "en").distinct()
         val ahead = armAhead()

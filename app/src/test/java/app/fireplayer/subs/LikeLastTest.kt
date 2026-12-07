@@ -223,6 +223,19 @@ class LikeLastTest {
         assertFalse(LikeLast.wanted(synced, 2, 4, emptyList(), saved = listOf(null)))
     }
 
+    @Test
+    fun whyNotIsSaid() {
+        // For the log. As on the TV (Korra S2): every episode has its own English subtitles, so none was looked for.
+        assertEquals("the film has its own English subtitles", LikeLast.whyNot(synced, 2, 4, embedded = listOf("ar", "en-US"), saved = emptyList()))
+        assertNull(LikeLast.whyNot(synced, 2, 4, embedded = listOf("ar"), saved = emptyList()))
+        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4, emptyList(), emptyList()))
+        assertEquals("it's the episode they were for", LikeLast.whyNot(synced, 2, 3, emptyList(), emptyList()))
+        assertEquals("English subtitles were downloaded for it before", LikeLast.whyNot(synced, 2, 4, emptyList(), saved = listOf("en")))
+        assertEquals("subtitles were downloaded for it before", LikeLast.whyNot(synced, 2, 4, emptyList(), saved = listOf(null)))
+        assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4, emptyList(), emptyList()))
+        assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4, emptyList(), emptyList()))
+    }
+
     // Kept per show: read back as written, and nothing that can't be read is taken for something it isn't.
 
     @Test

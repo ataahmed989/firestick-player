@@ -296,5 +296,22 @@ unwatched); Iron Man's like-last note "S1 E13, not lined up" (offers nothing). E
 Daredevil S3 E1 and Korra S3 E2 resumed for a moment, Korra last at 9:34, so Continue Watching is as found. Log prune
 list `~! ~1000/!`, kill-all, trim-caches; left on Glass Home; log stream, socat and tailscaled stopped.
 
+### Korra S2: nothing asked or downloaded (7 Dec, 1.0.414)
+The owner's own test was pruned from the log (256 KB buffer). Run again (log: logs/2026-12-07-like-last-korra.log):
+S2 E2 with its downloaded WEB-DL file, lined up against the film's own "English": "S2 E2 kept for the show … lined up
+at 0.0 s". Next episode, E3: no like-last line at all. As designed: Korra's remux has its own English subtitles in every
+episode ("English" text, on by itself, "English SDH", and English pictures), and `LikeLast.wanted` looks only when the
+film has none in the file's language. It said nothing because that check returned quietly; now it logs "like last
+episode's: not looked for, the film has its own English subtitles" (once an episode, only after a downloaded file).
+
+Sync with, also checked on E2: English → Auto lined up in 2 s, Auto → Audio only was listening within 1 s, back to
+English in 2 s. Changing it doesn't pause anything.
+
+Auto now takes the film's own text subtitles before its pictures (`ReferenceSync.order`, `ReferenceCues.choose`), SDH
+included; pictures only when there's no text, or when the text is a weak match while pictures are a strong one (text for
+something else). Auto's earlier pick of pictures isn't kept: ranked again, so text is taken. A track picked by hand is
+kept as it was. Segments in the log: a delay of none reads "0:00:00+0.0 s" (was "0:00:000.0 s"). 2,694 unit tests pass.
+
 ## Next exact step
-Release when the owner says (the fixes after the TV check are in the branch, not in the 1.0.414 test build).
+Ask the owner before the next test build (the fixes after 1.0.414 are in the branch, not on the TV). Release when the
+owner says.
