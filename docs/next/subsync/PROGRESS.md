@@ -346,5 +346,41 @@ its own English.
 Before the release, the unused `LikeLast.wanted` went, its two tests folded into `whyNot`'s. Released as 1.0.420
 (PR #126); the PR's CI ran the whole unit suite.
 
+## Sync audit (7 Dec): lining up by the words, like last episode's by pack and file type
+
+Why Korra synced slowly against its own English subtitles: only their timing was compared (minutes of lines to be
+sure), after waiting for 8 cues, with last episode's +6.4 s in use meanwhile. Now `LineWords` matches the downloaded
+lines to a same-language text track word for word: 3 lines at one delay over 10 s (or 5 lines) are sure.
+`LineWordsFlowTest` (made-up episodes, the film's track with SDH notes, speakers, splits and joins, ±250 ms timing):
+talky episodes sure 1 s after the first line (worst 5 s) loading 4× until 90 s ahead, 11 s (worst 15 s) loading 2×
+until 5 s ahead; sparse 2 s (8) and 17 s (34). Never sure on another episode's file, another language, or across a
+break. Held-out `LineWordsHeldOutTest` 9 of 9 on its one run. Taken up while looking (no 8-cue wait), while a track
+is learning, and while going by the talking; the talking can't drop a track whose words match (a first Check sync
+included); Resync twice or Speech turns the words off.
+
+Measured, not met (film seconds; the TV loads 30-40 s ahead with the Medium buffer, so wall time is about this less
+that lead at best):
+
+| Path | First delay (median / p75) | Sure (median / p75) |
+|---|---|---|
+| Film track by timing (other language, pictures), slow loading, talky | 36 / 51 (worst) | same |
+| Same, sparse | 96 / 126 (worst) | same |
+| Speech, no prior (`SyncSafetyBench` 1-6) | 121 / 151 | 166 / 227 |
+| Speech, clear talking | 106 / 121 | 136 / 166 |
+
+Tried: looking at the talking every 5 s of film while learning (not every 15 s): 5-30 s faster, wrong delays 5 → 14
+of ~800 runs. Rejected. A wrong last-episode delay doesn't slow the film-track path (new `ReferenceBench` rows).
+
+Like last episode's: the file type is kept and compared; the very release (group and source) first, then group,
+uploader, source; the same type breaks ties and qualifies alone. Last episode's delay goes in only for the same pack
+(group or uploader), not for a hash match or a file alike only by source or type. Held-out `LikeLastHeldOut3Test`
+6 of 6 on its one run.
+
+Cleanup from the code audit: the once-a-second look copied every cue of every track to read a count (`mostCues` now);
+word looks skip when no cue loaded since (`cuesLoaded`, replacing an unused version counter); the tracks are ranked
+again only once a delay is found; one filter for usable tracks; an always-on flag, a never-read counter and an unused
+overload gone. Left as they are (no cost): the panel's never-shown `detail` text, test-only hooks.
+
 ## Next exact step
-None: waiting for the owner.
+One TV test build: the words on a Korra episode with its English track (timing lines in the log), when the owner
+isn't watching. Then, if asked: speech and sparse picture tracks need a faster sure rule with its own held-out set.

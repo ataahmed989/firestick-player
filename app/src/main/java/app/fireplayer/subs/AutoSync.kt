@@ -907,7 +907,7 @@ class AutoSync(
     private fun armAhead(): Boolean {
         val e = embedded ?: return false
         val uri = filmUri()
-        if (!LISTEN_AHEAD || uri == null || !isVod()) return false
+        if (uri == null || !isVod()) return false
         // Listening (or about to): what's copied is taken as it comes, nothing waiting is let go for newer. Standing
         // by ends once the job is out ([start]), so the listening thread never sees neither.
         e.ahead.keepNewest = false
@@ -1019,12 +1019,14 @@ class AutoSync(
         var speechFailed = false
         var dropped: String? = null
         // Lining up by the words ([byWords]): when to look next, when it was last logged, the track whose lines were found
-        // to be the file's word for word (the talking can't turn it down), and whether Resync was pressed since (the
-        // viewer says what's in use is wrong: the words neither keep a track nor take one up from then on).
+        // to be the file's word for word (the talking can't turn it down), whether Resync was pressed twice since (the
+        // viewer says what's in use is wrong: the words neither keep a track nor take one up from then on), and the
+        // cues loaded at the last look.
         var wordsAt = 0L
         var wordsLogAt = 0L
         var wordsTrack: String? = null
         var wordsOff = false
+        var wordsSeen = -1
         // What a decision of the delay in use being right was last told for (once per source).
         var keptTold: Basis? = null
         // The sure-once delay last told to the main thread to put in use ([tentative]).
@@ -1404,6 +1406,10 @@ class AutoSync(
          * several (regular and SDH, say), the one with most lines alike, the one picked before among equals.
          */
         fun byWords(current: Job, source: EmbeddedCues.Source): Pair<String, LineWords.Match>? {
+            // Nothing new loaded since the last look: nothing new to find.
+            val loaded = source.cuesLoaded
+            if (loaded == wordsSeen) return null
+            wordsSeen = loaded
             val keys = source.textKeys().filter { !current.trackChosen || it == current.trackKey }
             if (keys.isEmpty() || current.lines.words.size == 0) return null
             val range = maxOf(current.rangeMs, LineWords.RANGE_MS)
@@ -1435,6 +1441,7 @@ class AutoSync(
          * delay its lines say, while nothing is known yet (or only by the talking, which the words outweigh).
          */
         fun takeByWords(current: Job, key: String, m: LineWords.Match) {
+            wordsSeen = -1
             if (mode != Mode.TRACK || trackKey != key) toTrack(current, key, "its lines are the file's, word for word", afresh = mode != Mode.TRACK)
             val tr = tracker ?: return
             val ref = reference ?: return
@@ -1794,10 +1801,8 @@ class AutoSync(
             endCross(if (verdict == CrossCheck.Verdict.UNSURE && urgent) CROSS_RETRY_MS else CROSS_EVERY_MS)
             val twice = verdict == CrossCheck.Verdict.DISAGREES && (urgent || lastVerdict == CrossCheck.Verdict.DISAGREES)
             if (verdict != CrossCheck.Verdict.UNSURE) lastVerdict = verdict
-            if (twice) {
-                dropTrack(current, res, "it disagrees with the speech")
-                return
-            }
+            // Not dropped (its lines are the file's): the check ends as any other.
+            if (twice && dropTrack(current, res, "it disagrees with the speech")) return
             considerTrim(current, tr, res)
             // A little off once: checked again soon, before it's fine-tuned.
             if (trimCandidate != null) crossNext = minOf(crossNext, SystemClock.elapsedRealtime() + CROSS_RETRY_MS)
@@ -1863,6 +1868,7 @@ class AutoSync(
                     wordsLogAt = 0L
                     wordsTrack = null
                     wordsOff = false
+                    wordsSeen = -1
                     keptTold = null
                     toldTentative = null
                     crossing = false
@@ -1909,8 +1915,12 @@ class AutoSync(
                 }?.let { rq ->
                     val tr = tracker
                     val ref = reference
-                    wordsOff = true
-                    wordsTrack = null
+                    // Pressed again soon after: the viewer says what's in use is wrong, so the talking decides. A first
+                    // press only checks it (a track whose lines are the file's stays, whatever the talking says).
+                    if (rq.speech) {
+                        wordsOff = true
+                        wordsTrack = null
+                    }
                     // Listening ahead: the film heard ahead by the press was heard before it, though it's after where it
                     // was pressed, so the delay turned down doesn't come back on that.
                     val heardTo = if (aheadState == Ahead.ON && speechAhead.runFromMs >= 0) speechAhead.edgeMs else -1L
@@ -1955,7 +1965,7 @@ class AutoSync(
                     if (now >= lookAt) {
                         lookAt = now + REFERENCE_CHECK_MS
                         val source = embedded?.source(current.filmUri)
-                        val best = source?.candidates()?.filter { it.info.key != dropped }?.maxOfOrNull { it.count } ?: 0
+                        val best = source?.mostCues(except = dropped) ?: 0
                         // A text track with the file's own lines, word for word: taken up at once, the delay with it.
                         val words = if (source != null && wordsAllowed(current)) byWords(current, source) else null
                         if (words != null) {
@@ -1998,7 +2008,8 @@ class AutoSync(
                                 continue
                             }
                         }
-                        if (now >= rankAt && ranks < RANKS_MAX) {
+                        // Ranked again (for the "Sync with" choice) only once something's found: the first delay comes first.
+                        if (now >= rankAt && ranks < RANKS_MAX && !tr.learning) {
                             rankAt = now + RANK_EVERY_MS
                             ranks++
                             rank(current, source)
@@ -2143,7 +2154,7 @@ class AutoSync(
                     if (now >= rankAt) {
                         rankAt = now + if (ranks == 0) REFERENCE_CHECK_MS * 5 else RANK_EVERY_MS
                         val source = embedded?.source(current.filmUri)
-                        if (source != null && (source.candidates().maxOfOrNull { it.count } ?: 0) >= REFERENCE_MIN_CUES) {
+                        if (source != null && source.mostCues() >= REFERENCE_MIN_CUES) {
                             ranks++
                             rank(current, source)
                         }
@@ -2769,8 +2780,6 @@ class AutoSync(
 
         private const val CANT_HEAR = "Can't listen to this film's sound. Set the delay by hand."
 
-        // Listening ahead ([SpeechAhead]): on for films Media3 reads itself (not live).
-        private const val LISTEN_AHEAD = true
         // Where the film is, for the listening thread, this often.
         private const val BEAT_MS = 1_000L
         // The playhead further than this from where it was a beat ago: playing jumped.
