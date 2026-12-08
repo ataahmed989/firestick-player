@@ -478,6 +478,12 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
 - The notice over the film is worded as the badge, with what to do, as the different-cut one: "These subtitles don't
   seem to fit this video. Try another one in Find subtitles." (5 s); the note under Auto sync ends the same way.
 - "Matched on TMDB: …" ends with a full stop, as the window's other notes do.
+- The release group beside a downloaded file in Subtitles is read as a source's is (`Words.group`): a file named for
+  two episodes ("…S01E11-E12.HDTV.XviD") showed "E12.HDTV.XviD", the text after its last dash; it now shows
+  "Downloaded". The end of an episode range ("-E12") isn't taken for a group anywhere.
+- TV check (1.0.429, Korra's Book 1 E11 copy with Book 2's E11 English file on): the red badge beside it in Subtitles and in Downloaded
+  before (two-line notes "In use" / "English"), the notice 2 min 17 s after the pick, "Matched on TMDB: The Legend of
+  Korra (2012)."
 
 ## Next exact step
 The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
