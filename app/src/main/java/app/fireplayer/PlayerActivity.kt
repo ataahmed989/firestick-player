@@ -5021,7 +5021,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun trackLabel(f: Format, type: Int): String {
         val lang = f.language
         val name = if (lang.isNullOrEmpty() || lang == "und" || lang == C.LANGUAGE_UNDETERMINED) {
-            f.label ?: "Unknown"
+            f.label?.let { ReferenceCues.Info.tidy(it) } ?: "Unknown"
         } else {
             Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH).ifEmpty { lang }
         }
@@ -5031,7 +5031,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (f.roleFlags and C.ROLE_FLAG_COMMENTARY != 0) extras += "Commentary"
         if (type == C.TRACK_TYPE_TEXT && extras.isEmpty()) {
             // Labels like "Signs & Songs" help tell two English tracks apart.
-            val label = f.label
+            val label = f.label?.let { ReferenceCues.Info.tidy(it) }
             if (label != null && !label.equals(name, true) && label.length <= 24) {
                 extras += label
             }
@@ -5539,19 +5539,19 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val inUse = tracks.firstOrNull { it.info.key == autoSync.trackInUse }
         val auto = when {
             // Just the track: the row's value has room for little more, and the list says how well each matches.
-            inUse != null -> "Auto (${inUse.info.name()})"
-            tracks.isNotEmpty() && autoSync.trackInUse == null && autoSync.state != AutoSync.State.LISTENING -> "Auto (audio)"
+            inUse != null -> "Auto · ${inUse.info.name()}"
+            tracks.isNotEmpty() && autoSync.trackInUse == null && autoSync.state != AutoSync.State.LISTENING -> AUTO_AUDIO
             else -> "Auto"
         }
         val keys = listOf<String?>(null) + tracks.map { it.info.key } + AutoSync.SPEECH
-        val options = listOf(auto) + tracks.map { "${it.info.name()}, ${it.strength.label}" } + "Audio only"
+        val options = listOf(auto) + tracks.map { "${it.info.name()} · ${it.strength.label}" } + "Audio only"
         // A track chosen before that this film doesn't have: shown as Auto.
         val selected = keys.indexOf(chosen).let { if (it < 0) 0 else it }
         // With Auto on, what it's using now is ticked as well: the track, or Audio only while it listens to the sound.
         val autoPick = when {
             selected != 0 -> null
             inUse != null -> keys.indexOf(inUse.info.key).takeIf { it > 0 }
-            auto == "Auto (audio)" -> keys.lastIndex
+            auto == AUTO_AUDIO -> keys.lastIndex
             else -> null
         }
         choice("Sync with", options, selected, alsoChecked = autoPick) { i -> autoSync.chooseSyncWith(keys[i]); refreshLabels() }.asSubRow()
@@ -7991,7 +7991,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val entry = currentEntry() ?: return null
         val release = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == file }?.release ?: return null
         val group = release.substringBeforeLast(".srt").substringAfterLast('-').trim()
-        return group.takeIf { it.length in 2..14 && it != release } ?: "Downloaded"
+        // A release group ("-DEMAND"), not the end of a title ("Episode 07 - The Aftermath").
+        return group.takeIf { it.length in 2..14 && it != release && ' ' !in it } ?: "Downloaded"
     }
 
     /** "Breaking.Bad.S02E03.720p.BluRay.x264-DEMAND" → "Breaking Bad S02E03 720p BluRay x264-DEMAND", to wrap nicely. */
@@ -8366,6 +8367,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             val s = total % 60
             return if (h > 0 || long) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
         }
+
+        // Sync with: Auto, going by the sound for now.
+        private const val AUTO_AUDIO = "Auto · audio"
 
         fun formatDelay(us: Long): String {
             val ms = us / 1000

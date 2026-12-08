@@ -33,6 +33,7 @@ class ReferenceCues(val info: Info) {
 
         /** For people: "Spanish", "Spanish (Castilian)", "English SDH", "French (pictures)". */
         fun name(): String {
+            val label = label?.let { tidy(it) }
             val lang = language?.takeIf { it.isNotBlank() && it != "und" }
                 ?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH).takeIf { n -> n.isNotBlank() && n != it } ?: it }
             val base = when {
@@ -55,6 +56,21 @@ class ReferenceCues(val info: Info) {
         companion object {
             /** Whether a track's [key] (one kept as a choice) is a picture track's: its kind is its second last part. */
             fun isPicturesKey(key: String): Boolean = key.split('|').let { it.size >= 4 && it[it.size - 2] == "pictures" }
+
+            /**
+             * A track's label as shown: not in brackets of its own ("[Korra-avatar]" → "Korra-avatar", which reads
+             * better in "Russian (Korra-avatar)"), underscores as spaces. Its key keeps it as the file has it.
+             */
+            fun tidy(label: String): String {
+                var t = label.replace('_', ' ').trim().replace(SPACES, " ")
+                while (t.length > 2 && BRACKETS.any { (a, b) -> t.first() == a && t.last() == b && t.indexOf(b) == t.length - 1 }) {
+                    t = t.substring(1, t.length - 1).trim()
+                }
+                return t.ifEmpty { label.trim() }
+            }
+
+            private val SPACES = Regex("\\s+")
+            private val BRACKETS = listOf('[' to ']', '(' to ')', '{' to '}', '<' to '>')
         }
     }
 

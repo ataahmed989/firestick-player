@@ -399,5 +399,21 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
 - Added for next time: the words now say what they had when nothing was alike (the film's last line against the
   file's nearest), and once when they aren't tried and why (1.0.422).
 
+## Button audit (8 Dec, after 1.0.424)
+
+- **Check sync, Auto sync off/on, Sync with**: one gap found. On a track the words had lined up, the timing could still
+  move the delay away from what the words say (the timing is the weaker of the two there). Now the words have the
+  say on that track: a move or a first delay the timing finds is held as not sure while the words loaded lately say
+  otherwise (`OffsetTracker.wordsSay`), and Check sync answers from those words first (`keptByWords`). A second
+  press still goes by the speech. `ReferenceSyncTest`: kept by the words; the timing alone still moves it.
+- **Sync with changed**: the badge's "Synced in" now times the new choice (it kept the first one's).
+- **Labels**: a track label's own brackets and underscores go ("Russian (Korra-avatar)", not "Russian
+  ([Korra-avatar])"); Sync with reads "Auto · English (BD)", "English (BD) · strong"; a downloaded row no longer takes
+  the end of a title ("Episode 07 - The Aftermath") for a release group. `TrackNamesTest`.
+- **Audio only, first look** (`SyncSafetyBench` 1-6 unchanged: matched 121/151 s, synced 166/227 s): on clear talky
+  episodes the overlap alone is sure at 60-90 s of film, yet the delay goes in at 106-121 s; on sparse ones 12 lines
+  is what holds it (z above 5 from 45-90 s with 5-11 lines). Which of the tracker's checks after the overlap costs
+  the 30-45 s is next, with a held-out set before any rule changes.
+
 ## Next exact step
-None pending. If asked: speech and sparse picture tracks need a faster sure rule with its own held-out set.
+After the next release: the audio-only first look (above); auto sync on a next episode's auto-downloaded file with last\nepisode's delay in; a sign when a downloaded file clearly doesn't fit; Arabic downloaded against the film's English on the TV.
