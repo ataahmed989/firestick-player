@@ -381,6 +381,22 @@ word looks skip when no cue loaded since (`cuesLoaded`, replacing an unused vers
 again only once a delay is found; one filter for usable tracks; an always-on flag, a never-read counter and an unused
 overload gone. Left as they are (no cost): the panel's never-shown `detail` text, test-only hooks.
 
+## TV check (8 Dec, 1.0.421): the words on Korra
+
+Log: `logs/2026-12-08-words-korra-1.0.421.log`.
+
+- **The words work on the TV.** With the film's English (BD) track (its timing alone only a weak match, r≈0.3), the
+  words lined it up at once: 23 lines alike at +1.2 s, sure, 0.1 s after Sync with was set to it; back on Auto, the
+  words came first again: 19 lines alike at +1.3 s, sure, under a second. The Russian track's timing says +1.3 s too;
+  the timing on the English track (+2.4 s) was "not clearly better" and the words' delay stayed.
+- **Timing alone is instant once the film has loaded a while**: a file picked 5 min into S2 E7 was sure in 0.5 s, one
+  picked 50 s into S2 E8 in 0.3 s (the Russian track, strong).
+- **"S2 E6" didn't line up because the stream isn't S2 E6**: its scenes and its own English track are Book 1's
+  (S1 E6; S2 E7 and E8 are S1 E7 and E8). Two S2 E6 files fit neither the film's tracks (no line alike in minutes)
+  nor the talking; auto sync rightly lined nothing up, and like-last then rightly didn't look for E7. The S1 files
+  (Find subtitles, season 1) lined up at once. Like-last can't help on such a stream: it looks for the season shown.
+- Added for next time: the words now say what they had when nothing was alike (the film's last line against the
+  file's nearest), and once when they aren't tried and why (1.0.422).
+
 ## Next exact step
-One TV test build: the words on a Korra episode with its English track (timing lines in the log), when the owner
-isn't watching. Then, if asked: speech and sparse picture tracks need a faster sure rule with its own held-out set.
+None pending. If asked: speech and sparse picture tracks need a faster sure rule with its own held-out set.
