@@ -152,6 +152,10 @@ class StreamParserTest {
         assertEquals("DD", Words.read("Show.S01E01.720p.HDTV.DD5.1.x264").audio)
         assertNull(Words.group("Film.2021.1080p.WEB-DL"))
         assertEquals("NTb", Words.group("Show.S01E01.1080p.WEB-DL.DDP5.1.H.264-NTb[eztv].mkv"))
+        assertEquals("KILLERS", Words.group("Show.S02E11.720p.HDTV.x264-KILLERS"))
+        assertNull(Words.group("Show.S01E11-E12.HDTV.XviD"))
+        assertNull(Words.group("Show.S01E11-E12"))
+        assertNull(Words.group("Show - 1x07 - Episode 07 - The Aftermath"))
         assertEquals(
             Words.sameName("Film.Name.2021.1080p.WEB-DL-GRP[TGx].mkv"),
             Words.sameName("www.Site.org - Film.Name.2021.1080p.WEB-DL-GRP.mkv"),

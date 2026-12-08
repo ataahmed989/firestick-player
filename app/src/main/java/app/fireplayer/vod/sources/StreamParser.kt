@@ -624,6 +624,9 @@ internal object Words {
         return clean.ifEmpty { null }
     }
 
+    // The end of an episode range ("S01E11-E12"), not a group.
+    private val EPISODE = Regex("""(?i)(s\d{1,2})?e\d{1,3}""")
+
     private val NOT_GROUPS = setOf("dl", "rip", "hd", "x", "ma", "ac3", "web", "bit", "264", "265", "sbs", "ou", "p", "aac")
 
     /** The release group at the end of a name ("…H.265-FLUX[TGx]" → "FLUX"); null when there's none. */
@@ -631,7 +634,7 @@ internal object Words {
         val base = TAGS.replace(stripExtension(name.substringAfterLast('/')), "").trim().trimEnd('.', ' ')
         val m = Regex("""-([A-Za-z0-9]{2,20})$""").find(base) ?: return null
         val g = m.groupValues[1]
-        if (g.lowercase(Locale.ROOT) in NOT_GROUPS || g.all { it.isDigit() }) return null
+        if (g.lowercase(Locale.ROOT) in NOT_GROUPS || g.all { it.isDigit() } || EPISODE.matches(g)) return null
         return g
     }
 

@@ -30,6 +30,7 @@ import app.fireplayer.vod.play.SourcesModel
 import app.fireplayer.vod.play.KeptTracks
 import app.fireplayer.vod.play.ResumeTracks
 import app.fireplayer.vod.play.VodFix
+import app.fireplayer.vod.sources.Words
 import app.fireplayer.vod.ui.SourcesPanel
 import android.os.Build
 import android.os.Bundle
@@ -8024,13 +8025,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
     }
 
-    /** The release group a downloaded subtitle was made for ("KILLERS"), shown beside it in Subtitles. */
+    /**
+     * The release group a downloaded subtitle was made for ("KILLERS"), shown beside it in Subtitles: read as a
+     * source's is, so the end of a title ("Episode 07 - The Aftermath") or of a name ("S01E11-E12.HDTV.XviD") isn't one.
+     */
     private fun savedRelease(file: String): String? {
         val entry = currentEntry() ?: return null
         val release = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == file }?.release ?: return null
-        val group = release.substringBeforeLast(".srt").substringAfterLast('-').trim()
-        // A release group ("-DEMAND"), not the end of a title ("Episode 07 - The Aftermath").
-        return group.takeIf { it.length in 2..14 && it != release && ' ' !in it } ?: "Downloaded"
+        return Words.group(release.substringBeforeLast(".srt")) ?: "Downloaded"
     }
 
     /** "Breaking.Bad.S02E03.720p.BluRay.x264-DEMAND" → "Breaking Bad S02E03 720p BluRay x264-DEMAND", to wrap nicely. */
