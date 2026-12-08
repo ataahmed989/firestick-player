@@ -253,6 +253,20 @@ object LineWords {
     }
 
     /**
+     * The start of the last of [film]'s cues before [beforeMs] that is alike one of [index]'s lines at [delayMs] (within
+     * [AGREE_MS]): the last line the film had at that delay. Null when none is.
+     */
+    fun lastAlike(film: List<Line>, index: Index, delayMs: Long, beforeMs: Long): Long? {
+        for (line in film.asReversed()) {
+            if (line.startMs >= beforeMs) continue
+            val e = Entry.of(line.startMs, line.words) ?: continue
+            if (e.tokens.size < 2) continue
+            if (index.within(line.startMs - delayMs - AGREE_MS, line.startMs - delayMs + AGREE_MS).any { alike(e, it) }) return line.startMs
+        }
+        return null
+    }
+
+    /**
      * How a downloaded file goes with the film's own track in its language, over the [film] lines loaded: [distinct] of
      * them worth telling apart; [alike] of those alike the file's lines at one delay, and [akin] ([LineWords.akin]: the
      * same lines in other words too) at one delay, the best of them at [delayMs] (within [MISFIT_RANGE_MS] of the one

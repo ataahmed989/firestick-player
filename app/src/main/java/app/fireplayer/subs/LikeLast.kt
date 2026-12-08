@@ -3,10 +3,11 @@ package app.fireplayer.subs
 import java.util.Locale
 
 /**
- * Subtitles like last episode's: when the last episode watched of a show last had downloaded subtitles on, that auto sync
- * lined up, this episode's file of the same kind (the same release group, source or uploader) is found, put first in Find
- * subtitles, and offered or put on at the start, with last episode's delay in at once. The rules, pure: what's kept of
- * the last episode ([Last]), when to look ([whyNot]) and which file it is ([pick]). The player does the rest.
+ * Subtitles like last episode's: when the last episode watched of a show last had downloaded subtitles on, this
+ * episode's file of the same kind (the same release group, source or uploader, or else file type) is found, put first in
+ * Find subtitles, and offered or put on at the start, with last episode's delay in at once when auto sync lined that
+ * file up and this one is of the same pack ([startDelay]). The rules, pure: what's kept of the last episode ([Last]),
+ * when to look ([whyNot]) and which file it is ([pick]). The player does the rest.
  */
 object LikeLast {
 
@@ -88,6 +89,12 @@ object LikeLast {
         val carriesDelay: Boolean get() = (how == How.GROUP || how == How.UPLOADER) && !result.hashMatch
     }
 
+    /**
+     * The delay [pick] starts from: [last]'s, when auto sync lined last episode's file up and [pick] is of the same pack
+     * ([Pick.carriesDelay]); else null, and it's found afresh. Either way auto sync checks it as the film plays.
+     */
+    fun startDelay(last: Last, pick: Pick): Long? = last.delayMs.takeIf { last.synced && pick.carriesDelay }
+
     /** A subtitle file's type from its [name]'s extension ("srt", "ass", "ssa", "vtt", "sub", "smi"), "" for none of those. */
     fun formatOf(name: String): String =
         name.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in FORMATS }.orEmpty()
@@ -96,13 +103,12 @@ object LikeLast {
 
     /**
      * Why this episode's file like last episode's isn't looked for, for the log; null when it is: the last episode
-     * watched ([last]) last had a downloaded file on, auto sync lined it up, and it was another episode than this one
-     * ([season], [number]). Whatever this episode has of its own, or had downloaded before, it's looked for.
+     * watched ([last]) last had a downloaded file on (lined up by auto sync or not), and it was another episode than this
+     * one ([season], [number]). Whatever this episode has of its own, or had downloaded before, it's looked for.
      */
     fun whyNot(last: Last?, season: Int, number: Int): String? {
         if (last == null) return "nothing kept for the show"
         if (!last.downloaded) return "last episode had no downloaded subtitles"
-        if (!last.synced) return "S${last.season} E${last.number}'s file wasn't lined up"
         if (last.season == season && last.number == number) return "it's the episode they were for"
         if (last.language == null) return "the language of last episode's file isn't known"
         return null

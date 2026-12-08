@@ -485,6 +485,78 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
   before (two-line notes "In use" / "English"), the notice 2 min 17 s after the pick, "Matched on TMDB: The Legend of
   Korra (2012)."
 
+## Bumpers and Rechecking (8 Dec)
+
+The owner: a downloaded file lined up by the film's own subtitles in its language goes out after a long bumper where an
+ad would go (the file is for the cut without them), played through or after a skip past a couple; Rechecking seemed to
+get stuck.
+
+Measured first (`BumperBench`, `BUMPER_BENCH=1`): made-up episodes with bumpers of 12 s to 2½ min spliced in where the
+ads went, the file made for the cut without them, against the film's own subtitles in the file's language (words), in
+another language (their timing only), and with a clip of the episode in the longer bumpers ("coming up"). Before: after
+a skip past two bumpers 5 of 20 never right within 3 min; Rechecking up to 362 s (it only went at 6 min); played
+through, right up to 109 s after the bumper ended; 29-41 lines played at a wrong delay on the timing alone.
+
+Fixed:
+- **The words follow along** (`OffsetTracker.followWords`): on a file lined up by the words, the film's lines loaded
+  in the last 45 s are matched as they load. Sure of another delay: put in at once, from where the film stops fitting
+  the delay before (never before the last line the words found at it). After a skip, sure of the delay in use: the
+  check ends. Bumpers add up, so the words look 10 min either way of the delay in use (was 3).
+- **Check sync** on such a file goes by the film's lines from 20 s before where it was pressed to 60 s after (kept,
+  or the right delay put in at once), then by those loaded lately.
+- **A skip's reach.** After a skip onto film not heard, the film's own subtitles' timing looks 10 min either way until
+  it finds the delay there: two long bumpers skipped put it out of the 3 minutes' reach.
+- **Where a skipped stretch changes.** The change found after a skip past film never heard leaves that stretch open,
+  placed once it's heard, as the change before it was. Placing it needs both sides borne out: on the film's own
+  subtitles, 3 lines and 5 s of talking, and the delay must stand out among all in reach (r ≥ 0.3, z ≥ 3): lines
+  running nearly back to back overlap well at many delays. (Not on the talking: kept as tuned.)
+- **Stretches with no line** (the film's own subtitles only): one of 8 s or more that ends 5 s or more after the file's
+  next line would have started is a bumper: looked at at once, and the delays it implies (the film's first or second
+  line after it is the file's next line or the one after) are tried first.
+- **Rechecking always ends.** After a skip, when nothing keeps or moves the delay within 2 min (was 6), the badge goes
+  back, checked in the loop as well (it was only checked when a look decided something); when the source changes
+  mid-check (another track, or the talking), the old check's badge goes. Check sync's own Rechecking goes after 3 min
+  with "Nothing found to change here." The looks carry on either way.
+
+After (tuning seeds 1-10, 20 episodes each; `docs/next/subsync/bench/bumpers-tuning.txt`):
+
+| | words | timing only | with clips |
+|---|---|---|---|
+| played through: right after the bumper ends | median −66 s, worst −33 s (before it ends) | median −48 s, worst 33 s | worst −26 s |
+| skip past two bumpers: right after | median 5 s, worst 15 s | median 15 s, worst 30 s | worst 15 s |
+| Rechecking after that skip | median 2 s, worst 12 s | median 12 s, worst 27 s | |
+| back before a bumper: right after | median 6 s, worst 12 s | median 20 s, worst 30 s | |
+| Check sync just after a bumper | 0 s | 0 s | |
+| never right within 3 min | 0 | 0 (was 4) | 0 |
+| lines played at a wrong delay | 2 | 3 (was 29-41) | 5 |
+
+Held out, run once (seeds 101-110; clips 201-210): words through worst −33 s, skip worst 10 s, Rechecking 7 s, 0 lines
+wrong; timing only through worst −9 s, skip worst 45 s, Rechecking 42 s, 1 line wrong; clips through −21 s, skip 16 s.
+`BumperTest` (seeds 301-324, not tuned on): 3 of 3. The talking's path is unchanged (`SyncSafetyBench`'s cases don't
+reach any of it).
+
+## Download limit (8 Dec)
+
+The count of downloads left that OpenSubtitles sends back with each download isn't what it allows: it said none were
+left while downloads still worked. It's no longer shown in Find subtitles nor gone by (fetching another file to check
+against stopped below 10 left). Only a download the site refuses stops one, with what the site said (and "Signing in to
+OpenSubtitles failed, so the smaller limit applies." when that's why). An error never carries the file's link.
+
+## Like last episode's: why it didn't ask or download (8 Dec)
+
+- It was only looked for when auto sync had lined last episode's file up. A file auto sync never lined up (a bumper put
+  it out and it stayed unsure, auto sync off, a file that doesn't fit) left the next episode with nothing, said only
+  in the log. Now any downloaded file last on is enough, as the owner asked; last episode's delay goes in at once only
+  when auto sync lined it up and the new file is of the same pack (`LikeLast.startDelay`); else it's found afresh.
+  Either way auto sync checks it as the film plays, by the words first where the film has its own subtitles in the
+  file's language.
+- Every stop is said in the log once an episode: Off in Settings, no OpenSubtitles key, this episode's TMDB match not
+  sure, subtitles chosen already, the question not shown (another window stayed up).
+- A download that fails says why over the film ("Couldn't download subtitles like last episode's: …"), not only in
+  the log.
+- Tests: `LikeLastTest` (looked for after a downloaded file lined up or not; last episode's delay only from one lined
+  up and of the same pack).
+
 ## Next exact step
 The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
 the TV.

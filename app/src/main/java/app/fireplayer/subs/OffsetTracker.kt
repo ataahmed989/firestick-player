@@ -179,6 +179,9 @@ class OffsetTracker(
      */
     var jumpChecks = 0
         private set
+    // On the film's own subtitles, after a jump onto film not heard: looked for as far as [JUMP_RANGE_MS] until found
+    // there (the bumpers skipped can add up to more than [RANGE_MS]).
+    private var jumpReach = false
     var jumpedToMs = -1L
         private set
     // Places the timing may have changed (hints, and where new delays took over): Resync starts from the last one.
@@ -196,6 +199,8 @@ class OffsetTracker(
     private var steadyLooks = 0
     private var steadyFromMs = 0L
     private var quietHintedMs = -1L
+    // The end of the last stretch with no line hinted at ([lookForBreaks]).
+    private var gapHintedMs = -1L
     // Matching in a segment found after a break starts no earlier than its proof did (segment start to film time).
     private val floors = HashMap<Long, Long>()
     // Follow-ups of a hint in a row that weren't sure of anything: after a few, they're spaced out ([spacing]).
@@ -580,6 +585,8 @@ class OffsetTracker(
      */
     fun seeked(toMs: Long, timeline: SpeechTimeline) {
         if (toMs < 0) return
+        // Back before a stretch with no line hinted at: it's looked at again when it comes.
+        if (toMs < gapHintedMs) gapHintedMs = -1
         val f = frame(toMs)
         // A quick look's film ends where the heard film does: landing past film never heard after it (on film heard
         // some other time), its delay isn't that film's, in use or not.
@@ -600,7 +607,7 @@ class OffsetTracker(
                 // Settled quickly, near the delay in use ([quick]); one from a landing before this isn't this film's.
                 endQuick()
                 // (Not on the film's own subtitles: every step looks there, sure on a few lines.)
-                if (!clean) quickFromMs = toMs
+                if (!clean) quickFromMs = toMs else jumpReach = true
             }
         }
     }
@@ -636,6 +643,7 @@ class OffsetTracker(
         floors.clear()
         candidate = null
         tried = null
+        jumpReach = false
         endQuick()
         guessFloorMs = -1
         polishFromMs = -1
@@ -829,8 +837,62 @@ class OffsetTracker(
         tried = null
         suspectMs = -1
         misses = 0
+        jumpReach = false
         verify(fromMs, toMs)
         return Decision(Outcome.KEPT, segments, cur, toMs, fromMs, toMs, null, Double.NaN, note)
+    }
+
+    /**
+     * The words ([LineWords]) say another delay than the one in use: the film's own subtitles in the file's language have
+     * lines alike at [delayMs], sure on their own, the first and last of them at film [fromMs]..[toMs] (a bumper or an
+     * ad cut in before them, or out). Put in at once, as a change the timing found would be, from where the film stops
+     * fitting the delay before (on the track's timing, between the film found right under it and [fromMs]; after a jump
+     * past it, the landing): their lines, word for word, are proof enough. Null when not taken: nothing is known yet
+     * ([learnedByWords] is for that), the delay in use there agrees, or there's no room for another change.
+     */
+    fun movedByWords(tl: SpeechTimeline, delayMs: Long, fromMs: Long, toMs: Long, note: String, afterMs: Long = -1): Decision? {
+        if (map.isEmpty() || toMs <= fromMs || map.size >= MAX_SEGMENTS) return null
+        val i = indexAt(fromMs)
+        val seg = map[i]
+        if (abs(seg.delayMs - delayMs) <= WORDS_AGREE_MS) return null
+        // Not before a line the words found at the delay before ([afterMs]): that line was right as it was.
+        val at = moveAt(tl, i, delayMs, fromMs, toMs).coerceAtMost(fromMs)
+            .let { if (afterMs in it until fromMs) afterMs + 1 else it }
+        if (!put(tl, i, at, delayMs, fromMs, toMs, verified)) return null
+        jumpReach = false
+        candidate = null
+        tried = null
+        suspectMs = -1
+        rejectedMs = null
+        misses = 0
+        sinceCheckMs = 0
+        lastCheckToMs = toMs
+        noteBreak(at)
+        noteOpen(tl, at, seg.fromMs)
+        noteOpenNext(tl, at)
+        joinNeighbours()
+        // A quick look's delay after a jump is the words' to settle now.
+        endQuick()
+        return Decision(Outcome.MOVED, segments, delayAt(at) ?: delayMs, at, fromMs, toMs, null, Double.NaN, note)
+    }
+
+    /**
+     * Lined up by the words ([wordsSay] set): the film's own subtitles' lines loaded lately in the file's language
+     * ([film], loaded from [fromMs] on), looked at as they load. Sure of another delay than the one in use where they
+     * are (a bumper or an ad cut in before them, or a jump past one): put in at once ([movedByWords]), whatever the
+     * timing has found yet. Sure of the delay in use: borne out, and said ([keptByWords]) only for lines past
+     * [confirmFromMs] (a jump being checked there; -1 for none), so the check ends. Null otherwise.
+     */
+    fun followWords(tl: SpeechTimeline, film: List<LineWords.Line>, fromMs: Long, confirmFromMs: Long = -1): Decision? {
+        if (map.isEmpty() || film.size < WORDS_FOLLOW_MIN_LINES) return null
+        val center = delayAt(fromMs) ?: return null
+        val m = LineWords.match(film, lines.words, center, WORDS_FOLLOW_RANGE_MS)?.takeIf { it.sure } ?: return null
+        val cur = delayAt(m.fromMs) ?: return null
+        if (abs(cur - m.delayMs) <= WORDS_AGREE_MS) {
+            return if (confirmFromMs >= 0 && m.toMs > confirmFromMs) keptByWords(m.delayMs, m.fromMs, m.toMs, "borne out by the words: $m") else null
+        }
+        val lastBefore = LineWords.lastAlike(film, lines.words, cur, m.fromMs) ?: -1L
+        return movedByWords(tl, m.delayMs, m.fromMs, m.toMs, "by the words: $m", afterMs = lastBefore)
     }
 
     /** What the words say against a change to [delayMs] over [fromMs]..[toMs] ([wordsSay]): null when they let it. */
@@ -1200,13 +1262,14 @@ class OffsetTracker(
             }
         }
         // Judged in the nearer reach only, a match on its own doesn't end the back-off: what it leads to does.
-        if (range == RANGE_MS) misses = 0
+        if (range >= RANGE_MS) misses = 0
         val shift = abs(res.delayMs - cur)
         if (shift < TUNE_MS) {
             // Right here, to within what anyone sees.
             candidate = null
             suspectMs = -1
             misses = 0
+            jumpReach = false
             checked(tl, cur, from, now, exactly = true)
             return decide(Outcome.KEPT, cur)
         }
@@ -1216,6 +1279,7 @@ class OffsetTracker(
             if (abs(w.delayMs - cur) > WORDS_AGREE_MS) return decide(Outcome.NOT_SURE, cur, "the words say ${SyncMatcher.formatShift(w.delayMs)}")
             suspectMs = -1
             misses = 0
+            jumpReach = false
             // Right where their lines alike are (a break after the last of them is the timing's to find).
             verify(w.fromMs, w.toMs)
             return decide(Outcome.KEPT, cur, "the words say the delay in use (the timing ${SyncMatcher.formatShift(res.delayMs)})")
@@ -1247,12 +1311,12 @@ class OffsetTracker(
         val before = candidate
         // The talking the proof goes by: after the break, not the break itself.
         val proofFrom: Long
-        var note = if (range != RANGE_MS) "$why, $NEAR" else why
+        var note = if (range < RANGE_MS) "$why, $NEAR" else why
         if (before == null || abs(before.delayMs - res.delayMs) > AGREE_MS) {
             val fits = fitStart(tl, res.delayMs, from, now)
             if (!confirmsAtOnce(tl, res.delayMs, cur, range, fits, now)) {
                 candidate = Candidate(res.delayMs, seg.fromMs, from, now, fits)
-                return decide(meanwhile, shown, if (range != RANGE_MS) "sure once, $NEAR" else "sure once")
+                return decide(meanwhile, shown, if (range < RANGE_MS) "sure once, $NEAR" else "sure once")
             }
             proofFrom = fits
             note += ", $AT_ONCE"
@@ -1267,12 +1331,14 @@ class OffsetTracker(
         if (!put(tl, i, at, res.delayMs, proofFrom, now, if (close) exact else verified)) {
             return decide(meanwhile, shown, "goes against a stretch already found right")
         }
+        jumpReach = false
         if (!close) {
             if (proofFrom > at) floors[maxOf(at, seg.fromMs)] = proofFrom
             suspectMs = -1
             rejectedMs = null
             noteBreak(at)
             noteOpen(tl, at, seg.fromMs)
+            noteOpenNext(tl, at)
         }
         joinNeighbours()
         // The stretch reported is the one the proof went by.
@@ -1306,7 +1372,7 @@ class OffsetTracker(
         tried?.let { t ->
             if (t.fromMs < start || t.delayMs == cur) tried = null else return confirmGuess(tl, i, t, now)
         }
-        val tries = guesses(cur, now)
+        val tries = guesses(tl, cur, floor, now)
         if (tries.isEmpty()) return null
         val b = maxOf(start, talkFrom(tl, now, rules.talkMaxMs))
         if (b < 0 || talkingMs(tl, b, now) < rules.talkMs) return null
@@ -1434,12 +1500,14 @@ class OffsetTracker(
     }
 
     /** The delays worth trying first while [cur] is in use at [now] (see [guess]), nearest-to-likely first. */
-    private fun guesses(cur: Long, now: Long): List<Long> {
+    private fun guesses(tl: SpeechTimeline, cur: Long, floor: Long, now: Long): List<Long> {
         val out = ArrayList<Long>()
         fun add(d: Long) {
             val shift = abs(d - cur)
             if (shift >= MIN_SHIFT_MS && shift <= RANGE_MS - EDGE_MS && out.none { abs(it - d) < GUESS_SAME_MS }) out += d
         }
+        // A stretch of the film's own subtitles with no line, far longer than the file's gap there: first.
+        if (clean) for (d in gapGuesses(tl, cur, floor, now)) add(d)
         val jumps = (jumps() + knownJumps)
         for (j in jumps) add(cur + j)
         for (s in map) add(s.delayMs)
@@ -1453,8 +1521,71 @@ class OffsetTracker(
         return out.take(GUESS_MAX)
     }
 
+    /**
+     * On the film's own subtitles: the latest stretches with no line in them ([GAP_GUESS_MIN_MS] or more, loaded all
+     * through) since [floor], latest first, as where each began and ended (film ms), at most [max] of them.
+     */
+    private fun gaps(tl: SpeechTimeline, floor: Long, now: Long, max: Int): List<LongArray> {
+        val out = ArrayList<LongArray>()
+        val lo = frame(maxOf(floor, now - WINDOW_MS))
+        var end = frame(now)
+        while (out.size < max) {
+            val runEnd = tl.speech.previousSetBit(end)
+            if (runEnd < lo) break
+            val runStart = tl.speech.previousClearBit(runEnd) + 1
+            val gapStart = tl.speech.previousSetBit(runStart - 1) + 1
+            if (gapStart <= 0 || gapStart < lo) break
+            val gapMs = (runStart - gapStart) * 10L
+            if (gapMs >= GAP_GUESS_MIN_MS && tl.heard.get(gapStart, runStart).cardinality() * 10L >= gapMs * 9 / 10) {
+                out += longArrayOf(gapStart * 10L, runStart * 10L)
+            }
+            end = runStart - 1
+        }
+        return out
+    }
+
+    /** Where the file's next line after film time [ms] starts, under [delay] (film time); null with none. */
+    private fun nextLineAt(ms: Long, delay: Long): Long? {
+        val starts = lines.starts
+        val k = java.util.Arrays.binarySearch(starts, ms - delay).let { if (it < 0) -it - 1 else it }
+        return starts.getOrNull(k)?.plus(delay)
+    }
+
+    /**
+     * On the film's own subtitles ([gaps]): a stretch with no line far longer than the file's gap there is a bumper or
+     * an ad spliced in, which shifts the lines after it by the difference: the film's first line after it (or its
+     * second: a sound note can come first) is the file's next line after where the stretch began under the delay in
+     * use [cur] (or the one after that). Those delays, the latest stretch's first; where nothing was spliced in, it's
+     * the delay in use itself.
+     */
+    private fun gapGuesses(tl: SpeechTimeline, cur: Long, floor: Long, now: Long): List<Long> {
+        val out = ArrayList<Long>()
+        val last = frame(now)
+        for ((gapStart, gapEnd) in gaps(tl, floor, now, GAP_GUESS_STRETCHES).map { it[0] to it[1] }) {
+            val second = tl.speech.nextSetBit(tl.speech.nextClearBit(frame(gapEnd))).takeIf { it in 0..last }?.let { it * 10L }
+            val next = nextLineAt(gapStart, cur) ?: continue
+            val after = nextLineAt(next + 10, cur)
+            for (line in listOfNotNull(next, after)) {
+                out += gapEnd - (line - cur)
+                if (second != null) out += second - (line - cur)
+            }
+        }
+        return out
+    }
+
     /** Cheap looks at the latest film for signs the timing changed; each only sets where the next match starts. */
     private fun lookForBreaks(tl: SpeechTimeline, now: Long, cur: Long, floor: Long) {
+        // On the film's own subtitles: the latest stretch with no line ended well after the file's next line would have
+        // started there (a bumper spliced in): looked at from where the lines are back, what it shifts tried first.
+        if (clean) {
+            val g = gaps(tl, floor, now, 1).firstOrNull()
+            val next = g?.let { nextLineAt(it[0], cur) }
+            if (g != null && next != null && g[1] > gapHintedMs && g[1] - next >= GAP_HINT_MS) {
+                gapHintedMs = g[1]
+                hint(g[1], Hint.QUIET)
+                return
+            }
+        }
         // No talking for a while where the subtitles expect lines: a silent bumper, a quiet ad, or a cut.
         val lastTalk = tl.speech.previousSetBit(frame(now))
         val quietFrom = maxOf(floor, if (lastTalk < 0) 0L else lastTalk * 10L)
@@ -1736,10 +1867,37 @@ class OffsetTracker(
      * that delay), or null with too little talking there to say.
      */
     private fun supports(tl: SpeechTimeline, from: Long, to: Long, delay: Long): Boolean? {
-        if (to <= from || talkingMs(tl, from, to) < OPEN_TALK_MS) return null
+        if (to <= from || talkingMs(tl, from, to) < if (clean) CLEAN_HALF_TALK_MS else OPEN_TALK_MS) return null
+        if (clean && lines.onScreen(delay, from, to) < CLEAN_HALF_LINES) return null
         val h = SyncMatcher.heard(tl.speech, tl.heard, frame(from), frame(to) + 1) ?: return null
         val m = SyncMatcher.match(h, lines, delay, OPEN_REACH_MS)
-        return abs(m.delayMs - delay) <= GUESS_SLACK_MS && m.r >= MIN_GUESS_R
+        if (abs(m.delayMs - delay) > GUESS_SLACK_MS || m.r < MIN_GUESS_R) return false
+        if (!clean) return true
+        // On the film's own subtitles, lines running nearly back to back overlap well at many delays, so the best near
+        // one proves little: it must stand out among all in reach too (as each half of a match borne out at once must),
+        // else it isn't said yet.
+        return if (m.r >= CLEAN_HALF_R && SyncMatcher.zAt(h, lines, delay, delay, RANGE_MS) >= CLEAN_HALF_Z) true else null
+    }
+
+    /**
+     * A change put in at [at]: when the next one comes right after a stretch never heard (it was found after a jump past
+     * it), where the delay changes in that stretch is open too, placed once it's heard ([refine]). (The landing's own
+     * first moments were heard: a stretch never heard ending that near before the next change counts.)
+     */
+    private fun noteOpenNext(tl: SpeechTimeline, at: Long) {
+        // (Measured on the film's own subtitles only; the talking keeps to what it was tuned on.)
+        if (!clean) return
+        val k = map.indexOfFirst { it.fromMs == at }
+        if (k < 0) return
+        val next = map.getOrNull(k + 1)?.fromMs ?: return
+        if (open.containsKey(next)) return
+        val f = frame(next) - 1
+        val lastUnheard = tl.heard.previousClearBit(f)
+        if (lastUnheard < frame(at) || f - lastUnheard > NEAR_FRAMES) return
+        val gap = maxOf(frame(at), tl.heard.previousSetBit(lastUnheard) + 1)
+        if ((lastUnheard + 1 - gap) * 10L < GAP_MS) return
+        open[next] = gap * 10L
+        openHeard[next] = tl.heard.get(gap, frame(next)).cardinality()
     }
 
     /**
@@ -1854,16 +2012,17 @@ class OffsetTracker(
      * asked of it as of any other.
      */
     private fun search(h: SyncMatcher.Heard, cur: Long): Pair<SyncMatcher.Result, Long> {
-        val wide = SyncMatcher.match(h, lines, cur, RANGE_MS)
-        if (sure(wide, cur, RANGE_MS)) return wide to RANGE_MS
-        if (nearMs <= EDGE_MS) return wide to RANGE_MS
+        val reach = if (jumpReach) JUMP_RANGE_MS else RANGE_MS
+        val wide = SyncMatcher.match(h, lines, cur, reach)
+        if (sure(wide, cur, reach)) return wide to reach
+        if (nearMs <= EDGE_MS) return wide to reach
         val near = SyncMatcher.match(h, lines, cur, nearMs)
         // Only for a change of a second or more: closer than that, the shifts near the delay in use sit on the same
         // peak's shoulder, and neither "sure" nor fresh talking can tell them from it (nor does beating it by enough
         // apply below [SMALL_SHIFT_MS]).
         if (sure(near, cur, nearMs) && abs(near.delayMs - wide.delayMs) <= AGREE_MS &&
             abs(near.delayMs - cur) >= SMALL_SHIFT_MS) return near to nearMs
-        return wide to RANGE_MS
+        return wide to reach
     }
 
     /** Sure by [SyncMatcher], and not at the edge of the shifts tried: a best there is likely a slope up to one beyond. */
@@ -1954,6 +2113,8 @@ class OffsetTracker(
 
         /** How far either way of the delay in use a new one is looked for once one is known (and on Resync). */
         const val RANGE_MS = 3 * 60_000L
+        /** After a jump, on the film's own subtitles: how far either way a change is looked for till found ([search]). */
+        const val JUMP_RANGE_MS = 10 * 60_000L
         /** The nearer reach a change is judged in again when the whole [RANGE_MS] can't call it (see [search]). */
         const val NEAR_MS = 20_000L
         private const val NEAR = "judged near the delay in use"
@@ -1963,6 +2124,14 @@ class OffsetTracker(
         const val MIN_SHIFT_MS = 400L
         /** The words ([wordsSay]) and a delay agree: within the spread of one delay's lines ([LineWords.AGREE_MS] either way). */
         const val WORDS_AGREE_MS = 2 * LineWords.AGREE_MS
+        /**
+         * Following the words ([followWords]): the film loaded lately they're looked at over (a bumper's change is sure
+         * once most of it is past the bumper), the fewest of the film's lines worth a look, and how far either way of
+         * the delay in use a new one is looked for (bumpers add up: a skip past several is minutes off).
+         */
+        const val WORDS_FOLLOW_WINDOW_MS = 45_000L
+        const val WORDS_FOLLOW_MIN_LINES = 3
+        const val WORDS_FOLLOW_RANGE_MS = 10 * 60_000L
         /** How often (film time) the caller steps the tracker: guesses are looked at each time ([guess]). */
         const val STEP_MS = 5_000L
         /** Matching that costs (searching every shift) is looked at no more often than this. */
@@ -2096,6 +2265,12 @@ class OffsetTracker(
         private const val POLISH_TALK_MS = 90_000L
         private const val GUESS_SAME_MS = 300L
         private const val GUESS_MAX = 8
+        // A stretch of the film's own subtitles with no line this long or longer may be a bumper spliced in ([gapGuesses]);
+        // the latest this many such are looked at.
+        private const val GAP_GUESS_MIN_MS = 8_000L
+        private const val GAP_GUESS_STRETCHES = 2
+        // ...and one ending this much after the file's next line would have started there is looked at at once.
+        private const val GAP_HINT_MS = 5_000L
         const val JUMPS_KEPT = 4
         // An ad marked by format changes at both ends lasts this long.
         private const val AD_MIN_MS = 3_000L

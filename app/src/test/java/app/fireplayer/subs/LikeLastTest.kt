@@ -260,15 +260,30 @@ class LikeLastTest {
     private val synced = last("Harbor.Lights.S02E03.720p.WEB.H264-GGEZ")
 
     @Test
-    fun lookedForOnlyAfterADownloadedFileThatSynced() {
+    fun lookedForAfterADownloadedFileWhetherOrNotItWasLinedUp() {
         // Null: looked for. Whatever this episode has of its own (as Korra's English) or had downloaded, it's looked for.
         assertNull(LikeLast.whyNot(synced, 2, 4))
         assertEquals("nothing kept for the show", LikeLast.whyNot(null, 2, 4))
         // The film's own subtitles or none, last time.
         assertEquals("last episode had no downloaded subtitles", LikeLast.whyNot(LikeLast.Last.none(2, 3), 2, 4))
-        // Auto sync never got there (gave up, or a delay set by hand).
-        assertEquals("S2 E3's file wasn't lined up", LikeLast.whyNot(synced.copy(synced = false), 2, 4))
+        // A downloaded file was last on, whether or not auto sync got there (it gave up, or a delay was set by hand).
+        assertNull(LikeLast.whyNot(synced.copy(synced = false), 2, 4))
         assertEquals("the language of last episode's file isn't known", LikeLast.whyNot(synced.copy(language = null), 2, 4))
+    }
+
+    @Test
+    fun lastEpisodesDelayOnlyFromAFileLinedUpAndOfTheSamePack() {
+        val group = LikeLast.Pick(res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ"), LikeLast.How.GROUP, "GGEZ")
+        val uploader = LikeLast.Pick(res("Harbor.Lights.S02E04.720p.WEB.H264", uploader = "subsmith"), LikeLast.How.UPLOADER, "subsmith")
+        val type = LikeLast.Pick(res("Harbor.Lights.S02E04.1080p.WEB.H264-OTHER"), LikeLast.How.FORMAT, "SRT")
+        val forThisFile = LikeLast.Pick(res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ", hash = true), LikeLast.How.GROUP, "GGEZ")
+        assertEquals(1_250L, LikeLast.startDelay(synced, group))
+        assertEquals(1_250L, LikeLast.startDelay(synced, uploader))
+        // Not lined up last time: nothing to start from, it's found afresh.
+        assertNull(LikeLast.startDelay(synced.copy(synced = false), group))
+        // Another kind of file, or one made for this very video: timed its own way.
+        assertNull(LikeLast.startDelay(synced, type))
+        assertNull(LikeLast.startDelay(synced, forThisFile))
     }
 
     @Test

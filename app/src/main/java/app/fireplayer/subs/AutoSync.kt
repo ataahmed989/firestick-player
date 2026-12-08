@@ -490,6 +490,8 @@ class AutoSync(
         if (!byHand && segments.isNotEmpty() && state == State.SYNCED && prefs.autoSync) {
             stopHolding()
             checkingAt = at
+            main.removeCallbacks(checkTimeout)
+            main.postDelayed(checkTimeout, CHECK_SHOW_MS)
             // Undo puts back what was found before this press, and auto sync carries on from it.
             beforeResync = segments
             undoUs = delayUs()
@@ -1048,6 +1050,9 @@ class AutoSync(
         var wordsOff = false
         var wordsSeen = -1
         var wordsNotTriedTold = false
+        // Following the words once lined up by them ([OffsetTracker.followWords]): when to look next, the cues loaded at the last look.
+        var wordsFollowAt = 0L
+        var wordsFollowSeen = -1
         // Whether the file is for this film at all ([lookAtFit]): told either way, where loading had got at the last look
         // (-1: none yet), when to look next, and looks in a row that found other talk.
         var fitTold = false
@@ -1209,6 +1214,9 @@ class AutoSync(
             if (tr !== jumpTracker) {
                 jumpTracker = tr
                 jumpsSeen = tr.jumpChecks
+                // A skip's check on the one before (another track, or the talking, now): its badge goes, else nothing
+                // would end it; this one checks as it goes.
+                if (jumpSince > 0) main.post { jumpChecking(current, false) }
                 jumpSince = 0L
                 toldFitsAt = tr.fitsAtMs
                 // Another tracker: what the last one had quickly found isn't its.
@@ -1528,9 +1536,13 @@ class AutoSync(
             main.post { misfitFound(current, "Its lines aren't in the film's own $name subtitles: they're likely for another episode or version. Try another one in Find subtitles.") }
         }
 
-        /** What the film's own track [key]'s words say over film from..to ([OffsetTracker.wordsSay]): a sure match, or null. */
+        /**
+         * What the film's own track [key]'s words say over film from..to ([OffsetTracker.wordsSay]): a sure match, or null.
+         * Looked for around the delay in use there ([centerMs] before anything is), as far either way as bumpers add up.
+         */
         fun wordsSayer(current: Job, key: String, centerMs: Long): (Long, Long) -> LineWords.Match? = { from, to ->
-            embedded?.source(current.filmUri)?.let { s -> LineWords.match(s.lines(key, from, to), current.lines.words, centerMs, LineWords.RANGE_MS) }
+            val center = tracker?.delayAt(from) ?: centerMs
+            embedded?.source(current.filmUri)?.let { s -> LineWords.match(s.lines(key, from, to), current.lines.words, center, OffsetTracker.WORDS_FOLLOW_RANGE_MS) }
                 ?.takeIf { it.sure }
         }
 
@@ -2037,15 +2049,14 @@ class AutoSync(
                     // Listening ahead: the film heard ahead by the press was heard before it, though it's after where it
                     // was pressed, so the delay turned down doesn't come back on that.
                     val heardTo = if (aheadState == Ahead.ON && speechAhead.runFromMs >= 0) speechAhead.edgeMs else -1L
-                    // On a track lined up by its words: those loaded lately say at once whether the delay in use is right.
-                    val byTheWords = if (mode == Mode.TRACK && tr != null && !rq.speech && wordsTrack != null && wordsTrack == trackKey) {
+                    // On a track lined up by its words: those around where it was pressed say at once whether the delay
+                    // in use is right there (kept), or which is (put in at once); then those loaded lately.
+                    val byTheWords = if (mode == Mode.TRACK && tr != null && ref != null && !rq.speech && wordsTrack != null && wordsTrack == trackKey) {
                         embedded?.source(current.filmUri)?.let { s ->
-                            val (film, from, to) = s.loadedLines(wordsTrack!!, LineWords.WINDOW_MS)
-                            val center = OffsetTracker.delayAt(tr.segments, from) ?: current.centerMs
-                            LineWords.match(film, current.lines.words, center, LineWords.RANGE_MS)?.takeIf { it.sure }
-                                ?.let { m -> tr.keptByWords(m.delayMs, m.fromMs, m.toMs, "checked again by the words: $m")?.also {
-                                    Log.i(TAG, "Resync at ${OffsetTracker.clock(rq.atMs)}: the film's subtitles' words (${OffsetTracker.clock(from)}-${OffsetTracker.clock(to)} loaded) say the delay in use: $m")
-                                } }
+                            val from = maxOf(0L, rq.atMs - CHECK_WORDS_BEFORE_MS)
+                            (tr.followWords(ref.timeline, s.lines(wordsTrack!!, from, rq.atMs + CHECK_WORDS_AFTER_MS), from, confirmFromMs = 0)
+                                ?: s.loadedLines(wordsTrack!!, LineWords.WINDOW_MS).let { (film, a, _) -> tr.followWords(ref.timeline, film, a, confirmFromMs = 0) })
+                                ?.also { Log.i(TAG, "Resync at ${OffsetTracker.clock(rq.atMs)}: by the film's subtitles' words: $it") }
                         }
                     } else null
                     if (byTheWords != null && ref != null) {
@@ -2084,6 +2095,13 @@ class AutoSync(
                             stepAt = played - TRY_EVERY_FRAMES
                         }
                     }
+                }
+
+                // A skip's check said nothing for a while (no decision at all, the film's own subtitles quiet there, say):
+                // the badge goes back to how it was; the looks carry on.
+                if (jumpSince > 0 && SystemClock.elapsedRealtime() - jumpSince > JUMP_CHECK_SHOW_MS) {
+                    jumpSince = 0L
+                    main.post { jumpChecking(current, false) }
                 }
 
                 // Whether the file is for this film at all: by the film's own subtitles in its language, as they load.
@@ -2149,6 +2167,22 @@ class AutoSync(
                             if (words != null) {
                                 takeByWords(current, words.first, words.second)
                                 continue
+                            }
+                        }
+                        // Lined up by the words: the lines loaded lately say at once where a bumper or an ad (or a skip past
+                        // one) put the delay out, before the timing can; after a skip, where they say the delay in use is
+                        // right there, the check ends at once.
+                        if (wordsTrack != null && wordsTrack == trackKey && !wordsOff && now >= wordsFollowAt) {
+                            wordsFollowAt = now + REFERENCE_CHECK_MS
+                            val loaded = source.cuesLoaded
+                            if (loaded != wordsFollowSeen) {
+                                wordsFollowSeen = loaded
+                                val (film, from, _) = source.loadedLines(wordsTrack!!, OffsetTracker.WORDS_FOLLOW_WINDOW_MS)
+                                val d = tr.followWords(ref.timeline, film, from, confirmFromMs = if (jumpSince > 0) tr.jumpedToMs else -1)
+                                if (d != null) {
+                                    if (d.outcome == Outcome.KEPT) keptTold = null
+                                    handle(current, tr, ref.timeline, d, 0)
+                                }
                             }
                         }
                         // Ranked again (for the "Sync with" choice) only once something's found: the first delay comes first.
@@ -2597,6 +2631,18 @@ class AutoSync(
     private var jumpCheckAt = -1L
 
     /**
+     * Check sync's "Rechecking" said nothing for [CHECK_SHOW_MS] (nothing kept or moved the delay there: no lines or
+     * talking enough to go by): the badge goes back, the delay in use staying; the looks carry on.
+     */
+    private val checkTimeout = Runnable {
+        if (checkingAt < 0 || checkingAt == jumpCheckAt || byHand || state != State.SYNCED) return@Runnable
+        Log.i(TAG, "Resync at ${OffsetTracker.clock(checkingAt)}: nothing said in ${CHECK_SHOW_MS / 60_000} min, the delay in use stays")
+        checkingAt = -1
+        detail = "Nothing found to change here. ${syncedText()}"
+        onChanged()
+    }
+
+    /**
      * On the main thread: playing skipped onto film not heard yet, and the timing there is being checked ([on]), or that
      * check took too long to say (the badge goes back to how it was). Check sync's own check isn't taken over.
      */
@@ -2969,7 +3015,12 @@ class AutoSync(
         // A first delay confirmed within this of the one put in use when sure once: right since then.
         private const val TENTATIVE_AGREE_MS = 500L
         // After a skip, "Rechecking" stays up this long at most while no look keeps or moves the delay.
-        private const val JUMP_CHECK_SHOW_MS = 6 * 60_000L
+        private const val JUMP_CHECK_SHOW_MS = 2 * 60_000L
+        // After Check sync, the same (the talking alone can take a couple of minutes to say).
+        private const val CHECK_SHOW_MS = 3 * 60_000L
+        // Check sync on a track lined up by its words: its lines from this long before where it was pressed to this long after.
+        private const val CHECK_WORDS_BEFORE_MS = 20_000L
+        private const val CHECK_WORDS_AFTER_MS = 60_000L
         private val READABLE_PCM = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
 
         /**
