@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The problem badge's red (Rows.Badge.PROBLEM): the darker one on a focused, light pill. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:color="@color/badge_problem_focused" />
+    <item android:color="@color/badge_problem" />
+</selector>

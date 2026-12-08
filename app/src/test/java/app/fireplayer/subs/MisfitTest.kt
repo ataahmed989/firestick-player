@@ -22,15 +22,21 @@ class MisfitTest {
         "Are you okay?", "What happened?", "I'm sorry.", "What do you mean?", "I can't do this.", "Leave me alone.",
         "We need to talk.", "Get out of here.", "Did you hear that?")
 
-    private fun vocabulary(seed: Long, size: Int = 500): List<String> {
+    /** A made-up language's words: syllables of [consonants] and [vowels] (another language: its own vowels, so its own words). */
+    private fun vocabulary(seed: Long, size: Int = 500, consonants: String = "bcdfghklmnprstvwz", vowels: String = "aeiou"): List<String> {
         val rnd = Random(seed)
-        return List(size) { buildString { repeat(1 + rnd.nextInt(3)) { append("bcdfghklmnprstvwz"[rnd.nextInt(17)]).append("aeiou"[rnd.nextInt(5)]) } } }
+        return List(size) { buildString { repeat(1 + rnd.nextInt(3)) { append(consonants[rnd.nextInt(consonants.length)]).append(vowels[rnd.nextInt(vowels.length)]) } } }
     }
 
     private class Line(val startMs: Long, val text: String)
 
-    /** An episode as a file has it: talky (about 13 lines a minute) or sparse (about 5), a fifth of them common lines. */
-    private fun episode(seed: Long, words: List<String>, talky: Boolean, minutes: Int = 20): List<Line> {
+    // The common lines in another language.
+    private val otherCommon = listOf("Ke?", "Vale.", "No sé.", "Adónde vas?", "Hay que irse.", "Gracias.", "Estás bien?",
+        "Qué pasó?", "Lo siento.", "Qué quieres decir?", "No puedo hacerlo.", "Déjame en paz.", "Tenemos que hablar.",
+        "Vete de aquí.", "Oíste eso?")
+
+    /** An episode as a file has it: talky (about 13 lines a minute) or sparse (about 5), a fifth of them [common] lines. */
+    private fun episode(seed: Long, words: List<String>, talky: Boolean, minutes: Int = 20, common: List<String> = this.common): List<Line> {
         val rnd = Random(seed * 13 + 5)
         val out = ArrayList<Line>()
         var t = 3_000L + rnd.nextInt(4_000)
@@ -42,8 +48,11 @@ class MisfitTest {
         return out
     }
 
-    /** The film's own track for [file] at [delayMs]: ±250 ms, sound notes, speakers, some lines split; [reword] of them in other words. */
-    private fun ownTrack(file: List<Line>, delayMs: Long, seed: Long, words: List<String>, reword: Double = 0.0): List<Line> {
+    /**
+     * The film's own track for [file] at [delayMs]: ±250 ms, sound notes, speakers, some lines split; [reword] of them in
+     * other words, and of every line [otherWords] of its words others (another translation: some words the same).
+     */
+    private fun ownTrack(file: List<Line>, delayMs: Long, seed: Long, words: List<String>, reword: Double = 0.0, otherWords: Double = 0.0): List<Line> {
         val rnd = Random(seed * 29 + 11)
         val out = ArrayList<Line>()
         for (l in file) {
@@ -53,6 +62,10 @@ class MisfitTest {
                 // Said another way: two words of it others.
                 val w = text.trimEnd('.', '?', '!').split(' ').toMutableList()
                 repeat(2) { w[rnd.nextInt(w.size)] = words[rnd.nextInt(words.size)] }
+                text = w.joinToString(" ") + "."
+            }
+            if (otherWords > 0) {
+                val w = text.trimEnd('.', '?', '!').split(' ').map { if (rnd.nextDouble() < otherWords) words[rnd.nextInt(words.size)] else it }
                 text = w.joinToString(" ") + "."
             }
             val r = rnd.nextDouble()
@@ -116,6 +129,19 @@ class MisfitTest {
     }
 
     @Test
+    fun theFilmsOwnTalkInOtherWordsFits() {
+        val words = vocabulary(1)
+        for (seed in seeds) for (talky in listOf(true, false)) {
+            val file = episode(seed, words, talky)
+            // Another translation of every line: half its words the same, half others.
+            val f = fit(ownTrack(file, -1_100, seed, words, otherWords = 0.5), file, 15 * min)
+            assertNotNull("seed $seed talky=$talky", f)
+            assertFalse("seed $seed talky=$talky: $f", f!!.different)
+            assertNull("seed $seed talky=$talky: $f", f.unjudged)
+        }
+    }
+
+    @Test
     fun anotherEpisodesFileDoesntFit() {
         val words = vocabulary(1)
         for (seed in seeds) for (talky in listOf(true, false)) {
@@ -145,14 +171,44 @@ class MisfitTest {
     }
 
     @Test
-    fun anotherLanguageDoesntFit() {
+    fun anotherEpisodesFileInOtherWordsDoesntFit() {
         val words = vocabulary(1)
-        val spanish = vocabulary(77)
-        for (seed in seeds) {
-            val film = episode(seed, words, talky = true)
-            val translated = episode(seed, spanish, talky = true)
-            assertTrue("seed $seed", fit(ownTrack(film, 0, seed, words), translated, 10 * min)!!.different)
+        for (seed in seeds) for (talky in listOf(true, false)) {
+            // The film's track another translation of this episode; the file, of another one.
+            val f = fit(ownTrack(episode(seed, words, talky), 700, seed, words, otherWords = 0.5), episode(seed + 100, words, talky), 15 * min)
+            assertTrue("seed $seed talky=$talky: $f", f!!.different)
         }
+    }
+
+    @Test
+    fun anotherLanguageIsntJudged() {
+        val words = vocabulary(1)
+        val spanish = vocabulary(77, vowels = "áéíóúãõ")
+        for (seed in seeds) {
+            // The file (or the film's track) in another language than it says: its lines can't be told alike either way.
+            val film = episode(seed, words, talky = true)
+            val translated = episode(seed, spanish, talky = true, common = otherCommon)
+            val f = fit(ownTrack(film, 0, seed, words), translated, 10 * min)!!
+            assertFalse("seed $seed: $f", f.different)
+            assertNotNull("seed $seed: $f", f.unjudged)
+            val back = fit(ownTrack(translated, 0, seed, spanish), film, 10 * min)!!
+            assertFalse("seed $seed: $back", back.different)
+        }
+    }
+
+    @Test
+    fun aScriptWithoutSpacesIsntJudged() {
+        val han = "的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而能好都然没日于起还发成事只作"
+        fun chinese(seed: Long) = Random(seed).let { rnd ->
+            (0 until 400).map { i ->
+                fun part() = (0 until 3 + rnd.nextInt(5)).map { han[rnd.nextInt(han.length)] }.joinToString("")
+                Line(4_000L + i * 3_000L, "${part()} ${part()}")
+            }
+        }
+        // Two sources of Chinese subtitles: a line is two or three words with no spaces between them, so other
+        // translations of it share nothing.
+        val f = fit(chinese(1), chinese(2), 12 * min)
+        assertTrue("$f", f == null || !f.different && f.unjudged != null)
     }
 
     @Test

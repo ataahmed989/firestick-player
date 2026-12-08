@@ -247,6 +247,15 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     private class MoreItem(val view: View, val value: TextView, val open: () -> Unit)
 
+    /** [R.drawable.ic_misfit] at the More row's text size, in the problem badge's red. */
+    private val misfitMark by lazy {
+        val size = (11 * resources.displayMetrics.scaledDensity).toInt()
+        getDrawable(R.drawable.ic_misfit)!!.mutate().apply {
+            setBounds(0, 0, size, size)
+            setTint(ContextCompat.getColor(this@PlayerActivity, R.color.badge_problem))
+        }
+    }
+
     /** What a track picked by hand was like, to find its match among another episode's tracks. */
     private class TrackWish(val language: String?, val label: String?, val roleFlags: Int, val forced: Boolean, val channels: Int)
 
@@ -407,6 +416,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private lateinit var btnSubs: View
     private lateinit var btnAudio: View
     private lateinit var subsLabel: TextView
+    private lateinit var subsMisfit: View
     private lateinit var audioLabel: TextView
     private lateinit var errorBox: View
     private lateinit var errorHint: TextView
@@ -2848,6 +2858,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         btnSubs = findViewById(R.id.btn_subs)
         btnAudio = findViewById(R.id.btn_audio)
         subsLabel = findViewById(R.id.subs_label)
+        subsMisfit = findViewById(R.id.subs_misfit)
         audioLabel = findViewById(R.id.audio_label)
         errorBox = findViewById(R.id.error_box)
         errorHint = findViewById(R.id.error_hint)
@@ -3978,6 +3989,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         subsLabel.text = subs
         audioLabel.text = audio
         moreItems["subs"]?.value?.text = subs
+        // An error mark on the Subtitles pill (and its More row value) while the file on doesn't fit the video.
+        val misfit = autoSync.misfit != null
+        subsMisfit.visibility = if (misfit) View.VISIBLE else View.GONE
+        moreItems["subs"]?.value?.apply {
+            compoundDrawablePadding = misfitMark.bounds.width() / 3
+            setCompoundDrawablesRelative(if (misfit) misfitMark else null, null, null, null)
+        }
         moreItems["subDelay"]?.value?.text = formatDelay(delays.subtitleUs)
         moreItems["style"]?.value?.text = presets.active().name
         moreItems["audio"]?.value?.text = audio
@@ -5529,7 +5547,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             refresh()
         }
         if (downloaded && prefs.autoSync) {
-            autoSync.misfit?.let { message(it, accent = true) }
+            autoSync.misfit?.let { message(it) }
             // Its value: what the checks made as the film plays last said ("In sync 2m ago").
             row("Check sync", autoSync.checkedText) { autoSync.resync(); refresh() }.asSubRow()
             if (autoSync.undoUs != null) row("Undo last sync") { autoSync.undo(); refresh() }.asSubRow()

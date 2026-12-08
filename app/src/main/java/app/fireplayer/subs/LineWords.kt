@@ -2,6 +2,7 @@ package app.fireplayer.subs
 
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ln
 
 /**
  * Downloaded subtitles lined up against the film's own subtitles in the same language by their words. Timing alone
@@ -43,6 +44,9 @@ object LineWords {
             return out
         }
 
+        /** How much each of the file's words weighs in telling its lines apart ([akin]), and which words it has. */
+        internal val weights: Weights by lazy { Weights(entries) }
+
         /** The words of the line starting nearest [ms] ("" for none), for the log. */
         fun near(ms: Long): String {
             val i = java.util.Arrays.binarySearch(starts, ms).let { if (it < 0) -it - 1 else it }
@@ -54,6 +58,13 @@ object LineWords {
     internal class Entry(val startMs: Long, val tokens: List<String>, val letters: Int) {
         /** Worth telling apart on its own. */
         val distinct: Boolean get() = tokens.size >= 2 && letters >= MIN_LETTERS
+
+        /** Its words, each once. */
+        val set: Set<String> by lazy(LazyThreadSafetyMode.NONE) { tokens.toHashSet() }
+
+        // What its words weigh all told ([Weights.mass]), and by which weights.
+        @JvmField var mass = 0.0
+        @JvmField var massBy: Weights? = null
 
         companion object {
             fun of(startMs: Long, words: String): Entry? {
@@ -114,6 +125,86 @@ object LineWords {
         return common >= NEAR_MIN_COMMON && common >= NEAR_SHARE * l.tokens.size
     }
 
+    /**
+     * A word of a file weighs more the fewer of its lines have it: ln((lines + 1) / (lines with it + 1)). A word every
+     * other line has ("you", "the") tells little; a name or a thing talked of in a few lines, much.
+     */
+    internal class Weights(entries: List<Entry>) {
+        private val weights: HashMap<String, Double>
+        // A word none of its lines has.
+        private val unknown = ln(entries.size + 1.0)
+
+        init {
+            val counts = HashMap<String, Int>()
+            for (e in entries) for (t in e.set) counts.merge(t, 1, Int::plus)
+            weights = HashMap(counts.size * 2)
+            for ((t, n) in counts) weights[t] = ln((entries.size + 1.0) / (n + 1.0))
+        }
+
+        fun of(word: String): Double = weights[word] ?: unknown
+
+        fun has(word: String): Boolean = word in weights
+
+        /** What [e]'s words weigh all told (kept on it). */
+        fun mass(e: Entry): Double {
+            if (e.massBy !== this) {
+                e.mass = e.set.sumOf { of(it) }
+                e.massBy = this
+            }
+            return e.mass
+        }
+    }
+
+    /**
+     * Whether two lines are the same line in other words (another translation, the dub's script: some words the same,
+     * others not): [alike]; or both worth telling apart, and the words they share weigh at least [AKIN_MIN_WEIGHT] and
+     * [AKIN_SHARE] of both lines' words ([Weights], so sharing only "you" and "the" isn't enough). Only for telling whether
+     * a file is for the film at all ([fit]), not for lining it up.
+     */
+    internal fun akin(a: Entry, b: Entry, w: Weights): Boolean {
+        val (small, big) = if (a.set.size <= b.set.size) a.set to b.set else b.set to a.set
+        var shared = 0.0
+        var words = 0
+        for (t in small) if (t in big) {
+            shared += w.of(t)
+            words++
+        }
+        if (words == 0) return false
+        if (a.distinct && b.distinct && shared >= AKIN_MIN_WEIGHT && 2 * shared >= AKIN_SHARE * (w.mass(a) + w.mass(b))) return true
+        return alike(a, b)
+    }
+
+    /**
+     * Whether the film's [lines] read as the same language as the file: [LANGUAGE_SHARE] of their [LANGUAGE_TOP] commonest
+     * words (by how many lines have them) in the file too. A language's commonest words are in any talk in it; another
+     * language has few of them, even one close to it.
+     */
+    internal fun sameLanguage(lines: List<Entry>, index: Index): Boolean {
+        val counts = HashMap<String, Int>()
+        for (e in lines) for (t in e.set) if (t.any { it.isLetter() }) counts.merge(t, 1, Int::plus)
+        val top = counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(LANGUAGE_TOP)
+        return top.isNotEmpty() && top.count { index.weights.has(it.key) } >= LANGUAGE_SHARE * top.size
+    }
+
+    /**
+     * Whether the film's [lines] are mostly written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer,
+     * Myanmar, Tibetan): a "word" is then a phrase, and other words for a line share none of it.
+     */
+    internal fun unspaced(lines: List<Entry>): Boolean {
+        var letters = 0
+        var without = 0
+        for (e in lines) for (t in e.tokens) for (c in t) {
+            if (!c.isLetter()) continue
+            letters++
+            val x = c.code
+            // Thai, Lao, Tibetan, Myanmar; Khmer; kana; CJK ideographs; half-width katakana.
+            if (x in 0x0E00..0x109F || x in 0x1780..0x17FF || x in 0x3040..0x30FF || x in 0x3400..0x9FFF ||
+                x in 0xF900..0xFAFF || x in 0xFF66..0xFF9F
+            ) without++
+        }
+        return without * 3 > letters
+    }
+
     /** Words in both (each counted as often as it's in both). */
     private fun common(a: List<String>, b: List<String>): Int {
         val used = BooleanArray(b.size)
@@ -134,15 +225,19 @@ object LineWords {
      * The delay [film]'s cues (film time) and [index]'s lines (subtitle time) are most alike at, within [rangeMs] of
      * [centerMs] (a line shown that much later is at the film's cue): null when no cue is alike any line.
      */
-    fun match(film: List<Line>, index: Index, centerMs: Long, rangeMs: Long): Match? {
+    fun match(film: List<Line>, index: Index, centerMs: Long, rangeMs: Long): Match? =
+        match(film, index, centerMs, rangeMs, MAX_CANDIDATES, ::alike)
+
+    /** [match] with lines [like] each other, and not one like more than [candidates] lines within reach. */
+    private fun match(film: List<Line>, index: Index, centerMs: Long, rangeMs: Long, candidates: Int, like: (Entry, Entry) -> Boolean): Match? {
         val delays = ArrayList<Long>()
         val cue = ArrayList<Int>()
         val at = ArrayList<Long>()
         for ((k, line) in film.withIndex()) {
             val e = Entry.of(line.startMs, line.words) ?: continue
             if (e.tokens.size < 2) continue
-            val found = index.within(line.startMs - centerMs - rangeMs, line.startMs - centerMs + rangeMs).filter { alike(e, it) }
-            if (found.isEmpty() || found.size > MAX_CANDIDATES) continue
+            val found = index.within(line.startMs - centerMs - rangeMs, line.startMs - centerMs + rangeMs).filter { like(e, it) }
+            if (found.isEmpty() || found.size > candidates) continue
             for (f in found) {
                 delays += line.startMs - f.startMs
                 cue += k
@@ -159,16 +254,19 @@ object LineWords {
 
     /**
      * How a downloaded file goes with the film's own track in its language, over the [film] lines loaded: [distinct] of
-     * them worth telling apart, [alike] of those alike the file's lines at the best delay (at [delayMs]; within
-     * [MISFIT_RANGE_MS] of the one expected). [different]: few alike at any one delay, so other talk: the file is for
-     * another episode or version. Any translation of this one in that language has many alike; a recap of the episode
-     * before has a few, among many more of this one's.
+     * them worth telling apart; [alike] of those alike the file's lines at one delay, and [akin] ([LineWords.akin]: the
+     * same lines in other words too) at one delay, the best of them at [delayMs] (within [MISFIT_RANGE_MS] of the one
+     * expected). [different]: few either way at any one delay, so other talk: the file is for another episode or version.
+     * Any translation of this one in that language has many akin; a recap of the episode before has a few, among many
+     * more of this one's. [unjudged]: why it isn't told at all (never [different]): the film's lines read as another
+     * language than the file's, or are written without spaces between words.
      */
-    class Fit(val distinct: Int, val alike: Int, val delayMs: Long?) {
-        val different: Boolean get() = alike <= maxOf(MISFIT_MAX_ALIKE, distinct / MISFIT_SHARE_DIV)
+    class Fit(val distinct: Int, val alike: Int, val delayMs: Long?, val akin: Int = alike, val unjudged: String? = null) {
+        val different: Boolean get() = unjudged == null && maxOf(alike, akin) <= maxOf(MISFIT_MAX_ALIKE, distinct / MISFIT_SHARE_DIV)
 
-        override fun toString() = "$alike of the film's $distinct lines alike" +
-            (delayMs?.let { " (at ${SyncMatcher.formatShift(it)})" } ?: "") + if (different) ", other talk" else ""
+        override fun toString() = unjudged?.let { "not told ($it, $distinct lines)" } ?: ("$alike of the film's $distinct lines alike" +
+            (if (akin > alike) ", $akin akin" else "") + (delayMs?.let { " (at ${SyncMatcher.formatShift(it)})" } ?: "") +
+            if (different) ", other talk" else "")
     }
 
     /**
@@ -179,8 +277,14 @@ object LineWords {
     fun fit(film: List<Line>, index: Index, centerMs: Long): Fit? {
         val distinct = film.mapNotNull { Entry.of(it.startMs, it.words) }.filter { it.distinct }
         if (distinct.size < MISFIT_LINES || distinct.maxOf { it.startMs } - distinct.minOf { it.startMs } < MISFIT_SPAN_MS) return null
+        if (unspaced(distinct)) return Fit(distinct.size, 0, null, unjudged = "written without spaces between words")
+        if (!sameLanguage(distinct, index)) return Fit(distinct.size, 0, null, unjudged = "the film's lines read as another language")
         val m = match(film, index, centerMs, MISFIT_RANGE_MS)
-        return Fit(distinct.size, m?.lines ?: 0, m?.delayMs)
+        val strict = Fit(distinct.size, m?.lines ?: 0, m?.delayMs)
+        if (!strict.different) return strict
+        val w = index.weights
+        val loose = match(film, index, centerMs, MISFIT_RANGE_MS, AKIN_CANDIDATES) { a, b -> akin(a, b, w) } ?: return strict
+        return if (loose.lines > strict.alike) Fit(distinct.size, strict.alike, loose.delayMs, loose.lines) else strict
     }
 
     /**
@@ -237,6 +341,14 @@ object LineWords {
     private const val MISFIT_SHARE_DIV = 10
     /** How far either way of the delay expected a file's lines are looked for when telling whether it fits at all. */
     const val MISFIT_RANGE_MS = 10 * 60_000L
+    // The same line in other words ([akin]): the words both have weigh this much, and this share of both lines' words.
+    private const val AKIN_MIN_WEIGHT = 2.5
+    private const val AKIN_SHARE = 0.4
+    // A line akin more than this many within reach: which one can't be told.
+    private const val AKIN_CANDIDATES = 3
+    // The same language: this share of the film's lines' commonest words, this many of them, in the file too.
+    private const val LANGUAGE_TOP = 15
+    private const val LANGUAGE_SHARE = 0.7
     // Sure: this many lines spread over this much film, or this many in any case; the next best at most 1/this as many.
     private const val MIN_LINES = 3
     private const val MIN_SPAN_MS = 10_000L

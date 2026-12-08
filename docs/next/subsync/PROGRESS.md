@@ -433,5 +433,30 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
   held-out `MisfitHeldOutTest` 9 of 9 on its one run (English-like talk, the film's own file 70-100% alike, other
   episodes, the episode before past its recap, another show: 1-2 alike).
 
+## Doesn't fit: lines in other words count, other languages aren't judged (8 Dec)
+
+- **TV (1.0.427, Korra Book 1 ch. 9).** The Book 2 ch. 9 file: 1 of 57, then 1 of 78 lines alike: "Doesn't fit" about
+  5 minutes after it was picked (the Subtitles list, the red badge, the note, the notice). The right file: last
+  episode's +6.4 s in at once, 103 of 105 lines alike, the words' −0.1 s (23 lines) sure in 0.5 s.
+- **Looks.** The note under Auto sync subtitles is white; the Subtitles pill (and the More row's Subtitles) shows an
+  error mark while the file doesn't fit: a disc with its "!" cut out, in the problem badge's red (darker on the
+  focused pill, as the badge is on a focused row).
+- **Not strict** (`LineWords.akin`, only for telling whether a file fits): the same line in other words counts. Words
+  weigh by how few of the file's lines have them (ln((lines + 1) / (lines with it + 1))); two lines are akin when the
+  words both have weigh 2.5 or more and 0.4 of both lines' words. "Doesn't fit" only with few alike *and* few akin at
+  any one delay.
+- **Never another language.** Only the film's tracks in the file's language were ever looked at; now a track whose 15
+  commonest words aren't 70% in the file reads as another language (a mislabelled track or file), and lines mostly in
+  scripts written without spaces (Chinese, Japanese, Thai...) aren't judged either: "not told", and no more looks.
+- **Tests.** `MisfitTest` 11 of 11 (new: the film's talk with half its words others fits, another episode's in other
+  words doesn't, a script without spaces isn't judged; another language now isn't judged; its made-up second
+  language got its own vowels: built from the first one's syllables it shared their commonest words, as no real
+  language does). Held-out `MisfitLooseHeldOutTest` 13 of 13 on its one run: half or two thirds of the words others
+  fit (L3 by 66 akin), other episodes 2-3 akin, a Spanish file, Spanish against Portuguese, Japanese: not told.
+  `MisfitHeldOutTest` still 9 of 9. A look on a busy wrong file: 59 ms (desktop JVM); looks stop once told.
+- **Known limit, left as is:** a file whose first minutes are alike (the episode before's last scene played again at
+  the start) can read as fitting at the first look, and looks stop there. Telling it would make the rule stricter.
+
 ## Next exact step
-After the next release: the audio-only first look (above); auto sync on a next episode's auto-downloaded file with last\nepisode's delay in; a sign when a downloaded file clearly doesn't fit; Arabic downloaded against the film's English on the TV.
+Test build on the TV: the error mark and the white note on a file that doesn't fit; then Arabic downloaded against the
+film's English (how soon it's lined up); the audio-only first look (above).

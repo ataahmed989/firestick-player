@@ -1485,8 +1485,10 @@ class AutoSync(
         /**
          * Whether the file is for this film at all, by the film's own text tracks in its language ([LineWords.fit], over
          * the last [FIT_WINDOW_MS] loaded): looked at each time [FIT_EVERY_MS] more film has loaded, until it's told. One
-         * track with its lines alike enough: it fits. Each such track with other talk on [MISFIT_LOOKS] looks in a row:
-         * it doesn't ([misfitFound]). Not looked at with the file's language unknown, or no such track.
+         * track with its lines alike enough (or the same lines in other words): it fits. Each such track with other talk
+         * on [MISFIT_LOOKS] looks in a row: it doesn't ([misfitFound]). Never for another language: not looked at with the
+         * file's language unknown or no track in it, and a track whose lines read as another language (or are written
+         * without spaces between words) isn't judged by.
          */
         fun lookAtFit(current: Job, source: EmbeddedCues.Source) {
             if (fitTold) return
@@ -1505,7 +1507,13 @@ class AutoSync(
             }
             if (told.isEmpty()) return
             fitLoadedTo = to
-            val fit = told.firstOrNull { !it.second.different }
+            val judged = told.filter { it.second.unjudged == null }
+            if (judged.isEmpty()) {
+                fitTold = true
+                Log.i(TAG, "the file isn't judged by the film's own subtitles: " + told.joinToString("; ") { "${it.first}: ${it.second}" })
+                return
+            }
+            val fit = judged.firstOrNull { !it.second.different }
             if (fit != null) {
                 fitTold = true
                 misfitLooks = 0
@@ -1513,7 +1521,7 @@ class AutoSync(
                 return
             }
             misfitLooks++
-            Log.i(TAG, "the file and the film's own subtitles in its language (look $misfitLooks): " + told.joinToString("; ") { "${it.first}: ${it.second}" })
+            Log.i(TAG, "the file and the film's own subtitles in its language (look $misfitLooks): " + judged.joinToString("; ") { "${it.first}: ${it.second}" })
             if (misfitLooks < MISFIT_LOOKS) return
             fitTold = true
             val name = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { lang }
