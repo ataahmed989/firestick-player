@@ -158,6 +158,32 @@ object LineWords {
     }
 
     /**
+     * How a downloaded file goes with the film's own track in its language, over the [film] lines loaded: [distinct] of
+     * them worth telling apart, [alike] of those alike the file's lines at the best delay (at [delayMs]; within
+     * [MISFIT_RANGE_MS] of the one expected). [different]: few alike at any one delay, so other talk: the file is for
+     * another episode or version. Any translation of this one in that language has many alike; a recap of the episode
+     * before has a few, among many more of this one's.
+     */
+    class Fit(val distinct: Int, val alike: Int, val delayMs: Long?) {
+        val different: Boolean get() = alike <= maxOf(MISFIT_MAX_ALIKE, distinct / MISFIT_SHARE_DIV)
+
+        override fun toString() = "$alike of the film's $distinct lines alike" +
+            (delayMs?.let { " (at ${SyncMatcher.formatShift(it)})" } ?: "") + if (different) ", other talk" else ""
+    }
+
+    /**
+     * [Fit] of the film's [film] lines (its own track, in the file's language) and the file's [index], around [centerMs];
+     * null while there's too little to tell from: fewer than [MISFIT_LINES] lines worth telling apart, or over less
+     * than [MISFIT_SPAN_MS] of film.
+     */
+    fun fit(film: List<Line>, index: Index, centerMs: Long): Fit? {
+        val distinct = film.mapNotNull { Entry.of(it.startMs, it.words) }.filter { it.distinct }
+        if (distinct.size < MISFIT_LINES || distinct.maxOf { it.startMs } - distinct.minOf { it.startMs } < MISFIT_SPAN_MS) return null
+        val m = match(film, index, centerMs, MISFIT_RANGE_MS)
+        return Fit(distinct.size, m?.lines ?: 0, m?.delayMs)
+    }
+
+    /**
      * Of the pairs in [order] (by delay), the stretch of delays at most twice [AGREE_MS] wide with the most cues: its
      * middle delay, how many cues, and where the first and last of them start.
      */
@@ -203,6 +229,14 @@ object LineWords {
     const val AGREE_MS = 300L
     // Another delay: further than this.
     private const val APART_MS = 1_000L
+    // A file for another episode or version ([fit]): judged on this many of the film's lines worth telling apart, over this
+    // much film; other talk when at most this many of them (or this share) are alike at any one delay.
+    private const val MISFIT_LINES = 40
+    private const val MISFIT_SPAN_MS = 4 * 60_000L
+    private const val MISFIT_MAX_ALIKE = 2
+    private const val MISFIT_SHARE_DIV = 10
+    /** How far either way of the delay expected a file's lines are looked for when telling whether it fits at all. */
+    const val MISFIT_RANGE_MS = 10 * 60_000L
     // Sure: this many lines spread over this much film, or this many in any case; the next best at most 1/this as many.
     private const val MIN_LINES = 3
     private const val MIN_SPAN_MS = 10_000L

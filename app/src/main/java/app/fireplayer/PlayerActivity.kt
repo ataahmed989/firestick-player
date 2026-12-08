@@ -720,6 +720,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         autoSync.wantMoreFiles = { fetchAnotherFile() }
         // Lined up: kept for the show, so its next episode can have subtitles like these (LikeLast).
         autoSync.onSynced = { noteLikeLast() }
+        // The file on clearly isn't for this video: said over the film once, and in the windows (the Subtitles one too).
+        autoSync.onMisfit = {
+            showNotice("These subtitles don't seem to match this video", 4_000)
+            if (panel.isOpen) panel.refresh()
+        }
         // A line held back for auto sync is shown once it's lined up (or has waited long enough).
         autoSync.onHoldEnded = { showCues() }
         settingsPanels.onAutoSyncChanged = { autoSync.setOn(prefs.autoSync); followSubtitle() }
@@ -5430,8 +5435,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         row("Off", checked = !anySelected) { subtitlesOff(); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
         header("Other subtitles")
         other.forEach { o ->
-            // A downloaded one says which release it was made for.
-            val release = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)?.let { savedRelease(it) }
+            // A downloaded one says which release it was made for; the one on, when it clearly isn't for this video, says so.
+            val release = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)?.let {
+                if (o.selected && autoSync.misfit != null && it == autoSync.file?.name) "Doesn't fit" else savedRelease(it)
+            }
             row(o.label, release, checked = o.selected) { chooseTrack(o); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
         }
         // Named as the window it opens, over this one (Back comes back here).
@@ -5478,14 +5485,16 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
      * Auto sync in the Subtitle delay window: its state as a badge, like the ones in Settings. "Processing" (gray) while
      * it looks; "Matched in 3 s" (lighter blue) once a delay it's sure of is in use and being confirmed; "Synced in 3 s"
      * (blue) once it's confirmed; "Rechecking" (lighter blue) after Check sync until it's checked; "Off", "Not synced"
-     * (gray). Then Check sync and Undo last sync. Pressing the badge's row turns it on or off: off, nothing moves the delay
-     * any more and it stays as it is.
+     * (gray); "Doesn't fit" (red) when the file clearly isn't for this video, with why under it. Then Check sync and Undo
+     * last sync. Pressing the badge's row turns it on or off: off, nothing moves the delay any more and it stays as it is.
      */
     private fun renderAutoSync(panel: SidePanel) = with(panel) {
         val downloaded = autoSync.file != null
         val (badge, style) = when {
             !prefs.autoSync -> "Off" to Rows.Badge.INACTIVE
             !downloaded -> "Off" to Rows.Badge.INACTIVE
+            // Clearly not for this video: said first, whatever lining up made of it.
+            autoSync.misfit != null -> "Doesn't fit" to Rows.Badge.PROBLEM
             else -> {
                 // How far the look in hand is towards its next step ("Processing 40%"), while there is one.
                 val percent = autoSync.progress.takeIf { it > 0 }?.let { " $it%" }.orEmpty()
@@ -5520,6 +5529,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             refresh()
         }
         if (downloaded && prefs.autoSync) {
+            autoSync.misfit?.let { message(it, accent = true) }
             // Its value: what the checks made as the film plays last said ("In sync 2m ago").
             row("Check sync", autoSync.checkedText) { autoSync.resync(); refresh() }.asSubRow()
             if (autoSync.undoUs != null) row("Undo last sync") { autoSync.undo(); refresh() }.asSubRow()

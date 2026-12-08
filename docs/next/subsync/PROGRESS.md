@@ -415,5 +415,23 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
   is what holds it (z above 5 from 45-90 s with 5-11 lines). Which of the tracker's checks after the overlap costs
   the 30-45 s is next, with a held-out set before any rule changes.
 
+## After 1.0.426: the words have the last say; a file that doesn't fit says so (8 Dec)
+
+- **Last episode's delay in, then checked by the best there is.** Auto sync with last episode's delay in still looks
+  for the film's own subtitles first, and a text track in the file's language lines it up by the words within
+  seconds. Two gaps closed: once another track's timing (or the talking) had borne the delay out, the words were no
+  longer tried; and where the words' own track was already in use by its timing, the words only stopped further moves,
+  without putting their delay in. Now the words are tried now and then in every mode until they've had their say,
+  re-line it up when the delay in use is more than 0.3 s from theirs, and else count as a check that bears it out.
+  Bench (`SyncSafetyBench` prior group, seeds 1-6): wrong last-episode delays on the talking alone, 0 wrong sure of
+  108, synced median 166 s of film, as with none.
+- **A file that clearly isn't for this video** (`LineWords.fit`): with the film's own text track in the file's
+  language, over 40 of its lines worth telling apart and 4 minutes of film, at most 2 (or a tenth) alike at any one
+  delay within 10 minutes: other talk. Told after two such looks a minute of film apart: "Doesn't fit" (red) on Auto
+  sync subtitles with why under it, "Doesn't fit" beside the file in Subtitles, and once over the film "These
+  subtitles don't seem to match this video". `MisfitTest` 8 of 8 as first written (no numbers changed);
+  held-out `MisfitHeldOutTest` 9 of 9 on its one run (English-like talk, the film's own file 70-100% alike, other
+  episodes, the episode before past its recap, another show: 1-2 alike).
+
 ## Next exact step
 After the next release: the audio-only first look (above); auto sync on a next episode's auto-downloaded file with last\nepisode's delay in; a sign when a downloaded file clearly doesn't fit; Arabic downloaded against the film's English on the TV.

@@ -14,6 +14,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.ffmpeg.SideAudioDecoder
 import app.fireplayer.data.Prefs
+import app.fireplayer.player.CopyLanguage
 import app.fireplayer.player.SpeechTap
 import app.fireplayer.subs.OffsetTracker.Outcome
 import java.io.File
@@ -132,6 +133,14 @@ class AutoSync(
     var wantMoreFiles: (() -> Unit)? = null
     /** One of [otherFiles] fits where the file in use doesn't: on the main thread, with the delay it fits at. */
     var onOtherFileFits: ((File, Long) -> Unit)? = null
+    /**
+     * The file followed clearly isn't for this video (its lines aren't the film's own subtitles' in its language, at any
+     * delay: [LineWords.fit]): what to tell the viewer, for the Subtitle delay window. Null while it may be.
+     */
+    var misfit: String? = null
+        private set
+    /** [misfit] found: once per file, on the main thread. */
+    var onMisfit: (() -> Unit)? = null
     // A file switched to because it fit, and the delay it fit at: in use at once when it's followed, kept until the
     // talking decides (as the last episode's is). Or one like last episode's, with last episode's delay ([lastEpisode]).
     private var switchStart: Triple<String, Long, Boolean>? = null
@@ -321,6 +330,8 @@ class AutoSync(
         /** The talking's fine-tuning of the film's own track [trimTrack] found before ([trimMs]), put in again on it. */
         val trimTrack: String? = null,
         val trimMs: Long = 0,
+        /** The downloaded file's language, when known: the film's own tracks in it tell whether it's for this film at all. */
+        val language: String? = null,
     )
 
     /** Resync pressed: the stretch around [atMs] checked again; [speech]: by the talking, whatever there is. */
@@ -345,6 +356,7 @@ class AutoSync(
         away = false
         awayJob = null
         otherFiles = emptyList()
+        misfit = null
         // A delay to start a switched-to file with is for that file's follow only, whichever way it goes below (none
         // followed meanwhile, as while the player reloads: it waits for one).
         val start = if (subtitle == null) null else switchStart?.takeIf { it.first == subtitle.name }
@@ -879,6 +891,7 @@ class AutoSync(
             rejectInUse = rejectInUse,
             trimTrack = trim?.first,
             trimMs = trim?.second ?: 0L,
+            language = subtitleLanguage,
         )
         aheadStandby = false
         main.removeCallbacks(beat)
@@ -1035,6 +1048,12 @@ class AutoSync(
         var wordsOff = false
         var wordsSeen = -1
         var wordsNotTriedTold = false
+        // Whether the file is for this film at all ([lookAtFit]): told either way, where loading had got at the last look
+        // (-1: none yet), when to look next, and looks in a row that found other talk.
+        var fitTold = false
+        var fitLoadedTo = -1L
+        var fitAt = 0L
+        var misfitLooks = 0
         // What a decision of the delay in use being right was last told for (once per source).
         var keptTold: Basis? = null
         // The sure-once delay last told to the main thread to put in use ([tentative]).
@@ -1463,6 +1482,44 @@ class AutoSync(
             return best
         }
 
+        /**
+         * Whether the file is for this film at all, by the film's own text tracks in its language ([LineWords.fit], over
+         * the last [FIT_WINDOW_MS] loaded): looked at each time [FIT_EVERY_MS] more film has loaded, until it's told. One
+         * track with its lines alike enough: it fits. Each such track with other talk on [MISFIT_LOOKS] looks in a row:
+         * it doesn't ([misfitFound]). Not looked at with the file's language unknown, or no such track.
+         */
+        fun lookAtFit(current: Job, source: EmbeddedCues.Source) {
+            if (fitTold) return
+            if (wordsTrack != null) {
+                fitTold = true
+                return
+            }
+            val lang = CopyLanguage.code(current.language) ?: run { fitTold = true; return }
+            val keys = source.textKeys().filter { CopyLanguage.code(it.substringBefore('|')) == lang }
+            if (keys.isEmpty()) return
+            // Loading hasn't got far enough on since the last look (a jump elsewhere is looked at afresh).
+            val to = source.loadedLines(keys.first(), 0).third
+            if (to < 0 || fitLoadedTo >= 0 && to in fitLoadedTo until fitLoadedTo + FIT_EVERY_MS) return
+            val told = keys.mapNotNull { k ->
+                LineWords.fit(source.loadedLines(k, FIT_WINDOW_MS).first, current.lines.words, current.centerMs)?.let { k to it }
+            }
+            if (told.isEmpty()) return
+            fitLoadedTo = to
+            val fit = told.firstOrNull { !it.second.different }
+            if (fit != null) {
+                fitTold = true
+                misfitLooks = 0
+                Log.i(TAG, "the file fits the film's own subtitles in its language: ${fit.first}: ${fit.second}")
+                return
+            }
+            misfitLooks++
+            Log.i(TAG, "the file and the film's own subtitles in its language (look $misfitLooks): " + told.joinToString("; ") { "${it.first}: ${it.second}" })
+            if (misfitLooks < MISFIT_LOOKS) return
+            fitTold = true
+            val name = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { lang }
+            main.post { misfitFound(current, "Its lines aren't in the film's own $name subtitles: they're likely for another episode or version. Try another file in Find subtitles.") }
+        }
+
         /** What the film's own track [key]'s words say over film from..to ([OffsetTracker.wordsSay]): a sure match, or null. */
         fun wordsSayer(current: Job, key: String, centerMs: Long): (Long, Long) -> LineWords.Match? = { from, to ->
             embedded?.source(current.filmUri)?.let { s -> LineWords.match(s.lines(key, from, to), current.lines.words, centerMs, LineWords.RANGE_MS) }
@@ -1470,12 +1527,18 @@ class AutoSync(
         }
 
         /**
-         * The film's own track [key] has the file's lines word for word ([byWords]): lined up against at once, at the
-         * delay its lines say, while nothing is known yet (or only by the talking, which the words outweigh).
+         * The film's own track [key] has the file's lines word for word ([byWords]): the words have the last say on the
+         * delay, whatever it came from (the last episode's, the talking, this track's timing or another's). Lined up
+         * against at once, at the delay its lines say, where what's known is another delay (or nothing, or only by the
+         * talking, which the words outweigh); where it's theirs already, borne out by them.
          */
         fun takeByWords(current: Job, key: String, m: LineWords.Match) {
             wordsSeen = -1
-            if (mode != Mode.TRACK || trackKey != key) toTrack(current, key, "its lines are the file's, word for word", afresh = mode != Mode.TRACK)
+            // The delay in use where their lines are, by what the track in use has found (null: nothing yet).
+            val inUse = tracker?.takeIf { mode == Mode.TRACK }?.segments?.let { OffsetTracker.delayAt(it, m.fromMs) }
+            // (Theirs within the spread of their own lines' delays; further off, the words' is the better delay.)
+            val afresh = mode != Mode.TRACK || inUse != null && abs(inUse - m.delayMs) > LineWords.AGREE_MS
+            if (afresh || trackKey != key) toTrack(current, key, "its lines are the file's, word for word", afresh = afresh)
             val tr = tracker ?: return
             val ref = reference ?: return
             if (mode != Mode.TRACK) return
@@ -1488,7 +1551,9 @@ class AutoSync(
             }
             // From here on the words have the say on this track: the timing moves nothing they don't say too.
             tr.wordsSay = wordsSayer(current, key, m.delayMs)
-            val d = tr.learnedByWords(ref.timeline, m.delayMs, m.fromMs, m.toMs, "by the words: $m") ?: return
+            val d = tr.learnedByWords(ref.timeline, m.delayMs, m.fromMs, m.toMs, "by the words: $m")
+                ?: tr.keptByWords(m.delayMs, m.fromMs, m.toMs, "borne out by the words: $m")?.also { keptTold = null }
+                ?: return
             handle(current, tr, ref.timeline, d, 0)
         }
 
@@ -1905,6 +1970,10 @@ class AutoSync(
                     wordsOff = false
                     wordsSeen = -1
                     wordsNotTriedTold = false
+                    fitTold = false
+                    fitLoadedTo = -1L
+                    fitAt = 0L
+                    misfitLooks = 0
                     keptTold = null
                     toldTentative = null
                     crossing = false
@@ -2009,6 +2078,15 @@ class AutoSync(
                     }
                 }
 
+                // Whether the file is for this film at all: by the film's own subtitles in its language, as they load.
+                if (!fitTold && current.filmUri != null) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= fitAt) {
+                        fitAt = now + REFERENCE_CHECK_MS
+                        embedded?.source(current.filmUri)?.let { lookAtFit(current, it) }
+                    }
+                }
+
                 // Looking for the film's own subtitles, listening meanwhile: a track worth it is taken up at once.
                 if (mode == Mode.LOOKING) {
                     val now = SystemClock.elapsedRealtime()
@@ -2055,9 +2133,10 @@ class AutoSync(
                     } else {
                         cost.maybeLog(ref.timeline, current.lines, tr)
                         val now = SystemClock.elapsedRealtime()
-                        // Nothing found yet: the words may say it at once (on this track, or another text track).
-                        if (tr.learning && now >= wordsAt && wordsAllowed(current)) {
-                            wordsAt = now + REFERENCE_CHECK_MS
+                        // The words may say it at once (on this track, or another text track): while nothing's found, each
+                        // second; after (by the timing, or the last episode's delay borne out), now and then, till they do.
+                        if (wordsTrack == null && now >= wordsAt && wordsAllowed(current)) {
+                            wordsAt = now + if (tr.learning) REFERENCE_CHECK_MS else WORDS_SPEECH_EVERY_MS
                             val words = byWords(current, source)
                             if (words != null) {
                                 takeByWords(current, words.first, words.second)
@@ -2730,6 +2809,14 @@ class AutoSync(
         onChanged()
     }
 
+    /** On the main thread: the file followed isn't for this video ([misfit]), [text] says so. */
+    private fun misfitFound(current: Job, text: String) {
+        if (current.generation != generation || misfit != null) return
+        misfit = text
+        onChanged()
+        onMisfit?.invoke()
+    }
+
     private fun notFound(current: Job) {
         if (current.generation != generation) return
         tap.listening = false
@@ -2808,6 +2895,11 @@ class AutoSync(
         private const val HOLD_MS = 6_000L
         // Resync pressed again within this long: the talking decides.
         private const val RESYNC_AGAIN_MS = 10 * 60_000L
+        // Whether the file is for this film at all ([lookAtFit]): over the film's lines loaded this far back, looked at
+        // again each time this much more has loaded, told it isn't after this many looks in a row say so.
+        private const val FIT_WINDOW_MS = 15 * 60_000L
+        private const val FIT_EVERY_MS = 60_000L
+        private const val MISFIT_LOOKS = 2
 
         /** The "Sync with" choice for only ever listening ([chooseSyncWith]). */
         const val SPEECH = "speech"
