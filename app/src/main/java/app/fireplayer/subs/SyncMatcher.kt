@@ -41,7 +41,8 @@ class SpeechTimeline {
 /** The times subtitle lines are on screen, read straight from a downloaded file (SRT, WebVTT, ASS/SSA). */
 object SubtitleTimes {
 
-    class Line(val startMs: Long, val endMs: Long)
+    /** A line on screen from [startMs] to [endMs], with its [words] as [LineWords] compares them (empty when unknown). */
+    class Line(val startMs: Long, val endMs: Long, val words: String = "")
 
     private val SRT = Regex("""(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})""")
     private val ASS = Regex("""^Dialogue:\s*[^,]*,(\d+):(\d{2}):(\d{2})[.,](\d{1,3}),(\d+):(\d{2}):(\d{2})[.,](\d{1,3}),([^,]*),(?:[^,]*,){5}(.*)$""")
@@ -66,7 +67,7 @@ object SubtitleTimes {
                 if (words.isEmpty() || words.startsWith("m ") || NOT_TALK.matches(words)) continue
                 val start = ms(g[1], g[2], g[3], g[4])
                 val end = ms(g[5], g[6], g[7], g[8])
-                if (end > start) out += Line(start, end)
+                if (end > start) out += Line(start, end, LineWords.words(words))
             }
         } else {
             val lines = text.replace("\r", "").split('\n')
@@ -84,7 +85,7 @@ object SubtitleTimes {
                     i++
                 }
                 val said = words.toString().trim()
-                if (end > start && said.isNotEmpty() && !NOT_TALK.matches(said)) out += Line(start, end)
+                if (end > start && said.isNotEmpty() && !NOT_TALK.matches(said)) out += Line(start, end, LineWords.words(said))
             }
         }
         out.sortBy { it.startMs }
@@ -289,9 +290,12 @@ object SyncMatcher {
             out.toLongArray()
         }
 
+        /** The lines by their words, for lining up against the film's own subtitles in the same language. */
+        val words: LineWords.Index by lazy { LineWords.Index(lines.map { LineWords.Line(it.startMs, it.words) }) }
+
         /** The same lines with every time multiplied by [ratio]: a file timed for a film running at another speed. */
         fun scaled(ratio: Double): Lines =
-            Lines(lines.map { SubtitleTimes.Line(Math.round(it.startMs * ratio), maxOf(Math.round(it.endMs * ratio), Math.round(it.startMs * ratio) + 10)) })
+            Lines(lines.map { SubtitleTimes.Line(Math.round(it.startMs * ratio), maxOf(Math.round(it.endMs * ratio), Math.round(it.startMs * ratio) + 10), it.words) })
 
         /** How many lines, shown [delayMs] later, are on screen at some point between film times [fromMs] and [toMs]. */
         fun onScreen(delayMs: Long, fromMs: Long, toMs: Long): Int =

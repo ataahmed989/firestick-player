@@ -788,6 +788,25 @@ class OffsetTracker(
             "$note, borne out (z=${"%.1f".format(java.util.Locale.ROOT, z2)} since)" + if (delay != t.delayMs) ", the talking's own best close by kept" else "")
     }
 
+    /**
+     * The first delay found by the words ([LineWords]): the film's own subtitles in the file's language had lines alike
+     * at [delayMs], sure on their own, the first and last of them at film [fromMs]..[toMs]. Learned as a match on the
+     * timing would be, minutes of it later; from then on the timing follows it as usual. Null when not taken: a delay
+     * is known already, or it's the one Resync turned down and the lines are from before the press.
+     */
+    fun learnedByWords(tl: SpeechTimeline, delayMs: Long, fromMs: Long, toMs: Long, note: String): Decision? {
+        if (map.isNotEmpty()) return null
+        val rejected = rejectedMs
+        if (rejected != null && abs(delayMs - rejected) < MIN_SHIFT_MS && fromMs < freshFromMs) return null
+        map.add(Segment(0, delayMs))
+        candidate = null
+        suspectMs = -1
+        rejectedMs = null
+        priorTried = null
+        checked(tl, delayMs, fromMs, toMs, exactly = false)
+        return Decision(Outcome.LEARNED, segments, delayMs, toMs, fromMs, toMs, null, Double.NaN, note)
+    }
+
     private fun learnStep(tl: SpeechTimeline, now: Long): Decision {
         val c = candidate
         val from = maxOf(0L, suspectMs, now - LEARN_WINDOW_MS, c?.fitsFromMs ?: 0L)

@@ -33,6 +33,8 @@ class OpenSubtitles(private val prefs: Prefs) {
         val episodeTitle: String = "",
         /** Who uploaded them, by name ("" when not said): their files for a show tend to be timed alike. */
         val uploader: String = "",
+        /** The file's name as uploaded ("" when not said): its extension says its type ([LikeLast.formatOf]). */
+        val fileName: String = "",
     )
 
     // VIP accounts are sent to their own server when they sign in.
@@ -104,6 +106,7 @@ class OpenSubtitles(private val prefs: Prefs) {
                 hearingImpaired = attrs.optBoolean("hearing_impaired", false),
                 episodeTitle = if (s > 0 && e > 0) details?.optString("title").orEmpty() else "",
                 uploader = attrs.optJSONObject("uploader")?.optString("name").orEmpty(),
+                fileName = file.optString("file_name"),
             )
         }
         return out.sortedByDescending { it.downloads }

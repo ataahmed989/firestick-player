@@ -44,12 +44,9 @@ class SpeechDetector {
     }
 
     /**
-     * Takes [n] samples (-1..1) from [samples] and calls [frame] once per finished 10 ms with whether it sounded
-     * like talking.
+     * Takes [n] samples (-1..1) from [samples], with the sides' difference [side] alongside (stereo) or null, and calls
+     * [frame] once per finished 10 ms with whether it sounded like talking.
      */
-    inline fun push(samples: FloatArray, n: Int, frame: (Boolean) -> Unit) = push(samples, null, n, frame)
-
-    /** As [push], with the sides' difference [side] alongside (stereo), or null. */
     inline fun push(samples: FloatArray, side: FloatArray?, n: Int, frame: (Boolean) -> Unit) {
         for (i in 0 until n) {
             val done = if (side == null) add(samples[i]) else add(samples[i], side[i])

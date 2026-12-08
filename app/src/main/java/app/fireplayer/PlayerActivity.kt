@@ -5694,7 +5694,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val saved = file?.let { f -> SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == f.name } }
         val last = if (saved != null) {
             val start = autoSync.syncedStartMs()
-            LikeLast.Last(ep.season, ep.number, true, start != null, saved.language, saved.release, saved.uploader, start ?: 0L)
+            LikeLast.Last(ep.season, ep.number, true, start != null, saved.language, saved.release, saved.uploader, start ?: 0L,
+                LikeLast.formatOf(saved.file))
         } else {
             LikeLast.Last.none(ep.season, ep.number)
         }
@@ -5772,7 +5773,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             downloadSubtitle(top, auto = true)
             return
         }
-        val delay = likeLastNow(entry)?.delayMs
+        // Last episode's delay only for a file of the same pack (timed alike); another kind is lined up afresh.
+        val delay = if (top.like?.carriesDelay == true) likeLastNow(entry)?.delayMs else null
         delay?.let { autoSync.startWith(file, it, lastEpisode = true) }
         useSaved(entry, saved, quietly = true)
         android.util.Log.i(LIKE_LAST_TAG, "like last episode's: the copy kept for it is on" + (delay?.let { ", last episode's delay ${SyncMatcher.formatShift(it)} in" } ?: ""))
@@ -8096,7 +8098,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun downloadSubtitle(ranked: SubtitleRanker.Ranked, auto: Boolean = false) {
         val r = ranked.result
         // Last episode's delay, as it was when this was found (before this download makes it this episode's own).
-        val lastDelay = if (ranked.like == null) null else currentEntry()?.let { likeLastNow(it) }?.delayMs
+        // Only for a file of the same pack (timed alike): another kind is lined up afresh.
+        val lastDelay = if (ranked.like?.carriesDelay != true) null else currentEntry()?.let { likeLastNow(it) }?.delayMs
         findStatus = "Downloading…"
         if (panel.isOpen) panel.refresh()
         val dir = downloadDir().apply { mkdirs() }

@@ -1,0 +1,254 @@
+12-08 09:59:11.850 I/AutoSync(29841): like last episode's: looking for one like The.Legend.of.Korra.S02E05.Peacekeepers.720p.WEB-DL.x264.AAC by os-auto (ask)
+12-08 09:59:12.719 I/AutoSync(29841): like last episode's: The.Legend.of.Korra.S02E06.720p.WEB-DL.x264.AAC (same uploader: os-auto), first in Find subtitles
+12-08 09:59:12.728 I/AutoSync(29841): like last episode's: asked
+12-08 09:59:27.751 I/AutoSync(29841): like last episode's: no answer, the question went
+12-08 10:03:08.838 I/AutoSync(29841): like last episode's: S2 E6 kept for the show, no downloaded subtitles
+12-08 10:04:34.262 I/AutoSync(29841): sync timing: the last episode's delay (+0.4 s) in use straight away, kept until the talking decides
+12-08 10:04:34.977 I/AutoSync(29841): the film's own subtitles, best first: English (BD) weak match (r=0.13, z=2.0, 93% of lines, 115 cues); Russian ([Korra-Avatar]) weak match (r=0.13, z=2.4, 93% of lines, 116 cues)
+12-08 10:04:34.979 I/AutoSync(29841): lining up with the film's own subtitles (the best of them): en|BD|text|; tracks: en "BD": 115 cues, ru "[Korra-Avatar]": 116 cues; not listening meanwhile
+12-08 10:04:35.401 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:09 | best delay=27850ms sure=false r=0.248 next=0.240 z=2.5 talk=82s lines=21 | segments 
+12-08 10:04:35.402 I/AutoSync(29841): film's subtitles: not_sure +0.1 s | heard 0:00:00-0:02:14 | best delay=80ms sure=false r=0.240 next=0.233 z=2.5 talk=87s lines=28 | segments 
+12-08 10:04:35.402 I/AutoSync(29841): film's subtitles: not_sure +0.1 s | heard 0:00:00-0:02:19 | best delay=80ms sure=false r=0.240 next=0.224 z=2.5 talk=92s lines=28 | segments 
+12-08 10:04:35.402 I/AutoSync(29841): film's subtitles: not_sure +0.1 s | heard 0:00:00-0:02:24 | best delay=80ms sure=false r=0.236 next=0.223 z=2.5 talk=97s lines=28 | segments 
+12-08 10:04:35.403 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:29 | best delay=27850ms sure=false r=0.223 next=0.221 z=2.4 talk=102s lines=26 | segments 
+12-08 10:04:35.403 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:34 | best delay=27850ms sure=false r=0.219 next=0.211 z=2.5 talk=107s lines=28 | segments 
+12-08 10:04:36.488 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:39 | best delay=27850ms sure=false r=0.215 next=0.209 z=2.4 talk=112s lines=28 | segments 
+12-08 10:04:36.489 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:44 | best delay=27850ms sure=false r=0.215 next=0.203 z=2.5 talk=117s lines=28 | segments 
+12-08 10:04:36.489 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:49 | best delay=27850ms sure=false r=0.214 next=0.198 z=2.5 talk=122s lines=28 | segments 
+12-08 10:04:36.489 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:54 | best delay=27850ms sure=false r=0.204 next=0.196 z=2.5 talk=127s lines=30 | segments 
+12-08 10:04:36.490 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:02:59 | best delay=27850ms sure=false r=0.193 next=0.187 z=2.4 talk=132s lines=30 | segments 
+12-08 10:04:36.490 I/AutoSync(29841): film's subtitles: not_sure +27.9 s | heard 0:00:00-0:03:04 | best delay=27850ms sure=false r=0.188 next=0.187 z=2.3 talk=137s lines=32 | segments 
+12-08 10:04:39.369 I/AutoSync(29841): film's subtitles: not_sure +0.1 s | heard 0:00:00-0:05:54 | best delay=80ms sure=false r=0.139 next=0.128 z=2.1 talk=305s lines=85 | segments 
+12-08 10:04:41.720 I/AutoSync(29841): film's subtitles: not_sure +0.1 s | heard 0:00:00-0:05:59 | best delay=80ms sure=false r=0.138 next=0.128 z=2.1 talk=310s lines=85 | segments 
+12-08 10:04:44.642 I/AutoSync(29841): film's subtitles: not_sure −54.1 s | heard 0:00:04-0:06:04 | best delay=-54150ms sure=false r=0.134 next=0.131 z=2.0 talk=312s lines=96 | segments 
+12-08 10:04:47.010 I/AutoSync(29841): film's subtitles: not_sure −54.1 s | heard 0:00:09-0:06:09 | best delay=-54150ms sure=false r=0.134 next=0.131 z=2.0 talk=312s lines=99 | segments 
+12-08 10:04:47.729 I/AutoSync(29841): film's subtitles: not_sure −54.1 s | heard 0:00:14-0:06:14 | best delay=-54150ms sure=false r=0.133 next=0.129 z=2.0 talk=312s lines=100 | segments 
+12-08 10:04:52.229 I/AutoSync(29841): film's subtitles: not_sure −54.0 s | heard 0:00:19-0:06:19 | best delay=-54050ms sure=false r=0.151 next=0.136 z=2.2 talk=314s lines=102 | segments 
+12-08 10:05:07.564 I/AutoSync(29841): film's subtitles: not_sure +26.9 s | heard 0:00:34-0:06:34 | best delay=26850ms sure=false r=0.195 next=0.151 z=3.0 talk=309s lines=85 | segments 
+12-08 10:05:08.816 I/AutoSync(29841): film's subtitles: not_sure +26.9 s | heard 0:00:39-0:06:39 | best delay=26850ms sure=false r=0.196 next=0.154 z=3.1 talk=309s lines=87 | segments 
+12-08 10:05:34.998 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:09-0:07:09 | best delay=26760ms sure=false r=0.152 next=0.128 z=2.5 talk=299s lines=88 | segments 
+12-08 10:05:46.534 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:14-0:07:14 | best delay=26760ms sure=false r=0.152 next=0.129 z=2.5 talk=299s lines=91 | segments 
+12-08 10:05:50.527 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:19-0:07:19 | best delay=26760ms sure=false r=0.154 next=0.134 z=2.4 talk=299s lines=94 | segments 
+12-08 10:05:54.491 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:24-0:07:24 | best delay=26760ms sure=false r=0.164 next=0.145 z=2.4 talk=303s lines=96 | segments 
+12-08 10:05:58.472 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:29-0:07:29 | best delay=26760ms sure=false r=0.161 next=0.149 z=2.4 talk=306s lines=98 | segments 
+12-08 10:06:03.511 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:34-0:07:34 | best delay=26760ms sure=false r=0.165 next=0.148 z=2.5 talk=311s lines=99 | segments 
+12-08 10:06:08.560 I/AutoSync(29841): film's subtitles: not_sure +26.8 s | heard 0:01:39-0:07:39 | best delay=26760ms sure=false r=0.168 next=0.150 z=2.5 talk=316s lines=101 | segments 
+12-08 10:06:13.614 I/AutoSync(29841): film's subtitles: not_sure −30.4 s | heard 0:01:44-0:07:44 | best delay=-30430ms sure=false r=0.149 next=0.139 z=2.1 talk=321s lines=119 | segments 
+12-08 10:06:19.138 I/AutoSync(29841): film's subtitles: not_sure +26.0 s | heard 0:01:49-0:07:49 | best delay=25950ms sure=false r=0.185 next=0.164 z=2.3 talk=322s lines=106 | segments 
+12-08 10:06:24.210 I/AutoSync(29841): film's subtitles: not_sure +26.0 s | heard 0:01:54-0:07:54 | best delay=25950ms sure=false r=0.181 next=0.176 z=2.1 talk=322s lines=108 | segments 
+12-08 10:06:30.338 I/AutoSync(29841): film's subtitles: not_sure +26.6 s | heard 0:01:59-0:07:59 | best delay=26630ms sure=false r=0.188 next=0.148 z=2.8 talk=323s lines=111 | segments 
+12-08 10:06:35.921 I/AutoSync(29841): film's subtitles: not_sure +26.0 s | heard 0:02:04-0:08:04 | best delay=25950ms sure=false r=0.142 next=0.091 z=3.4 talk=327s lines=113 | segments 
+12-08 10:06:46.410 I/AutoSync(29841): film's subtitles: not_sure +25.8 s | heard 0:02:14-0:08:14 | best delay=25750ms sure=false r=0.124 next=0.094 z=3.2 talk=323s lines=115 | segments 
+12-08 10:07:16.799 I/AutoSync(29841): film's subtitles: not_sure +25.8 s | heard 0:02:44-0:08:44 | best delay=25750ms sure=false r=0.117 next=0.095 z=3.0 talk=300s lines=121 | segments 
+12-08 10:07:27.204 I/AutoSync(29841): film's subtitles: not_sure +25.8 s | heard 0:02:54-0:08:54 | best delay=25750ms sure=false r=0.105 next=0.093 z=2.5 talk=297s lines=124 | segments 
+12-08 10:07:32.296 I/AutoSync(29841): film's subtitles: not_sure +25.8 s | heard 0:02:59-0:08:59 | best delay=25750ms sure=false r=0.110 next=0.092 z=2.6 talk=297s lines=125 | segments 
+12-08 10:07:52.958 I/AutoSync(29841): film's subtitles: not_sure −21.6 s | heard 0:03:19-0:09:19 | best delay=-21590ms sure=false r=0.173 next=0.126 z=3.2 talk=284s lines=141 | segments 
+12-08 10:07:57.465 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:03:24-0:09:24 | best delay=-21550ms sure=false r=0.176 next=0.157 z=3.1 talk=285s lines=141 | segments 
+12-08 10:08:07.741 I/AutoSync(29841): film's subtitles: not_sure +0.4 s | heard 0:09:17-0:09:34 | the last episode's delay, stands out once (z=2.8) | segments 
+12-08 10:08:09.512 I/AutoSync(29841): like last episode's: S2 E6 kept for the show, The.Legend.of.Korra.S02E06.720p.WEB-DL.x264.AAC, not lined up
+12-08 10:08:13.288 I/AutoSync(29841): film's subtitles: not_sure −21.3 s | heard 0:03:39-0:09:39 | best delay=-21350ms sure=false r=0.183 next=0.156 z=3.4 talk=283s lines=140 | segments 
+12-08 10:08:18.326 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:03:44-0:09:44 | best delay=-21550ms sure=false r=0.179 next=0.164 z=3.3 talk=283s lines=139 | segments 
+12-08 10:08:23.375 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:03:49-0:09:49 | best delay=-21550ms sure=false r=0.179 next=0.162 z=3.4 talk=282s lines=140 | segments 
+12-08 10:08:27.666 I/AutoSync(29841): film's subtitles: not_sure +0.4 s | heard 0:09:17-0:09:54 | the last episode's delay, doesn't fit the talking since | segments 
+12-08 10:08:33.248 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:03:59-0:09:59 | best delay=-21550ms sure=false r=0.183 next=0.161 z=3.4 talk=279s lines=142 | segments 
+12-08 10:08:38.278 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:04-0:10:04 | best delay=-21550ms sure=false r=0.184 next=0.167 z=3.4 talk=279s lines=142 | segments 
+12-08 10:08:43.323 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:09-0:10:09 | best delay=-21550ms sure=false r=0.184 next=0.156 z=3.4 talk=279s lines=142 | segments 
+12-08 10:08:48.393 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:14-0:10:14 | best delay=-21550ms sure=false r=0.193 next=0.145 z=3.5 talk=279s lines=144 | segments 
+12-08 10:08:53.998 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:19-0:10:19 | best delay=-21550ms sure=false r=0.206 next=0.140 z=3.8 talk=279s lines=144 | segments 
+12-08 10:08:57.421 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:24-0:10:24 | best delay=-21550ms sure=false r=0.208 next=0.138 z=3.8 talk=279s lines=145 | segments 
+12-08 10:09:02.424 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:29-0:10:29 | best delay=-21550ms sure=false r=0.209 next=0.137 z=3.8 talk=279s lines=148 | segments 
+12-08 10:09:06.945 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:34-0:10:34 | best delay=-21550ms sure=false r=0.217 next=0.137 z=3.9 talk=279s lines=151 | segments 
+12-08 10:09:12.583 I/AutoSync(29841): film's subtitles: not_sure −21.5 s | heard 0:04:39-0:10:39 | best delay=-21550ms sure=true r=0.227 next=0.133 z=4.1 talk=279s lines=152 | doesn't fit the latest talking | segments 
+12-08 10:09:16.354 I/AutoSync(29841): film's subtitles: not_sure −18.8 s | heard 0:09:56-0:10:44 | best delay=-18850ms sure=true r=0.791 next=0.384 z=4.7 talk=46s lines=21 | sure once | segments 
+12-08 10:09:16.355 I/AutoSync(29841): in use after 282.1 s, confirming: −18.8 s, sure once by the film's own subtitles
+12-08 10:09:16.355 I/AutoSync(29841): sync timing: estimate after 281.8 s of listening (282.1 s after the subtitle was chosen), the film's own subtitles: −18.8 s
+12-08 10:09:21.749 I/AutoSync(29841): film's subtitles: gave_up +0.4 s | heard 0:10:38-0:10:49 | no sure match in 6 min | segments 
+12-08 10:09:21.749 I/AutoSync(29841): listening instead of lining up with the film's subtitles (no delay fits)
+12-08 10:09:21.756 I/AutoSync(29841): going by the speech: no delay fits
+12-08 10:09:22.149 I/AutoSync(29841): the film's own subtitles, best first: English (BD) weak match (r=0.21, z=3.6, 84% of lines, 180 cues); Russian ([Korra-Avatar]) weak match (r=0.15, z=2.6, 74% of lines, 181 cues)
+12-08 10:09:23.096 I/AutoSync(29841): listening ahead from 0:05:49: audio/vnd.dts 6 ch 48000 Hz, heard to 0:10:54, playing 0:10:34
+12-08 10:09:34.553 I/AutoSync(29841): cost over 300 s, processor (% of one core): listening thread 11480 ms 3.83%, side decoder 0 ms 0.00%, whole player 141192 ms 47.06%; matching 53 × 153 ms (worst 233 ms), sound pieces dropped 18, frame-drop back-offs 0, memory ~145 KB, segments 0, lining up against speech; listening ahead on: decoded 0:00:22 of film (x0.1), heard before and not decoded again 0:00:00, lead 19 s, ahead decoder 1804 ms 0.60%, sound let go 292 s (ring full), backlog max 64 pieces, playhead filled 11 s
+12-08 10:09:47.602 I/AutoSync(29841): ahead (playing 0:10:58): not_sure +85.6 s | heard 0:05:49-0:11:19 | best delay=85600ms sure=false r=0.206 next=0.204 z=2.7 talk=33s lines=20 | segments 
+12-08 10:10:01.600 I/AutoSync(29841): ahead (playing 0:11:12): not_sure −102.3 s | heard 0:05:49-0:11:34 | best delay=-102270ms sure=false r=0.240 next=0.222 z=3.3 talk=39s lines=34 | segments 
+12-08 10:10:15.864 I/AutoSync(29841): ahead (playing 0:11:27): gave_up −170.6 s | heard 0:05:49-0:11:49 | best delay=-170580ms sure=false r=0.201 next=0.175 z=3.2 talk=46s lines=42 | no sure match in 6 min | segments 
+12-08 10:10:15.864 I/AutoSync(29841): gave up, by the numbers: heard 86 s, 54% of it talking; 147 lines there, on screen 89% of the time; best +28.7 s r=0.123 z=2.2, next −15.3 s r=0.119 z=2.1; best within 5 s of the search's edge (+0.4 s ± 60 s): no; lines at another speed: ×25/23.976 +27.9 s r=0.149 z=2.4, ×23.976/25 −23.2 s r=0.139 z=2.9, ×24/23.976 +60.4 s r=0.132 z=2.3, ×23.976/24 +41.8 s r=0.127 z=2.3, ×25/24 +28.3 s r=0.155 z=2.4, ×24/25 −23.9 s r=0.138 z=2.9; best speed: none stands out | this look took 519 ms of processor
+12-08 10:10:32.038 I/AutoSync(29841): ahead (playing 0:11:43): not_sure +175.8 s | heard 0:06:04-0:12:04 | best delay=175790ms sure=false r=0.203 next=0.185 z=3.3 talk=47s lines=41 | segments 
+12-08 10:10:32.038 I/AutoSync(29841): other files: none to try after 47 s of talking, asking for one
+12-08 10:10:48.165 I/AutoSync(29841): ahead (playing 0:11:59): not_sure −170.5 s | heard 0:06:19-0:12:19 | best delay=-170460ms sure=false r=0.172 next=0.164 z=2.8 talk=54s lines=46 | segments 
+12-08 10:10:48.264 I/AutoSync(29841): other files: tried on the same talking: 2705569-S02_E06_-_The_Sting.srt
+12-08 10:10:48.317 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=53020ms sure=false r=0.156 next=0.150 z=2.4 talk=54s lines=39
+12-08 10:11:02.930 I/AutoSync(29841): ahead (playing 0:12:14): not_sure −112.3 s | heard 0:06:34-0:12:34 | best delay=-112260ms sure=false r=0.176 next=0.167 z=2.9 talk=60s lines=49 | segments 
+12-08 10:11:02.998 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-56860ms sure=false r=0.168 next=0.154 z=2.6 talk=60s lines=44
+12-08 10:11:17.467 I/AutoSync(29841): ahead (playing 0:12:28): not_sure −41.8 s | heard 0:06:49-0:12:49 | best delay=-41760ms sure=false r=0.171 next=0.165 z=2.9 talk=65s lines=49 | segments 
+12-08 10:11:17.534 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50030ms sure=false r=0.178 next=0.159 z=2.8 talk=65s lines=49
+12-08 10:11:22.211 I/AutoSync(29841): the film's own subtitles, best first: English (BD) weak match (r=0.20, z=3.3, 85% of lines, 205 cues); Russian ([Korra-Avatar]) weak match (r=0.16, z=2.5, 72% of lines, 206 cues)
+12-08 10:11:32.090 I/AutoSync(29841): ahead (playing 0:12:43): not_sure +74.4 s | heard 0:07:04-0:13:04 | best delay=74400ms sure=false r=0.179 next=0.160 z=3.0 talk=72s lines=52 | segments 
+12-08 10:11:32.162 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50030ms sure=false r=0.166 next=0.151 z=2.8 talk=72s lines=56
+12-08 10:11:46.889 I/AutoSync(29841): ahead (playing 0:12:58): not_sure +74.4 s | heard 0:07:19-0:13:19 | best delay=74400ms sure=false r=0.169 next=0.163 z=2.8 talk=79s lines=59 | segments 
+12-08 10:11:46.973 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50030ms sure=false r=0.153 next=0.151 z=2.6 talk=79s lines=63
+12-08 10:12:02.019 I/AutoSync(29841): ahead (playing 0:13:13): not_sure +101.7 s | heard 0:07:34-0:13:34 | best delay=101660ms sure=false r=0.176 next=0.169 z=3.0 talk=89s lines=67 | segments 
+12-08 10:12:02.106 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50000ms sure=false r=0.141 next=0.138 z=2.5 talk=89s lines=68
+12-08 10:12:17.540 I/AutoSync(29841): ahead (playing 0:13:28): not_sure +101.7 s | heard 0:07:49-0:13:49 | best delay=101660ms sure=false r=0.172 next=0.165 z=2.9 talk=101s lines=72 | segments 
+12-08 10:12:17.637 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50000ms sure=false r=0.138 next=0.131 z=2.5 talk=101s lines=76
+12-08 10:12:33.902 I/AutoSync(29841): ahead (playing 0:13:45): not_sure +101.7 s | heard 0:08:04-0:14:04 | best delay=101660ms sure=false r=0.179 next=0.152 z=3.2 talk=110s lines=75 | segments 
+12-08 10:12:34.007 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50000ms sure=false r=0.133 next=0.127 z=2.5 talk=110s lines=82
+12-08 10:12:48.073 I/AutoSync(29841): ahead (playing 0:13:59): not_sure +101.7 s | heard 0:08:19-0:14:19 | best delay=101660ms sure=false r=0.173 next=0.149 z=3.3 talk=119s lines=83 | segments 
+12-08 10:12:48.186 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50000ms sure=false r=0.129 next=0.123 z=2.5 talk=119s lines=88
+12-08 10:13:01.906 I/AutoSync(29841): ahead (playing 0:14:13): not_sure +101.7 s | heard 0:08:34-0:14:34 | best delay=101660ms sure=false r=0.163 next=0.141 z=3.2 talk=127s lines=89 | segments 
+12-08 10:13:02.034 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-50000ms sure=false r=0.124 next=0.119 z=2.6 talk=127s lines=94
+12-08 10:13:22.193 I/AutoSync(29841): the film's own subtitles, best first: English (BD) weak match (r=0.13, z=2.4, 91% of lines, 234 cues); Russian ([Korra-Avatar]) weak match (r=0.15, z=2.7, 77% of lines, 235 cues)
+12-08 10:13:47.004 I/AutoSync(29841): ahead (playing 0:14:58): not_sure +101.7 s | heard 0:09:19-0:15:19 | best delay=101660ms sure=false r=0.133 next=0.127 z=2.9 talk=136s lines=105 | segments 
+12-08 10:13:47.144 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32850ms sure=false r=0.111 next=0.099 z=2.5 talk=136s lines=110
+12-08 10:14:16.662 I/AutoSync(29841): ahead (playing 0:15:27): not_sure +101.7 s | heard 0:09:49-0:15:49 | best delay=101660ms sure=false r=0.148 next=0.131 z=3.3 talk=146s lines=118 | segments 
+12-08 10:14:16.816 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32850ms sure=false r=0.106 next=0.105 z=2.6 talk=146s lines=123
+12-08 10:14:30.790 I/AutoSync(29841): ahead (playing 0:15:41): not_sure +101.7 s | heard 0:10:04-0:16:04 | best delay=101660ms sure=false r=0.144 next=0.127 z=3.3 talk=155s lines=125 | segments 
+12-08 10:14:30.948 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32850ms sure=false r=0.103 next=0.089 z=2.6 talk=155s lines=129
+12-08 10:14:34.557 I/AutoSync(29841): cost over 300 s, processor (% of one core): listening thread 35335 ms 11.78%, side decoder 0 ms 0.00%, whole player 162888 ms 54.30%; matching 17 × 489 ms (worst 649 ms), other files 13 × 97 ms, sound pieces dropped 0, frame-drop back-offs 0, memory ~175 KB, segments 0, lining up against speech; listening ahead on: decoded 0:04:46 of film (x1.0), heard before and not decoded again 0:00:00, lead 24 s, ahead decoder 24176 ms 8.06%, sound let go 0 s (ring full), backlog max 9 pieces, playhead filled 6 s
+12-08 10:14:41.644 I/AutoSync(29841): ahead (playing 0:15:52): not_sure +101.7 s | heard 0:10:19-0:16:19 | best delay=101660ms sure=false r=0.141 next=0.132 z=3.2 talk=162s lines=131 | segments 
+12-08 10:14:41.810 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32720ms sure=false r=0.105 next=0.087 z=2.5 talk=162s lines=130
+12-08 10:14:57.464 I/AutoSync(29841): ahead (playing 0:16:08): not_sure +101.7 s | heard 0:10:34-0:16:34 | best delay=101660ms sure=false r=0.141 next=0.132 z=3.3 talk=177s lines=138 | segments 
+12-08 10:14:57.643 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32700ms sure=false r=0.102 next=0.086 z=2.5 talk=177s lines=134
+12-08 10:15:17.781 I/AutoSync(29841): ahead (playing 0:16:28): not_sure +101.7 s | heard 0:10:49-0:16:49 | best delay=101660ms sure=false r=0.144 next=0.134 z=3.3 talk=183s lines=138 | segments 
+12-08 10:15:17.960 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32610ms sure=false r=0.089 next=0.086 z=2.2 talk=183s lines=129
+12-08 10:15:22.360 I/AutoSync(29841): the film's own subtitles, best first: English (BD) weak match (r=0.18, z=2.7, 78% of lines, 248 cues); Russian ([Korra-Avatar]) weak match (r=0.16, z=2.5, 69% of lines, 249 cues)
+12-08 10:15:31.739 I/AutoSync(29841): ahead (playing 0:16:42): not_sure +101.7 s | heard 0:11:04-0:17:04 | best delay=101660ms sure=false r=0.146 next=0.143 z=3.1 talk=181s lines=136 | the same best on 6 looks, but line starts don't bear it out (10 met there, delay=101310ms z=2.1 hits=15 next=14 onsets=89) | segments 
+12-08 10:15:31.917 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-31390ms sure=false r=0.090 next=0.090 z=2.0 talk=181s lines=109
+12-08 10:16:02.071 I/AutoSync(29841): ahead (playing 0:17:13): not_sure +101.7 s | heard 0:11:34-0:17:34 | best delay=101680ms sure=false r=0.164 next=0.156 z=3.6 talk=172s lines=134 | the same best on 7 looks, but line starts don't bear it out (10 met there, delay=101330ms z=2.1 hits=15 next=14 onsets=87) | segments 
+12-08 10:16:02.256 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-4210ms sure=false r=0.096 next=0.092 z=2.2 talk=172s lines=108
+12-08 10:16:17.807 I/AutoSync(29841): ahead (playing 0:17:28): gave_up +101.7 s | heard 0:11:49-0:17:49 | best delay=101660ms sure=false r=0.161 next=0.147 z=3.6 talk=172s lines=129 | no sure match in 6 min | segments 
+12-08 10:16:17.807 I/AutoSync(29841): gave up, by the numbers: heard 360 s, 48% of it talking; 96 lines there, on screen 61% of the time; best −55.5 s r=0.102 z=2.4, next +41.4 s r=0.096 z=2.2; best within 5 s of the search's edge (+0.4 s ± 60 s): yes; lines at another speed: ×25/23.976 −46.1 s r=0.126 z=2.6, ×23.976/25 −2.4 s r=0.102 z=2.6, ×24/23.976 −56.5 s r=0.110 z=2.6, ×23.976/24 −53.9 s r=0.105 z=2.5, ×25/24 −45.4 s r=0.132 z=2.7, ×24/25 +57.0 s r=0.116 z=3.0; best speed: none stands out | this look took 1303 ms of processor
+12-08 10:16:31.802 I/AutoSync(29841): ahead (playing 0:17:42): not_sure +101.7 s | heard 0:12:04-0:18:04 | best delay=101660ms sure=false r=0.161 next=0.138 z=3.6 talk=171s lines=123 | segments 
+12-08 10:16:31.996 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=32660ms sure=false r=0.096 next=0.093 z=2.1 talk=171s lines=110
+12-08 10:16:45.893 I/AutoSync(29841): ahead (playing 0:17:57): not_sure +101.7 s | heard 0:12:19-0:18:19 | best delay=101660ms sure=false r=0.161 next=0.139 z=3.7 talk=172s lines=118 | segments 
+12-08 10:16:46.070 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-4420ms sure=false r=0.094 next=0.094 z=2.1 talk=172s lines=103
+12-08 10:17:02.326 I/AutoSync(29841): ahead (playing 0:18:13): not_sure +101.7 s | heard 0:12:34-0:18:34 | best delay=101660ms sure=false r=0.164 next=0.140 z=3.9 talk=172s lines=111 | segments 
+12-08 10:17:02.506 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-38620ms sure=false r=0.099 next=0.098 z=2.2 talk=172s lines=96
+12-08 10:17:18.599 I/AutoSync(29841): ahead (playing 0:18:29): not_sure +101.7 s | heard 0:12:49-0:18:49 | best delay=101660ms sure=false r=0.167 next=0.138 z=4.0 talk=175s lines=110 | segments 
+12-08 10:17:18.780 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=-38740ms sure=false r=0.111 next=0.097 z=2.4 talk=175s lines=99
+12-08 10:17:31.663 I/AutoSync(29841): ahead (playing 0:18:42): not_sure +119.0 s | heard 0:13:04-0:19:04 | best delay=118990ms sure=false r=0.146 next=0.124 z=3.7 talk=175s lines=109 | segments 
+12-08 10:17:31.849 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47700ms sure=false r=0.098 next=0.087 z=2.2 talk=175s lines=103
+12-08 10:17:46.560 I/AutoSync(29841): ahead (playing 0:18:57): not_sure −84.1 s | heard 0:13:19-0:19:19 | best delay=-84130ms sure=false r=0.121 next=0.113 z=3.5 talk=177s lines=92 | segments 
+12-08 10:17:46.745 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47690ms sure=false r=0.099 next=0.085 z=2.6 talk=177s lines=103
+12-08 10:18:01.894 I/AutoSync(29841): ahead (playing 0:19:13): not_sure −84.1 s | heard 0:13:34-0:19:34 | best delay=-84130ms sure=false r=0.122 next=0.095 z=3.6 talk=174s lines=86 | segments 
+12-08 10:18:02.082 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47690ms sure=false r=0.094 next=0.077 z=2.5 talk=174s lines=101
+12-08 10:18:33.213 I/AutoSync(29841): ahead (playing 0:19:44): not_sure −84.1 s | heard 0:14:04-0:20:04 | best delay=-84130ms sure=false r=0.113 next=0.103 z=3.3 talk=157s lines=85 | segments 
+12-08 10:18:33.393 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47690ms sure=false r=0.091 next=0.088 z=2.6 talk=157s lines=96
+12-08 10:18:47.472 I/AutoSync(29841): ahead (playing 0:19:58): not_sure −84.2 s | heard 0:14:19-0:20:19 | best delay=-84200ms sure=false r=0.114 next=0.106 z=3.3 talk=153s lines=91 | segments 
+12-08 10:18:47.649 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47690ms sure=false r=0.092 next=0.090 z=2.6 talk=153s lines=99
+12-08 10:19:03.614 I/AutoSync(29841): ahead (playing 0:20:14): not_sure −75.1 s | heard 0:14:34-0:20:34 | best delay=-75130ms sure=false r=0.131 next=0.107 z=3.6 talk=149s lines=90 | segments 
+12-08 10:19:03.791 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47690ms sure=false r=0.090 next=0.086 z=2.6 talk=149s lines=102
+12-08 10:19:33.679 I/AutoSync(29841): ahead (playing 0:20:44): not_sure −75.7 s | heard 0:15:04-0:21:04 | best delay=-75690ms sure=false r=0.115 next=0.108 z=2.9 talk=154s lines=89 | segments 
+12-08 10:19:33.857 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=9270ms sure=false r=0.085 next=0.082 z=2.3 talk=154s lines=96
+12-08 10:19:34.634 I/AutoSync(29841): cost over 300 s, processor (% of one core): listening thread 37578 ms 12.52%, side decoder 0 ms 0.00%, whole player 161751 ms 53.90%; matching 17 × 692 ms (worst 1303 ms), other files 16 × 172 ms, sound pieces dropped 0, frame-drop back-offs 0, memory ~174 KB, segments 0, lining up against speech; listening ahead on: decoded 0:04:36 of film (x0.9), heard before and not decoded again 0:00:00, lead 19 s, ahead decoder 22255 ms 7.42%, sound let go 0 s (ring full), backlog max 8 pieces, playhead filled 0 s
+12-08 10:19:47.202 I/AutoSync(29841): ahead (playing 0:20:59): not_sure −75.1 s | heard 0:15:19-0:21:19 | best delay=-75120ms sure=false r=0.117 next=0.109 z=2.8 talk=153s lines=94 | segments 
+12-08 10:19:47.389 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=9270ms sure=false r=0.084 next=0.078 z=2.3 talk=153s lines=92
+12-08 10:20:02.050 I/AutoSync(29841): ahead (playing 0:21:13): not_sure −75.1 s | heard 0:15:34-0:21:34 | best delay=-75120ms sure=false r=0.123 next=0.102 z=2.9 talk=156s lines=96 | segments 
+12-08 10:20:02.282 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=9270ms sure=false r=0.085 next=0.078 z=2.4 talk=156s lines=90
+12-08 10:20:16.799 I/AutoSync(29841): ahead (playing 0:21:28): not_sure −75.1 s | heard 0:15:49-0:21:49 | best delay=-75120ms sure=false r=0.111 next=0.110 z=2.7 talk=153s lines=93 | segments 
+12-08 10:20:16.975 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=9270ms sure=false r=0.083 next=0.080 z=2.4 talk=153s lines=92
+12-08 10:20:46.903 I/AutoSync(29841): ahead (playing 0:21:58): not_sure −75.1 s | heard 0:16:19-0:22:19 | best delay=-75120ms sure=false r=0.112 next=0.104 z=2.7 talk=145s lines=91 | segments 
+12-08 10:20:47.086 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47490ms sure=false r=0.096 next=0.080 z=2.8 talk=145s lines=90
+12-08 10:21:16.228 I/AutoSync(29841): ahead (playing 0:22:28): not_sure −75.1 s | heard 0:16:49-0:22:49 | best delay=-75120ms sure=false r=0.117 next=0.101 z=2.8 talk=120s lines=86 | segments 
+12-08 10:21:16.413 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=47450ms sure=false r=0.099 next=0.084 z=2.8 talk=120s lines=95
+12-08 10:21:46.642 I/AutoSync(29841): ahead (playing 0:22:58): not_sure −5.8 s | heard 0:17:19-0:23:19 | best delay=-5820ms sure=false r=0.121 next=0.099 z=3.0 talk=122s lines=91 | segments 
+12-08 10:21:46.820 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=19770ms sure=false r=0.100 next=0.095 z=2.7 talk=122s lines=101
+12-08 10:21:57.771 I/AutoSync(29841): ahead (playing 0:23:09): not_sure −74.8 s | heard 0:17:34-0:23:34 | best delay=-74850ms sure=false r=0.116 next=0.108 z=2.8 talk=125s lines=72 | segments 
+12-08 10:21:57.953 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=36370ms sure=false r=0.114 next=0.083 z=3.0 talk=125s lines=101
+12-08 10:22:13.659 I/AutoSync(29841): ahead (playing 0:23:25): gave_up −74.8 s | heard 0:17:49-0:23:49 | best delay=-74850ms sure=false r=0.128 next=0.110 z=3.0 talk=133s lines=70 | no sure match in 6 min | segments 
+12-08 10:22:13.659 I/AutoSync(29841): gave up, by the numbers: heard 360 s, 37% of it talking; 87 lines there, on screen 58% of the time; best −5.8 s r=0.110 z=2.6, next +47.1 s r=0.103 z=2.5; best within 5 s of the search's edge (+0.4 s ± 60 s): no; lines at another speed: ×25/23.976 +0.7 s r=0.143 z=3.1, ×23.976/25 +48.2 s r=0.088 z=2.4, ×24/23.976 −7.0 s r=0.105 z=2.6, ×23.976/24 −4.4 s r=0.116 z=2.7, ×25/24 +2.0 s r=0.130 z=2.8, ×24/25 +47.3 s r=0.089 z=2.4; best speed: none stands out | this look took 1077 ms of processor
+12-08 10:22:29.774 I/AutoSync(29841): ahead (playing 0:23:41): not_sure −74.8 s | heard 0:18:04-0:24:04 | best delay=-74850ms sure=false r=0.109 next=0.106 z=2.5 talk=136s lines=63 | segments 
+12-08 10:22:29.936 I/AutoSync(29841): other files: 2705569-S02_E06_-_The_Sting.srt: delay=36360ms sure=false r=0.112 next=0.093 z=2.8 talk=136s lines=94
+12-08 10:22:56.677 I/AutoSync(29841): like last episode's: not looked for, S2 E6's file wasn't lined up
+12-08 10:26:55.460 I/AutoSync(29841): like last episode's: S2 E7 kept for the show, no downloaded subtitles
+12-08 10:27:51.894 I/AutoSync(29841): sync timing: the last episode's delay (−0.3 s) in use straight away, kept until the talking decides
+12-08 10:27:52.332 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.92, z=9.3, 100% of lines, 84 cues); English (BD) fair match (r=0.35, z=3.9, 100% of lines, 83 cues)
+12-08 10:27:52.332 I/AutoSync(29841): lining up with the film's own subtitles (the best of them): ru|[Korra-avatar]|text|; tracks: en "BD": 83 cues, ru "[Korra-avatar]": 84 cues; not listening meanwhile
+12-08 10:27:52.396 I/AutoSync(29841): film's subtitles: learned 0.0 s | heard 0:00:00-0:01:19 | best delay=0ms sure=true r=0.796 next=0.310 z=7.4 talk=53s lines=22 | sure on two stretches at once | segments 0:00:00+0.0 s
+12-08 10:27:52.396 I/AutoSync(29841): first delay in 0.5 s since auto sync started for these subtitles, by the film's own subtitles
+12-08 10:27:52.396 I/AutoSync(29841): sync timing: estimate after 0.4 s of listening (0.5 s after the subtitle was chosen), the film's own subtitles: 0.0 s
+12-08 10:27:52.397 I/AutoSync(29841): sync timing: sure after 0.4 s of listening (0.5 s after the subtitle was chosen), the film's own subtitles: 0.0 s
+12-08 10:27:52.402 I/AutoSync(29841): like last episode's: S2 E7 kept for the show, The Legend of Korra Season 1 Episode 07 - The Aftermath, lined up at 0.0 s
+12-08 10:27:52.697 I/AutoSync(29841): film's subtitles: kept 0.0 s | heard 0:00:29-0:04:29 | best delay=-10ms sure=true r=0.925 next=0.197 z=11.3 talk=140s lines=60 | in use r=0.925 | segments 0:00:00+0.0 s
+12-08 10:28:22.985 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says +64.8 s, in use 0.0 s | heard 0:04:51-0:05:41 | best r=0.39 (z=3.6), in use r=-0.01 (z=-0.1)
+12-08 10:28:54.812 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says −110.3 s, in use 0.0 s | heard 0:04:51-0:06:11 | best r=0.30 (z=3.3), in use r=0.06 (z=0.7)
+12-08 10:29:33.338 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says −110.3 s, in use 0.0 s | heard 0:04:51-0:06:41 | best r=0.28 (z=3.5), in use r=0.06 (z=0.8)
+12-08 10:29:47.501 I/AutoSync(29841): film's subtitles: kept 0.0 s | heard 0:03:06-0:07:06 | best delay=-10ms sure=true r=0.949 next=0.183 z=12.1 talk=113s lines=55 | in use r=0.949 | segments 0:00:00+0.0 s
+12-08 10:29:52.314 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.95, z=6.1, 98% of lines, 107 cues); English (BD) weak match (r=0.34, z=2.8, 98% of lines, 106 cues)
+12-08 10:30:00.507 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says −110.0 s, in use 0.0 s | heard 0:04:51-0:07:11 | best r=0.24 (z=3.5), in use r=0.10 (z=1.4)
+12-08 10:30:30.901 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says −102.4 s, in use 0.0 s | heard 0:04:51-0:07:42 | best r=0.20 (z=3.1), in use r=0.12 (z=1.9)
+12-08 10:31:01.943 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says −0.3 s, in use 0.0 s | heard 0:04:51-0:08:12 | best r=0.21 (z=3.6), in use r=0.20 (z=3.5)
+12-08 10:31:38.047 I/AutoSync(29841): like last episode's: looking for one like The Legend of Korra Season 1 Episode 07 - The Aftermath by baris262626 (ask)
+12-08 10:31:38.665 I/AutoSync(29841): like last episode's: none of the 10 results is of the same kind
+12-08 10:32:29.895 I/AutoSync(29841): sync timing: the last episode's delay (0.0 s) in use straight away, kept until the talking decides
+12-08 10:32:30.114 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.62, z=5.5, 100% of lines, 20 cues); English (BD) weak match (r=0.35, z=2.6, 66% of lines, 19 cues)
+12-08 10:32:30.114 I/AutoSync(29841): lining up with the film's own subtitles (the best of them): ru|[Korra-avatar]|text|; tracks: en "BD": 19 cues, ru "[Korra-avatar]": 20 cues; not listening meanwhile
+12-08 10:32:30.153 I/AutoSync(29841): film's subtitles: not_sure 0.0 s | heard 0:00:00-0:00:20 | the last episode's delay, stands out once (z=2.1) | segments 
+12-08 10:32:30.153 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:00:00-0:00:25 | best delay=1320ms sure=false r=0.696 next=0.340 z=4.2 talk=15s lines=8 | segments 
+12-08 10:32:30.154 I/AutoSync(29841): film's subtitles: learned +1.3 s | heard 0:00:00-0:00:30 | best delay=1320ms sure=false r=0.672 next=0.303 z=4.7 talk=20s lines=10 | sure on two stretches at once | segments 0:00:00+1.3 s
+12-08 10:32:30.176 I/AutoSync(29841): first delay in 0.3 s since auto sync started for these subtitles, by the film's own subtitles
+12-08 10:32:30.176 I/AutoSync(29841): sync timing: estimate after 0.1 s of listening (0.3 s after the subtitle was chosen), the film's own subtitles: +1.3 s
+12-08 10:32:30.177 I/AutoSync(29841): sync timing: sure after 0.1 s of listening (0.3 s after the subtitle was chosen), the film's own subtitles: +1.3 s
+12-08 10:32:30.185 I/AutoSync(29841): like last episode's: S2 E8 kept for the show, Korra108, lined up at +1.3 s
+12-08 10:33:07.070 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says +1.5 s, in use +1.3 s | heard 0:00:48-0:01:38 | best r=0.35 (z=4.7, sure), in use r=0.29 (z=4.6)
+12-08 10:34:11.308 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:00:00-0:00:25 | best delay=1320ms sure=false r=0.696 next=0.456 z=4.8 talk=15s lines=8 | in use r=0.696 | segments 0:00:00+1.3 s
+12-08 10:34:21.386 I/AutoSync(29841): film's subtitles: kept +1.3 s | heard 0:00:00-0:00:40 | best delay=1320ms sure=false r=0.658 next=0.359 z=5.9 talk=29s lines=13 | in use r=0.658 | segments 0:00:00+1.3 s
+12-08 10:34:30.220 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) fair match (r=0.62, z=3.9, 100% of lines, 48 cues); English (BD) weak match (r=0.30, z=2.0, 69% of lines, 47 cues)
+12-08 10:34:36.842 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says −18.9 s, in use +1.3 s | heard 0:00:00-0:00:55 | best r=0.40 (z=4.4), in use r=0.06 (z=0.7)
+12-08 10:34:58.602 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says +1.5 s, in use +1.3 s | heard 0:00:00-0:01:25 | best r=0.24 (z=3.7), in use r=0.20 (z=3.7)
+12-08 10:36:09.563 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says +1.3 s, in use +1.3 s | heard 0:01:25-0:02:35 | best r=0.44 (z=5.2, sure), in use r=0.44 (z=5.2)
+12-08 10:36:17.756 I/AutoSync(29841): the film's own subtitles by the words (0:00:48-0:02:48 loaded): en|BD|text|: +1.2 s, 23 lines alike (0:00:56-0:02:44), next best 0, sure
+12-08 10:36:17.757 I/AutoSync(29841): lining up with the film's own subtitles (its lines are the file's, word for word): en|BD|text|; tracks: en "BD": 50 cues, ru "[Korra-avatar]": 51 cues; not listening meanwhile
+12-08 10:36:17.759 I/AutoSync(29841): film's subtitles: learned +1.2 s | heard 0:00:56-0:02:44 | by the words: +1.2 s, 23 lines alike (0:00:56-0:02:44), next best 0, sure | segments 0:00:00+1.2 s
+12-08 10:36:17.801 I/AutoSync(29841): like last episode's: S2 E8 kept for the show, Korra108, lined up at +1.2 s
+12-08 10:36:17.892 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.72, z=5.6, 100% of lines, 51 cues); English (BD) weak match (r=0.25, z=2.3, 100% of lines, 50 cues)
+12-08 10:36:17.948 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:00:15 | best delay=-18470ms sure=false r=0.818 next=0.662 z=4.6 talk=13s lines=6 | in use r=0.128 | segments 0:00:00+1.2 s
+12-08 10:36:17.949 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:00:02-0:00:20 | in use r=0.265 | tried first (+1.6 s), stands out once (z=2.4) | segments 0:00:00+1.2 s
+12-08 10:36:17.949 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:00:30 | best delay=-24900ms sure=false r=0.436 next=0.435 z=2.9 talk=25s lines=6 | in use r=0.371 | segments 0:00:00+1.2 s
+12-08 10:36:18.006 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:00:02-0:00:40 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.2 s
+12-08 10:36:18.006 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:00:45 | best delay=-168020ms sure=false r=0.499 next=0.348 z=3.8 talk=37s lines=9 | in use r=0.206 | segments 0:00:00+1.2 s
+12-08 10:36:18.197 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:01:15 | best delay=36650ms sure=false r=0.344 next=0.344 z=3.2 talk=55s lines=13 | in use r=0.291 | segments 0:00:00+1.2 s
+12-08 10:36:18.197 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:01:30 | best delay=-168020ms sure=false r=0.308 next=0.304 z=3.2 talk=70s lines=20 | in use r=0.252 | segments 0:00:00+1.2 s
+12-08 10:36:18.341 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:01:29-0:01:45 | in use r=0.168 | tried first (+1.6 s), stands out once (z=2.1) | segments 0:00:00+1.2 s
+12-08 10:36:18.342 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:02:00 | best delay=89950ms sure=false r=0.339 next=0.281 z=3.4 talk=94s lines=10 | in use r=0.281 | segments 0:00:00+1.2 s
+12-08 10:36:18.671 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:01:29-0:02:10 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.2 s
+12-08 10:36:18.671 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:02:15 | best delay=89950ms sure=false r=0.303 next=0.276 z=3.2 talk=109s lines=14 | in use r=0.276 | segments 0:00:00+1.2 s
+12-08 10:36:18.671 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:02:30 | best delay=89950ms sure=false r=0.275 next=0.259 z=3.1 talk=124s lines=17 | in use r=0.257 | segments 0:00:00+1.2 s
+12-08 10:36:20.072 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:02:45 | best delay=1230ms sure=false r=0.258 next=0.237 z=3.0 talk=136s lines=48 | in use r=0.258 | segments 0:00:00+1.2 s
+12-08 10:36:29.107 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:02:34-0:02:55 | in use r=0.327 | tried first (+1.6 s), stands out once (z=2.6) | segments 0:00:00+1.2 s
+12-08 10:36:49.325 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:00:00-0:03:15 | best delay=173060ms sure=false r=0.364 next=0.339 z=3.5 talk=153s lines=7 | in use r=0.276 | segments 0:00:00+1.2 s
+12-08 10:36:53.652 I/AutoSync(29841): checked against the speech heard ahead: unsure: the talking says +41.2 s, in use +1.2 s | heard 0:02:30-0:03:20 | best r=0.32 (z=3.2), in use r=0.20 (z=2.1)
+12-08 10:36:58.104 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:02:34-0:03:25 | tried first (+1.6 s), not borne out since (z=2.0) | segments 0:00:00+1.2 s
+12-08 10:37:25.661 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says +1.4 s, in use +1.2 s | heard 0:02:30-0:03:50 | best r=0.34 (z=4.2), in use r=0.32 (z=4.2)
+12-08 10:37:30.237 I/AutoSync(29841): cost over 300 s, processor (% of one core): listening thread 21834 ms 7.27%, side decoder 0 ms 0.00%, whole player 149268 ms 49.72%; matching 22 × 58 ms (worst 240 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~139 KB, segments 1, lining up against film's subtitles (en|BD|text|); listening ahead waiting: decoded 0:03:42 of film (x0.7), heard before and not decoded again 0:01:20, lead 11 s, ahead decoder 19174 ms 6.39%, sound let go 16 s (ring full), backlog max 64 pieces, playhead filled 0 s
+12-08 10:37:48.278 I/AutoSync(29841): film's subtitles: not_sure +2.4 s | heard 0:00:15-0:04:15 | best delay=2350ms sure=true r=0.341 next=0.182 z=2.5 talk=198s lines=62 | in use r=0.255 | sure once, judged near the delay in use | segments 0:00:00+1.2 s
+12-08 10:38:02.357 I/AutoSync(29841): film's subtitles: not_sure +2.4 s | heard 0:00:30-0:04:30 | best delay=2350ms sure=true r=0.316 next=0.164 z=2.6 talk=201s lines=62 | in use r=0.234 | not borne out by the latest talking yet (z=0.0) | segments 0:00:00+1.2 s
+12-08 10:38:07.290 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:04:16-0:04:35 | in use r=0.321 | tried first (+1.6 s), stands out once (z=2.4) | segments 0:00:00+1.2 s
+12-08 10:38:17.223 I/AutoSync(29841): film's subtitles: not_sure +2.4 s | heard 0:00:45-0:04:45 | best delay=2350ms sure=true r=0.354 next=0.193 z=4.4 talk=200s lines=60 | in use r=0.281 | not clearly better than the delay in use | segments 0:00:00+1.2 s
+12-08 10:38:18.084 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.74, z=5.2, 100% of lines, 85 cues); English (BD) weak match (r=0.34, z=2.5, 98% of lines, 84 cues)
+12-08 10:38:26.973 I/AutoSync(29841): film's subtitles: not_sure +2.8 s | heard 0:04:16-0:04:55 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.2 s
+12-08 10:38:32.841 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:01:00-0:05:00 | best delay=2950ms sure=false r=0.359 next=0.299 z=4.4 talk=212s lines=61 | in use r=0.254 | segments 0:00:00+1.2 s
+12-08 10:38:42.455 I/AutoSync(29841): film's subtitles: not_sure +5.8 s | heard 0:04:55-0:05:10 | in use r=-0.086 | tried first (+4.6 s), stands out once (z=2.8) | segments 0:00:00+1.2 s
+12-08 10:38:48.292 I/AutoSync(29841): film's subtitles: not_sure +1.2 s | heard 0:01:15-0:05:15 | best delay=2950ms sure=false r=0.372 next=0.309 z=4.6 talk=212s lines=60 | in use r=0.262 | segments 0:00:00+1.2 s
+12-08 10:38:50.857 I/AutoSync(29841): checked against the speech heard ahead: agrees: the talking says +1.3 s, in use +1.2 s | heard 0:03:50-0:05:13 | best r=0.30 (z=4.1), in use r=0.28 (z=4.1)
+12-08 10:38:55.297 I/AutoSync(29841): the film's own subtitles by the words (0:03:26-0:05:26 loaded): en|BD|text|: +1.3 s, 19 lines alike (0:03:28-0:05:15), next best 0, sure
+12-08 10:38:55.297 I/AutoSync(29841): lining up with the film's own subtitles (its lines are the file's, word for word): en|BD|text|; tracks: en "BD": 99 cues, ru "[Korra-avatar]": 100 cues; not listening meanwhile
+12-08 10:38:55.298 I/AutoSync(29841): film's subtitles: learned +1.3 s | heard 0:03:28-0:05:15 | by the words: +1.3 s, 19 lines alike (0:03:28-0:05:15), next best 0, sure | segments 0:00:00+1.3 s
+12-08 10:38:55.332 I/AutoSync(29841): like last episode's: S2 E8 kept for the show, Korra108, lined up at +1.3 s
+12-08 10:38:55.593 I/AutoSync(29841): the film's own subtitles, best first: Russian ([Korra-avatar]) strong match (r=0.72, z=5.2, 100% of lines, 100 cues); English (BD) weak match (r=0.33, z=2.5, 98% of lines, 99 cues)
+12-08 10:38:55.756 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:01:37 | best delay=96750ms sure=false r=0.461 next=0.319 z=9.5 talk=37s lines=1 | in use r=-0.022 | segments 0:00:00+1.3 s
+12-08 10:38:55.756 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:01:29-0:01:47 | in use r=0.193 | tried first (+1.6 s), stands out once (z=2.6) | segments 0:00:00+1.3 s
+12-08 10:38:55.757 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:01:52 | best delay=89640ms sure=false r=0.608 next=0.522 z=3.8 talk=46s lines=8 | in use r=0.277 | segments 0:00:00+1.3 s
+12-08 10:38:55.862 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:01:29-0:02:07 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.3 s
+12-08 10:38:55.862 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:02:22 | best delay=89950ms sure=false r=0.551 next=0.487 z=4.4 talk=76s lines=14 | in use r=0.223 | segments 0:00:00+1.3 s
+12-08 10:38:56.000 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:02:37 | best delay=-164590ms sure=false r=0.482 next=0.457 z=4.2 talk=91s lines=22 | in use r=0.206 | segments 0:00:00+1.3 s
+12-08 10:38:56.000 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:02:32-0:02:52 | in use r=0.284 | tried first (+1.6 s), stands out once (z=2.2) | segments 0:00:00+1.3 s
+12-08 10:38:56.251 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:03:07 | best delay=163340ms sure=false r=0.412 next=0.383 z=3.6 talk=109s lines=8 | in use r=0.224 | segments 0:00:00+1.3 s
+12-08 10:38:56.251 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:02:32-0:03:22 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.3 s
+12-08 10:38:56.721 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:03:37 | best delay=3110ms sure=false r=0.379 next=0.372 z=3.5 talk=133s lines=42 | in use r=0.275 | segments 0:00:00+1.3 s
+12-08 10:38:56.722 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:03:52 | best delay=2950ms sure=false r=0.361 next=0.337 z=3.6 talk=148s lines=47 | in use r=0.261 | segments 0:00:00+1.3 s
+12-08 10:38:57.214 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:04:07 | best delay=2950ms sure=false r=0.359 next=0.290 z=3.8 talk=163s lines=51 | in use r=0.260 | segments 0:00:00+1.3 s
+12-08 10:38:57.214 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:00-0:04:22 | best delay=2950ms sure=false r=0.344 next=0.272 z=3.9 talk=178s lines=53 | in use r=0.249 | segments 0:00:00+1.3 s
+12-08 10:38:57.236 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:04:16-0:04:32 | in use r=0.302 | tried first (+1.6 s), stands out once (z=2.1) | segments 0:00:00+1.3 s
+12-08 10:38:57.237 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:04:16-0:04:52 | tried first (+1.6 s), not better than the delay in use since | segments 0:00:00+1.3 s
+12-08 10:38:57.548 I/AutoSync(29841): film's subtitles: not_sure +1.3 s | heard 0:01:07-0:05:07 | best delay=2950ms sure=false r=0.364 next=0.303 z=4.5 talk=212s lines=61 | in use r=0.276 | segments 0:00:00+1.3 s
+12-08 10:39:24.872 I/AutoSync(29841): film's subtitles: not_sure +2.9 s | heard 0:05:36-0:05:52 | in use r=0.292 | tried first (+1.6 s), stands out once (z=2.3) | segments 0:00:00+1.3 s

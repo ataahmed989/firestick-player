@@ -17,9 +17,7 @@ class OtherFiles {
         /** The delay a look first found it fit by the bar, and where that look's stretch ended. */
         internal var firstDelayMs: Long? = null
         internal var firstToMs = 0L
-        /** Looks so far, and the best overlap any had: for the log. */
-        var looks = 0
-            internal set
+        /** The best overlap any look had: for the log. */
         var bestR = 0.0
             internal set
         /** Heard plenty of talking and never came near fitting: not looked at again. */
@@ -65,7 +63,6 @@ class OtherFiles {
         for (c in list) {
             if (c.ruledOut) continue
             val res = SyncMatcher.match(h, c.lines, centerMs, rangeMs)
-            c.looks++
             if (res.r > c.bestR) c.bestR = res.r
             if (h.speechMs >= RULE_OUT_SPEECH_MS && c.bestR < RULE_OUT_R) {
                 c.ruledOut = true

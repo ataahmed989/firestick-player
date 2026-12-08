@@ -37,11 +37,13 @@ object LikeLast {
         val release: String,
         val uploader: String?,
         val delayMs: Long,
+        /** The file's type ([formatOf]: "srt", "ass"…), "" when not known (kept before it was). */
+        val format: String = "",
     ) {
         /** One line, tab separated; [decode] reads it back (and any later version's, which only adds to the end). */
         fun encode(): String = listOf(
             season, number, if (downloaded) 1 else 0, if (synced) 1 else 0, language.orEmpty(), clean(release),
-            clean(uploader.orEmpty()), delayMs,
+            clean(uploader.orEmpty()), delayMs, format,
         ).joinToString("\t")
 
         companion object {
@@ -66,6 +68,7 @@ object LikeLast {
                     release = p[5],
                     uploader = p[6].ifEmpty { null },
                     delayMs = p[7].toLongOrNull() ?: return null,
+                    format = p.getOrNull(8).orEmpty(),
                 )
             }
 
@@ -73,11 +76,23 @@ object LikeLast {
         }
     }
 
-    /** Why a file is the same kind as last episode's: its release group, its uploader, or its source alone. */
-    enum class How { GROUP, UPLOADER, SOURCE }
+    /** Why a file is the same kind as last episode's: its release group, its uploader, its source, or its file type alone. */
+    enum class How { GROUP, UPLOADER, SOURCE, FORMAT }
 
-    /** The file like last episode's, why, and what to call that ("NTb", "subsmith", "1080p web"). */
-    class Pick(val result: OpenSubtitles.Result, val how: How, val shown: String)
+    /**
+     * The file like last episode's, why, and what to call that ("NTb", "subsmith", "1080p web", "SRT"). [carriesDelay]:
+     * of the same pack (group or uploader), so timed as last episode's was: its delay is the best start. Not a file made
+     * for this very video (its hash), timed to it whatever last episode's needed.
+     */
+    class Pick(val result: OpenSubtitles.Result, val how: How, val shown: String) {
+        val carriesDelay: Boolean get() = (how == How.GROUP || how == How.UPLOADER) && !result.hashMatch
+    }
+
+    /** A subtitle file's type from its [name]'s extension ("srt", "ass", "ssa", "vtt", "sub", "smi"), "" for none of those. */
+    fun formatOf(name: String): String =
+        name.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in FORMATS }.orEmpty()
+
+    private val FORMATS = setOf("srt", "ass", "ssa", "vtt", "sub", "smi")
 
     /**
      * Why this episode's file like last episode's isn't looked for, for the log; null when it is: the last episode
@@ -95,9 +110,10 @@ object LikeLast {
 
     /**
      * Of [results] (in the order they're shown, best first), the one for exactly [season] and [number] that's the same
-     * kind as [last]'s file: the same release group, the same uploader, or (neither said) the same source; in its
-     * language, not machine translated. Where several are, the one most alike (group and uploader both, then group and
-     * source), then the first. Null when none is.
+     * kind as [last]'s file: of the same pack (the same release group, the same uploader, or the same source), or else of
+     * the same file type; in its language, not machine translated. Where several are, the one most alike: the very
+     * release (group and source) first, then the group, the uploader, the source; the same file type among equals; one
+     * made for this very video among those; then the first. Null when none is.
      */
     fun pick(results: List<OpenSubtitles.Result>, last: Last, season: Int, number: Int): Pick? {
         if (season <= 0 || number <= 0) return null
@@ -113,13 +129,19 @@ object LikeLast {
             val group = theirs.groups.firstOrNull { g -> mine.groups.any { it.equals(g, ignoreCase = true) } }
             val sameUploader = uploader != null && uploaderOf(r.uploader)?.equals(uploader, ignoreCase = true) == true
             val sameSource = mine.source != null && mine.source == theirs.source
-            val score = (if (group != null) 4 else 0) + (if (sameUploader) 3 else 0) + (if (sameSource) 2 else 0)
+            val format = formatOf(r.fileName)
+            val sameFormat = last.format.isNotEmpty() && format == last.format
+            val pack = (if (group != null) 6 else 0) + (if (sameUploader) 4 else 0) + (if (sameSource) 3 else 0) +
+                (if (group != null && sameSource) 2 else 0)
+            if (pack == 0 && !sameFormat) continue
+            val score = pack * 10 + (if (sameFormat) 5 else 0) + (if (r.hashMatch) 1 else 0)
             if (score <= bestScore) continue
             bestScore = score
             best = when {
                 group != null -> Pick(r, How.GROUP, group)
                 sameUploader -> Pick(r, How.UPLOADER, r.uploader.trim())
-                else -> Pick(r, How.SOURCE, written(theirs.source.orEmpty(), r.release))
+                sameSource -> Pick(r, How.SOURCE, written(theirs.source.orEmpty(), r.release))
+                else -> Pick(r, How.FORMAT, format.uppercase(Locale.ROOT))
             }
         }
         return best

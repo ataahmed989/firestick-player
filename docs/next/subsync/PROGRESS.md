@@ -343,5 +343,61 @@ its own English.
 - Seen, not looked into: on E2 the speech heard ahead said about −36.5 s (unsure, not used) while the film's own
   subtitles kept −0.5 s.
 
+Before the release, the unused `LikeLast.wanted` went, its two tests folded into `whyNot`'s. Released as 1.0.420
+(PR #126); the PR's CI ran the whole unit suite.
+
+## Sync audit (7 Dec): lining up by the words, like last episode's by pack and file type
+
+Why Korra synced slowly against its own English subtitles: only their timing was compared (minutes of lines to be
+sure), after waiting for 8 cues, with last episode's +6.4 s in use meanwhile. Now `LineWords` matches the downloaded
+lines to a same-language text track word for word: 3 lines at one delay over 10 s (or 5 lines) are sure.
+`LineWordsFlowTest` (made-up episodes, the film's track with SDH notes, speakers, splits and joins, ±250 ms timing):
+talky episodes sure 1 s after the first line (worst 5 s) loading 4× until 90 s ahead, 11 s (worst 15 s) loading 2×
+until 5 s ahead; sparse 2 s (8) and 17 s (34). Never sure on another episode's file, another language, or across a
+break. Held-out `LineWordsHeldOutTest` 9 of 9 on its one run. Taken up while looking (no 8-cue wait), while a track
+is learning, and while going by the talking; the talking can't drop a track whose words match (a first Check sync
+included); Resync twice or Speech turns the words off.
+
+Measured, not met (film seconds; the TV loads 30-40 s ahead with the Medium buffer, so wall time is about this less
+that lead at best):
+
+| Path | First delay (median / p75) | Sure (median / p75) |
+|---|---|---|
+| Film track by timing (other language, pictures), slow loading, talky | 36 / 51 (worst) | same |
+| Same, sparse | 96 / 126 (worst) | same |
+| Speech, no prior (`SyncSafetyBench` 1-6) | 121 / 151 | 166 / 227 |
+| Speech, clear talking | 106 / 121 | 136 / 166 |
+
+Tried: looking at the talking every 5 s of film while learning (not every 15 s): 5-30 s faster, wrong delays 5 → 14
+of ~800 runs. Rejected. A wrong last-episode delay doesn't slow the film-track path (measured with `ReferenceBench` rows, taken out
+again for the release: they asserted nothing).
+
+Like last episode's: the file type is kept and compared; the very release (group and source) first, then group,
+uploader, source; the same type breaks ties and qualifies alone. Last episode's delay goes in only for the same pack
+(group or uploader), not for a hash match or a file alike only by source or type. Held-out `LikeLastHeldOut3Test`
+6 of 6 on its one run.
+
+Cleanup from the code audit: the once-a-second look copied every cue of every track to read a count (`mostCues` now);
+word looks skip when no cue loaded since (`cuesLoaded`, replacing an unused version counter); the tracks are ranked
+again only once a delay is found; one filter for usable tracks; an always-on flag, a never-read counter and an unused
+overload gone. Left as they are (no cost): the panel's never-shown `detail` text, test-only hooks.
+
+## TV check (8 Dec, 1.0.421): the words on Korra
+
+Log: `logs/2026-12-08-words-korra-1.0.421.log`.
+
+- **The words work on the TV.** With the film's English (BD) track (its timing alone only a weak match, r≈0.3), the
+  words lined it up at once: 23 lines alike at +1.2 s, sure, 0.1 s after Sync with was set to it; back on Auto, the
+  words came first again: 19 lines alike at +1.3 s, sure, under a second. The Russian track's timing says +1.3 s too;
+  the timing on the English track (+2.4 s) was "not clearly better" and the words' delay stayed.
+- **Timing alone is instant once the film has loaded a while**: a file picked 5 min into S2 E7 was sure in 0.5 s, one
+  picked 50 s into S2 E8 in 0.3 s (the Russian track, strong).
+- **"S2 E6" didn't line up because the stream isn't S2 E6**: its scenes and its own English track are Book 1's
+  (S1 E6; S2 E7 and E8 are S1 E7 and E8). Two S2 E6 files fit neither the film's tracks (no line alike in minutes)
+  nor the talking; auto sync rightly lined nothing up, and like-last then rightly didn't look for E7. The S1 files
+  (Find subtitles, season 1) lined up at once. Like-last can't help on such a stream: it looks for the season shown.
+- Added for next time: the words now say what they had when nothing was alike (the film's last line against the
+  file's nearest), and once when they aren't tried and why (1.0.422).
+
 ## Next exact step
-Release when the owner says.
+None pending. If asked: speech and sparse picture tracks need a faster sure rule with its own held-out set.
