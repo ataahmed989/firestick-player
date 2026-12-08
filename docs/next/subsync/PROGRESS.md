@@ -557,6 +557,18 @@ OpenSubtitles failed, so the smaller limit applies." when that's why). An error 
 - Tests: `LikeLastTest` (looked for after a downloaded file lined up or not; last episode's delay only from one lined
   up and of the same pack).
 
+## Audio only: where its time goes (8 Dec)
+
+Profiled on `SyncSafetyBench`'s films (seeds 1-6, talky and sparse, clear and blurred talking, no prior; film seconds,
+medians): 30 s of talking heard by 53 s; the first look at 60 s; the first delay (matched) at 121 s; synced at 166 s.
+Clear talky films: matched at 75 s, synced at 90-121 s; clear sparse: 121 s and 151-166 s; blurred talking (a third
+missed): 75-333 s, some never. Before matching, 249 of 300 looks were simply not sure yet: the time goes on hearing
+enough talking to be sure, not on waiting for a look (the first comes within 7 s of the talking needed) or on the
+checks after a match. Looking more often was tried before (every 5 s: 5-30 s sooner, wrong delays 5 → 14 of ~800) and
+rejected; nothing here was changed. On the TV the sound is heard ahead of the picture by what the buffer has loaded
+(37 s on the Max with the Medium buffer), so wall time is about that much less than film time: clear talking matched
+in ~40 s and synced in ~55-85 s, sparse talking ~85 s and ~2 min.
+
 ## Next exact step
 The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
 the TV.

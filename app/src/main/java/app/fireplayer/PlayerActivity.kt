@@ -5793,7 +5793,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (isFinishing || player == null || currentEntry()?.key != entry.key) return
         val top = found.firstOrNull()?.takeIf { it.like != null }
         if (top == null) {
-            android.util.Log.i(LIKE_LAST_TAG, "like last episode's: none of the ${found.size} results is of the same kind")
+            // With none at all, what the search said (it failed, or found nothing in that language); never a link.
+            val why = if (found.isEmpty()) findStatus?.replace(Regex("\\S+://\\S+"), "a link") ?: "no results" else null
+            android.util.Log.i(LIKE_LAST_TAG, "like last episode's: " +
+                if (why != null) "nothing to offer: $why" else "none of the ${found.size} results is of the same kind")
             return
         }
         val like = top.like!!
