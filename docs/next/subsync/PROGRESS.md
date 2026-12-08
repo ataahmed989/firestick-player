@@ -369,7 +369,8 @@ that lead at best):
 | Speech, clear talking | 106 / 121 | 136 / 166 |
 
 Tried: looking at the talking every 5 s of film while learning (not every 15 s): 5-30 s faster, wrong delays 5 → 14
-of ~800 runs. Rejected. A wrong last-episode delay doesn't slow the film-track path (new `ReferenceBench` rows).
+of ~800 runs. Rejected. A wrong last-episode delay doesn't slow the film-track path (measured with `ReferenceBench` rows, taken out
+again for the release: they asserted nothing).
 
 Like last episode's: the file type is kept and compared; the very release (group and source) first, then group,
 uploader, source; the same type breaks ties and qualifies alone. Last episode's delay goes in only for the same pack

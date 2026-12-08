@@ -113,7 +113,6 @@ class LineWordsFlowTest {
                 loaded = step
             }
             val m = LineWords.match(source.loadedLines(key, LineWords.WINDOW_MS).first, index, centerMs, LineWords.RANGE_MS)
-            if (System.getenv("WORDS_VERBOSE") != null) println("    ${(playMs - fromMs) / 1000} s: $m")
             if (m != null && m.sure) return (playMs - fromMs) / 1000 to m
         }
         return null
@@ -136,7 +135,6 @@ class LineWordsFlowTest {
                     val track = ownTrack(file, delay, seed)
                     // Opened at the start, and at a resume point five minutes in.
                     for (from in listOf(0L, 5 * min + 7_000)) {
-                        if (System.getenv("WORDS_VERBOSE") != null) println("  $paceName/$loadName seed $seed from ${from / 1000}")
                         val got = play(track, file, load.first, load.second, fromMs = from)
                         assertNotNull("$paceName/$loadName seed $seed from ${from / 1000} s: never sure", got)
                         val (t, m) = got!!
