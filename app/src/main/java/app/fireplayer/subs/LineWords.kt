@@ -42,6 +42,13 @@ object LineWords {
             while (i < entries.size && starts[i] <= toMs) out += entries[i++]
             return out
         }
+
+        /** The words of the line starting nearest [ms] ("" for none), for the log. */
+        fun near(ms: Long): String {
+            val i = java.util.Arrays.binarySearch(starts, ms).let { if (it < 0) -it - 1 else it }
+            return listOfNotNull(entries.getOrNull(i - 1), entries.getOrNull(i)).minByOrNull { abs(it.startMs - ms) }
+                ?.tokens?.joinToString(" ").orEmpty()
+        }
     }
 
     internal class Entry(val startMs: Long, val tokens: List<String>, val letters: Int) {

@@ -1027,6 +1027,7 @@ class AutoSync(
         var wordsTrack: String? = null
         var wordsOff = false
         var wordsSeen = -1
+        var wordsNotTriedTold = false
         // What a decision of the delay in use being right was last told for (once per source).
         var keptTold: Basis? = null
         // The sure-once delay last told to the main thread to put in use ([tentative]).
@@ -1411,8 +1412,17 @@ class AutoSync(
             if (loaded == wordsSeen) return null
             wordsSeen = loaded
             val keys = source.textKeys().filter { !current.trackChosen || it == current.trackKey }
-            if (keys.isEmpty() || current.lines.words.size == 0) return null
+            if (keys.isEmpty() || current.lines.words.size == 0) {
+                val now = SystemClock.elapsedRealtime()
+                if (now >= wordsLogAt) {
+                    wordsLogAt = now + WORDS_LOG_EVERY_MS
+                    Log.i(TAG, "the film's own subtitles by the words: none to go by (text tracks: ${keys.size}, the file's lines with words: ${current.lines.words.size})")
+                }
+                return null
+            }
             val range = maxOf(current.rangeMs, LineWords.RANGE_MS)
+            // For the log when nothing is alike: what there was to go by, the film's last line against the file's nearest.
+            val nothing = ArrayList<String>()
             var best: Pair<String, LineWords.Match>? = null
             var seen: Pair<String, LineWords.Match>? = null
             var from = -1L
@@ -1421,7 +1431,13 @@ class AutoSync(
                 val (film, a, z) = source.loadedLines(k, LineWords.WINDOW_MS)
                 from = a
                 to = z
-                val m = LineWords.match(film, current.lines.words, current.centerMs, range) ?: continue
+                val m = LineWords.match(film, current.lines.words, current.centerMs, range)
+                if (m == null) {
+                    nothing += "$k: ${film.size} lines" + (film.lastOrNull()?.let { l ->
+                        ", the last \"${l.words.take(40)}\" at ${OffsetTracker.clock(l.startMs)}, the file's nearest \"${current.lines.words.near(l.startMs - current.centerMs).take(40)}\""
+                    } ?: "")
+                    continue
+                }
                 if (seen == null || m.lines > seen.second.lines) seen = k to m
                 if (!m.sure) continue
                 val b = best
@@ -1432,6 +1448,10 @@ class AutoSync(
             if (told != null && (best != null || now >= wordsLogAt)) {
                 wordsLogAt = now + WORDS_LOG_EVERY_MS
                 Log.i(TAG, "the film's own subtitles by the words (${OffsetTracker.clock(from)}-${OffsetTracker.clock(to)} loaded): ${told.first}: ${told.second}")
+            } else if (told == null && now >= wordsLogAt) {
+                wordsLogAt = now + WORDS_LOG_EVERY_MS
+                Log.i(TAG, "the film's own subtitles by the words (${OffsetTracker.clock(from)}-${OffsetTracker.clock(to)} loaded): nothing alike; " +
+                    "${nothing.joinToString("; ")}; the file: ${current.lines.words.size} lines with words")
             }
             return best
         }
@@ -1869,6 +1889,7 @@ class AutoSync(
                     wordsTrack = null
                     wordsOff = false
                     wordsSeen = -1
+                    wordsNotTriedTold = false
                     keptTold = null
                     toldTentative = null
                     crossing = false
@@ -1967,7 +1988,13 @@ class AutoSync(
                         val source = embedded?.source(current.filmUri)
                         val best = source?.mostCues(except = dropped) ?: 0
                         // A text track with the file's own lines, word for word: taken up at once, the delay with it.
-                        val words = if (source != null && wordsAllowed(current)) byWords(current, source) else null
+                        val allowed = source != null && wordsAllowed(current)
+                        if (source != null && !allowed && !wordsNotTriedTold) {
+                            wordsNotTriedTold = true
+                            Log.i(TAG, "the film's own subtitles by the words: not tried (speech only ${current.speechOnly}, speech first " +
+                                "${current.speechFirst}, Resync ${current.relearnAtMs != null}, turned off $wordsOff)")
+                        }
+                        val words = if (allowed) byWords(current, source!!) else null
                         if (words != null) {
                             takeByWords(current, words.first, words.second)
                             continue

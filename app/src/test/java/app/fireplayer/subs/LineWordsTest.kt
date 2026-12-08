@@ -212,4 +212,14 @@ class LineWordsTest {
         // Around a center: +150 s within 60 s of +120 s.
         assertEquals(150_000L, match(film, index(*scene.toTypedArray()), center = 120_000, range = 60_000)?.takeIf { it.sure }?.delayMs)
     }
+
+    @Test
+    fun nearestLineForTheLog() {
+        val idx = LineWords.Index(listOf(LineWords.Line(10_000, "wait dont go"), LineWords.Line(20_000, "and good luck to you chief beifong")))
+        assertEquals("wait dont go", idx.near(0))
+        assertEquals("wait dont go", idx.near(14_000))
+        assertEquals("and good luck to you chief beifong", idx.near(16_000))
+        assertEquals("and good luck to you chief beifong", idx.near(99_000))
+        assertEquals("", LineWords.Index(emptyList()).near(5_000))
+    }
 }
