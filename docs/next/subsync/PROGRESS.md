@@ -557,6 +557,29 @@ OpenSubtitles failed, so the smaller limit applies." when that's why). An error 
 - Tests: `LikeLastTest` (looked for after a downloaded file lined up or not; last episode's delay only from one lined
   up and of the same pack).
 
+## Auto sync review (8 Dec): every way a badge or a check could stay
+
+An independent read of `AutoSync` for states that never end, found and fixed:
+- **Check sync in one episode counted as the second press in the next** (`lastResyncAt` outlived the file): a single
+  press in the next episode within 10 minutes turned the words off and let the talking decide. Now each file starts
+  with its own first press.
+- **Listening stopped with delays known** (the sound couldn't be decoded, say an ad encoded otherwise, or the tracker
+  failed): a skip's or Check sync's "Rechecking" stayed, and nothing listened for the rest of the film. Now the badge
+  goes back with why; with delays known, the film's own subtitles take over if they can, else listening goes on with
+  what was found in use (another kind of sound gets a decoder of its own), so later breaks are still put right.
+- **A skip's badge** also ends on the main thread a little after 2 minutes, whatever the listening does (it could be
+  backing off while frames drop).
+- **Check sync's look afresh** (nothing lined up yet) that found nothing in minutes went on looking with "Rechecking"
+  up all along: now it says it's still looking.
+- **Check sync pressed where an earlier skip landed** was taken for that skip's check (its 3-minute end didn't apply).
+- **Sync with changed while the file's lines were still being read**: the read was dropped and syncing never started.
+  Now they're read again first.
+- **A track chosen for the show that this episode doesn't have**: ranking fell back to the best track, but the words
+  still only looked at the chosen one, so last episode's delay was checked by timing only. Now the words go by this
+  episode's own text tracks.
+- **Another file to check against** was asked for once a sitting; now once a film.
+- **A Check sync request for a job just started** could be dropped by the job before it (now kept for its own job).
+
 ## Audio only: where its time goes (8 Dec)
 
 Profiled on `SyncSafetyBench`'s films (seeds 1-6, talky and sparse, clear and blurred talking, no prior; film seconds,

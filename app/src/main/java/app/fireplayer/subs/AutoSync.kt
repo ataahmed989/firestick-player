@@ -393,6 +393,11 @@ class AutoSync(
         basis = Basis.NONE
         priorMs = null
         checkingAt = -1
+        jumpCheckAt = -1
+        main.removeCallbacks(checkTimeout)
+        main.removeCallbacks(jumpTimeout)
+        // A Check sync pressed for the subtitles (or film) before isn't a first press for these: these get their own two.
+        lastResyncAt = 0L
         lines = null
         segments = emptyList()
         tracks = emptyList()
@@ -489,6 +494,8 @@ class AutoSync(
         val at = position().first
         if (!byHand && segments.isNotEmpty() && state == State.SYNCED && prefs.autoSync) {
             stopHolding()
+            jumpCheckAt = -1
+            main.removeCallbacks(jumpTimeout)
             checkingAt = at
             main.removeCallbacks(checkTimeout)
             main.postDelayed(checkTimeout, CHECK_SHOW_MS)
@@ -637,7 +644,9 @@ class AutoSync(
         startedAt = SystemClock.elapsedRealtime()
         listenAt = startedAt
         remeasure = true
-        start()
+        // The lines still being read when it was changed (that read went with the listening): read again first.
+        val f = file
+        if (lines == null && f != null) loadLines(f) { start() } else start()
         // Stopping also stopped the delay being kept to the one for where the film is: the one found for here is put
         // in again, and kept to as the film goes on (delays by position).
         if (state == State.SYNCED) applyHere()
@@ -1035,6 +1044,8 @@ class AutoSync(
         val others = OtherFiles()
         var othersFrom: List<File>? = null
         var askedForMore = false
+        // The sound couldn't be heard lately with delays known, and a track to hand over to was looked for.
+        var cantHearLooked = false
         // In this job: the film's own subtitles failed (too few lines, no delay fits), listening failed (gave up, or the
         // sound can't be heard), a track that disagreed with the talking.
         var trackFailed = false
@@ -1445,7 +1456,9 @@ class AutoSync(
             val loaded = source.cuesLoaded
             if (loaded == wordsSeen) return null
             wordsSeen = loaded
-            val keys = source.textKeys().filter { !current.trackChosen || it == current.trackKey }
+            // A track chosen for the show only where this episode has it (else ranking falls back to the best: so do these).
+            val chosen = current.trackChosen && current.trackKey.let { k -> k != null && (!source.tracksKnown || source.hasTrack(k)) }
+            val keys = source.textKeys().filter { !chosen || it == current.trackKey }
             if (keys.isEmpty() || current.lines.words.size == 0) {
                 val now = SystemClock.elapsedRealtime()
                 if (now >= wordsLogAt) {
@@ -1971,6 +1984,7 @@ class AutoSync(
                         aheadFailed = false
                         heardTrack = -1
                         skipHeard = true
+                        askedForMore = false
                     }
                     publishedCount = -1
                     publishedSegments = null
@@ -1983,6 +1997,7 @@ class AutoSync(
                     trackKey = null
                     trackFailed = false
                     speechFailed = false
+                    cantHearLooked = false
                     dropped = current.dropped
                     wordsAt = 0L
                     wordsLogAt = 0L
@@ -2033,8 +2048,10 @@ class AutoSync(
                 // Resync pressed: the stretch around where the film is checked again, the rest kept. While still looking
                 // for the film's own subtitles, it waits to know whether there are any, but not for long (a film whose
                 // only track never has lines enough is looked at all through): then it's checked against the talking.
-                resyncRef.get()?.let { if (it.generation != current.generation) resyncRef.compareAndSet(it, null) }
+                resyncRef.get()?.let { if (it.generation < current.generation) resyncRef.compareAndSet(it, null) }
+                // (One for the job about to be picked up waits for it.)
                 resyncRef.get()?.takeIf {
+                    it.generation == current.generation &&
                     (mode != Mode.LOOKING || it.speech || SystemClock.elapsedRealtime() - lookingSince > REFERENCE_WAIT_MS) &&
                         resyncRef.compareAndSet(it, null)
                 }?.let { rq ->
@@ -2437,9 +2454,26 @@ class AutoSync(
                     // The sound can't be heard (no decoder for it). While the film's own subtitles may yet do instead,
                     // or the first of it heard ahead, that can wait; else they're handed over to, or listening stops.
                     if (mode == Mode.LOOKING || aheadState == Ahead.WAITING) continue
+                    // With delays known: handed over to the film's own subtitles if it can be (looked at once a stretch),
+                    // else what was found stays in use and listening goes on: the sound may change back (an ad encoded
+                    // otherwise; another kind gets a decoder of its own), and later breaks are still put right.
+                    if (tracker?.learning == false) {
+                        if (!cantHearLooked) {
+                            cantHearLooked = true
+                            val key = fallbackTrack(current)
+                            if (key != null) {
+                                speechFailed = true
+                                toTrack(current, key, "can't hear the sound")
+                            } else {
+                                Log.i(TAG, "can't hear the sound at ${OffsetTracker.clock(playheadMs)}: the delays found stay in use, listening on")
+                            }
+                        }
+                        continue
+                    }
                     if (!speechGaveUp(current, "can't hear the sound", CANT_HEAR)) continue
                     continue
                 }
+                cantHearLooked = false
 
                 if (job !== current || cursor < 0) continue
                 val tr = tracker ?: continue
@@ -2561,7 +2595,15 @@ class AutoSync(
                 applyHere()
             }
             progress = 0
-            if (segments.isEmpty()) setState(State.NOT_SYNCED, text)
+            if (segments.isEmpty()) {
+                setState(State.NOT_SYNCED, text)
+            } else if (checkingAt >= 0) {
+                // A check (Check sync's, or a skip's) won't be finished: the badge goes back; what was found stays in use.
+                checkingAt = -1
+                jumpCheckAt = -1
+                detail = text
+                onChanged()
+            }
         }
     }
 
@@ -2631,6 +2673,18 @@ class AutoSync(
     private var jumpCheckAt = -1L
 
     /**
+     * A skip's "Rechecking" still up a little after [JUMP_CHECK_SHOW_MS] (the listening ends it then, unless it stopped
+     * or is backing off while frames drop): it goes back; the looks carry on.
+     */
+    private val jumpTimeout = Runnable {
+        if (checkingAt < 0 || checkingAt != jumpCheckAt || byHand || state != State.SYNCED) return@Runnable
+        checkingAt = -1
+        jumpCheckAt = -1
+        detail = syncedText()
+        onChanged()
+    }
+
+    /**
      * Check sync's "Rechecking" said nothing for [CHECK_SHOW_MS] (nothing kept or moved the delay there: no lines or
      * talking enough to go by): the badge goes back, the delay in use staying; the looks carry on.
      */
@@ -2655,6 +2709,8 @@ class AutoSync(
             if (now - jumpAt > JUMP_STAMP_MS) jumpAt = now
             checkingAt = position().first.coerceAtLeast(0L)
             jumpCheckAt = checkingAt
+            main.removeCallbacks(jumpTimeout)
+            main.postDelayed(jumpTimeout, JUMP_CHECK_SHOW_MS + JUMP_TIMEOUT_SLACK_MS)
         } else {
             if (checkingAt < 0 || checkingAt != jumpCheckAt) return
             checkingAt = -1
@@ -2857,6 +2913,7 @@ class AutoSync(
     /** On the main thread: no first delay yet after minutes of film; still looking (the badge stays as it is). */
     private fun stillLooking(current: Job) {
         if (current.generation != generation || byHand) return
+        resyncRelearn = false
         detail = if (tentativeMs != null) "In use while it's confirmed; the talking here is hard to match." else
             "Still looking: the talking here is hard to match."
         if (state == State.NOT_SYNCED) state = State.LISTENING
@@ -3018,6 +3075,8 @@ class AutoSync(
         private const val JUMP_CHECK_SHOW_MS = 2 * 60_000L
         // After Check sync, the same (the talking alone can take a couple of minutes to say).
         private const val CHECK_SHOW_MS = 3 * 60_000L
+        // The main thread's own end of a skip's badge comes this long after the listening's would.
+        private const val JUMP_TIMEOUT_SLACK_MS = 5_000L
         // Check sync on a track lined up by its words: its lines from this long before where it was pressed to this long after.
         private const val CHECK_WORDS_BEFORE_MS = 20_000L
         private const val CHECK_WORDS_AFTER_MS = 60_000L
