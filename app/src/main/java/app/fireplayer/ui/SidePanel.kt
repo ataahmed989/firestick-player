@@ -558,8 +558,9 @@ class SidePanel(private val activity: Activity) {
 
     /**
      * A tappable row. [checked] shows the blue tick used for the current choice;
-     * [value] is shown on the right. A row that isn't [enabled] (not available here) is dimmed ([dim]) and skipped by
-     * the D-pad; it stays in its card.
+     * [value] is shown on the right, and [badge] after it, before the tick: how it stands in a small pill, as
+     * [badgeRow]'s (the red "Doesn't fit" on subtitles that aren't for the video). A row that isn't [enabled] (not
+     * available here) is dimmed ([dim]) and skipped by the D-pad; it stays in its card.
      */
     fun row(
         label: String,
@@ -567,9 +568,11 @@ class SidePanel(private val activity: Activity) {
         checked: Boolean = false,
         enabled: Boolean = true,
         twoLines: Boolean = false,
+        badge: Pair<String, Rows.Badge>? = null,
         onClick: () -> Unit,
     ): View {
         val row = rows.build(label, value, if (checked) R.drawable.ic_check else null, if (twoLines) 2 else 1)
+        badge?.let { (text, style) -> row.addView(rows.badge(text, style), if (checked) row.childCount - 1 else row.childCount) }
         row.isSelected = checked
         if (enabled) {
             row.setOnClickListener { onClick() }
@@ -828,7 +831,8 @@ class SidePanel(private val activity: Activity) {
 
     /**
      * A search result: its name (up to two lines), a line of small notes under it, and a value on the right (a match
-     * score). The notes follow the row's colours, dark on the white selected row.
+     * score), or [badge] (how it stands, as [badgeRow]'s). The notes follow the row's colours, dark on the white
+     * selected row.
      */
     fun resultRow(
         title: String,
@@ -837,6 +841,7 @@ class SidePanel(private val activity: Activity) {
         selected: Boolean = false,
         poster: String? = null,
         withPoster: Boolean = false,
+        badge: Pair<String, Rows.Badge>? = null,
         onClick: () -> Unit,
     ): View {
         val row = rows.base()
@@ -882,6 +887,7 @@ class SidePanel(private val activity: Activity) {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { marginStart = rows.dp(12) }
         })
+        badge?.let { (text, style) -> row.addView(rows.badge(text, style)) }
         row.setOnClickListener { onClick() }
         add(row, groupable = false)
         return row

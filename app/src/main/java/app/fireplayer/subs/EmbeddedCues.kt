@@ -180,6 +180,9 @@ class EmbeddedCues {
             Triple(lines(key, from, runTo), from, runTo)
         }
 
+        /** Whether the film has a track whose [ReferenceCues.Info.key] is [key] (any kind, lines or not). */
+        fun hasTrack(key: String): Boolean = synchronized(this) { tracks.values.any { it.info.key == key } }
+
         /** The text tracks that could be lined up against by their words (as [candidates], not pictures), by key. */
         fun textKeys(): List<String> = synchronized(this) { usable().filter { !it.info.picture }.map { it.info.key } }
 

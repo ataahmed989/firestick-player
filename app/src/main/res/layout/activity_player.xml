@@ -406,6 +406,18 @@
                         android:textColor="@color/sel_on_button"
                         android:textSize="13sp"
                         tools:text="English" />
+
+                    <!-- The subtitles on don't fit the video: their lines aren't in the film's own subtitles (AutoSync.misfit). -->
+                    <ImageView
+                        android:id="@+id/subs_misfit"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:layout_marginStart="6dp"
+                        android:contentDescription="Doesn't fit"
+                        android:duplicateParentState="true"
+                        android:src="@drawable/ic_misfit"
+                        android:tint="@color/sel_problem_mark"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                     <TextView

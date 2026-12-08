@@ -11,6 +11,11 @@ import org.junit.Test
  * Run once with the rule fixed: 15 of 16. The miss was H3 (no file picked: a group between dots, Addic7ed's way). H3
  * then went into the tuning set ([LikeLastTest.aGroupBetweenDotsBeforeTheLanguage]), so it passes now without
  * counting as held out; the rule for it was checked on a second round written before it ([LikeLastHeldOut2Test]).
+ *
+ * 8 Dec: a file whose name doesn't say its type is now taken for an SRT, as OpenSubtitles serves them (the rule is the
+ * same file type or the same pack; on the TV, Legion's episode got nothing for want of it). H5 and H6, written when
+ * such a name was no likeness, now pick this episode's file by its type alone, without last episode's delay: what
+ * they were about, nothing of the pack, is checked by how it's picked.
  */
 class LikeLastHeldOutTest {
 
@@ -22,6 +27,8 @@ class LikeLastHeldOutTest {
         val results: List<OpenSubtitles.Result>,
         /** The release expected to be picked; null for none. */
         val want: String?,
+        /** Picked by its file type alone: nothing of the pack, so last episode's delay doesn't go with it. */
+        val typeOnly: Boolean = false,
     )
 
     private var id = 1_000L
@@ -69,14 +76,14 @@ class LikeLastHeldOutTest {
                 r("Night.Shift.S02E02.720p.HDTV.x264-SVA", 2, 2),
                 r("Night.Shift.S02E02.1080p.AMZN.WEB-DL-NTb", 2, 2),
             ),
-            null),
+            "Night.Shift.S02E02.720p.HDTV.x264-SVA", typeOnly = true),
         Case("H6 only last episode's own file comes back",
             last("Deep.Water.S03E07.1080p.WEB.h264-ETHEL", 3, 7), 3, 8,
             listOf(
                 r("Deep.Water.S03E07.1080p.WEB.h264-ETHEL", 3, 7),
                 r("Deep.Water.S03E08.720p.WEB.h264-GOSSIP", 3, 8),
             ),
-            null),
+            "Deep.Water.S03E08.720p.WEB.h264-GOSSIP", typeOnly = true),
         Case("H7 a season's release listed under this episode",
             last("Deep.Water.S03E07.1080p.WEB.h264-ETHEL", 3, 7), 3, 8,
             listOf(
@@ -147,10 +154,12 @@ class LikeLastHeldOutTest {
     fun heldOut() {
         val wrong = ArrayList<String>()
         for (c in cases) {
-            val p = LikeLast.pick(c.results, c.last, c.season, c.number)?.result
+            val pk = LikeLast.pick(c.results, c.last, c.season, c.number)
+            val p = pk?.result
             // "release#uploader" where two results share a release.
             val got = p?.let { if (c.want?.contains('#') == true) "${it.release}#${it.uploader}" else it.release }
             if (got != c.want) wrong += "${c.name}: expected ${c.want}, got $got"
+            else if (c.typeOnly && (pk?.how != LikeLast.How.FORMAT || pk.carriesDelay)) wrong += "${c.name}: by ${pk?.how}, not its type alone"
         }
         println("Held out: ${cases.size - wrong.size} of ${cases.size} as expected")
         wrong.forEach { println("  $it") }

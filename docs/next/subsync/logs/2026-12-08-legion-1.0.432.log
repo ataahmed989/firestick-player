@@ -1,0 +1,80 @@
+# 1.0.432 on the TV, 8 Dec: Legion of Super Heroes (2006) S1 E1 then E2, like last episode's Automatically; E2 with Sync with: Speech (set by the owner). AutoSync lines only, the speech cross-checks left out.
+12-08 17:24:25.070 like last episode's: looking for one like Legion Of Super Heroes - S01e07 - Brain Drain by Anonymous (automatically)
+12-08 17:24:25.776 like last episode's: Legion of Super Heroes - S01 E01 - Man of Tomorrow (same format: SRT), first in Find subtitles
+12-08 17:24:27.724 like last episode's: downloaded and on
+12-08 17:24:29.999 sync timing: the last episode's delay (−5.2 s) in use straight away, kept until the talking decides
+12-08 17:24:30.227 the film's own subtitles by the words (0:00:00-0:00:32 loaded): en||text|: −0.6 s, 2 lines alike (0:00:25-0:00:32), next best 0
+12-08 17:24:30.453 listening ahead from 0:00:00: audio/mp4a-latm 2 ch 48000 Hz, heard to 0:00:01, playing 0:00:00
+12-08 17:24:32.278 the film's own subtitles by the words (0:00:00-0:01:02 loaded): en||text|: −0.6 s, 10 lines alike (0:00:25-0:01:02), next best 0, sure
+12-08 17:24:32.279 lining up with the film's own subtitles (its lines are the file's, word for word): en||text|; tracks: en: 14 cues; not listening meanwhile
+12-08 17:24:32.281 film's subtitles: learned −0.6 s | heard 0:00:25-0:01:02 | by the words: −0.6 s, 10 lines alike (0:00:25-0:01:02), next best 0, sure | segments 0:00:00−0.6 s
+12-08 17:24:32.282 first delay in 2.3 s since auto sync started for these subtitles, by the film's own subtitles
+12-08 17:24:32.282 sync timing: estimate after 2.1 s of listening (2.3 s after the subtitle was chosen), the film's own subtitles, by the words: −0.6 s
+12-08 17:24:32.283 sync timing: sure after 2.1 s of listening (2.3 s after the subtitle was chosen), the film's own subtitles, by the words: −0.6 s
+12-08 17:24:32.303 like last episode's: S1 E1 kept for the show, Legion of Super Heroes - S01 E01 - Man of Tomorrow, lined up at −0.6 s
+12-08 17:24:32.349 the film's own subtitles, best first: English fair match (r=0.54, z=3.4, 92% of lines, 15 cues)
+12-08 17:24:32.628 film's subtitles: not_sure −0.6 s | heard 0:00:00-0:00:45 | best delay=-156650ms sure=false r=0.579 next=0.563 z=5.4 talk=14s lines=7 | in use r=0.324 | segments 0:00:00−0.6 s
+12-08 17:24:32.629 film's subtitles: not_sure −0.6 s | heard 0:00:00-0:01:00 | best delay=-250ms sure=false r=0.540 next=0.431 z=5.8 talk=25s lines=14 | in use r=0.464 | segments 0:00:00−0.6 s
+12-08 17:24:33.304 film's subtitles: kept −0.6 s | heard 0:00:32-0:01:12 | borne out by the words: −0.5 s, 11 lines alike (0:00:32-0:01:12), next best 0, sure | segments 0:00:00−0.6 s
+12-08 17:24:53.855 the talking says the film's subtitles are +0.4 s off here: checked again before fine-tuning
+12-08 17:25:58.767 fine-tuned by the talking: +0.4 s (the film's subtitles +0.4 s in all)
+12-08 17:26:32.903 the film's own subtitles, best first: English fair match (r=0.46, z=4.0, 95% of lines, 24 cues)
+12-08 17:26:34.584 film's subtitles: moved −2.4 s from 0:02:21 | heard 0:02:55-0:03:16 | by the words: −2.4 s, 5 lines alike (0:02:55-0:03:16), next best 0, sure | segments 0:00:00−0.6 s 0:02:21−2.4 s | fine-tuned by the talking +0.4 s
+12-08 17:26:34.589 like last episode's: S1 E1 kept for the show, Legion of Super Heroes - S01 E01 - Man of Tomorrow, lined up at −0.1 s
+12-08 17:28:33.197 the film's own subtitles, best first: English fair match (r=0.46, z=3.2, 92% of lines, 67 cues)
+12-08 17:28:49.707 film's subtitles: moved −1.9 s from 0:03:42 | heard 0:02:50-0:06:15 | best delay=-1950ms sure=true r=0.635 next=0.221 z=7.5 talk=131s lines=53 | in use r=0.546 | periodic check, sure on two stretches at once | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s | fine-tuned by the talking +0.4 s
+12-08 17:29:14.610 the talking says the film's subtitles are −0.6 s off here: checked again before fine-tuning
+12-08 17:29:25.555 fine-tuned by the talking: −0.6 s (the film's subtitles −0.2 s in all)
+12-08 17:29:27.644 film's subtitles: not_sure −0.6 s | heard 0:07:14-0:07:30 | in use r=-0.017 | tried first (+1.4 s), stands out once (z=2.5) | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s | fine-tuned by the talking −0.2 s
+12-08 17:29:27.937 film's subtitles: moved −2.6 s from 0:07:07 | heard 0:07:07-0:07:34 | by the words: −2.6 s, 10 lines alike (0:07:07-0:07:34), next best 0, sure | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s | fine-tuned by the talking −0.2 s
+12-08 17:29:27.944 like last episode's: S1 E1 kept for the show, Legion of Super Heroes - S01 E01 - Man of Tomorrow, lined up at −0.8 s
+12-08 17:29:30.503 cost over 300 s, processor (% of one core): listening thread 10101 ms 3.36%, side decoder 0 ms 0.00%, whole player 108889 ms 36.26%; matching 8 × 76 ms (worst 385 ms), sound pieces dropped 0, frame-drop back-offs 0, memory ~148 KB, segments 4, lining up against film's subtitles (en||text|); listening ahead on
+12-08 17:29:41.441 film's subtitles: moved −4.6 s from 0:08:39 | heard 0:08:54-0:09:11 | by the words: −4.6 s, 4 lines alike (0:08:54-0:09:11), next best 0, sure | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.6 s | fine-tuned by the talking −0.2 s
+12-08 17:29:57.365 film's subtitles: not_sure −4.2 s | heard 0:10:40-0:11:00 | in use r=0.464 | tried first (+0.4 s), stands out once (z=3.2) | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.6 s | fine-tuned by the talking −0.2 s
+12-08 17:30:01.946 film's subtitles: not_sure −4.1 s | heard 0:10:30-0:11:15 | best delay=-4090ms sure=true r=0.565 next=0.332 z=4.5 talk=35s lines=16 | in use r=0.420 | sure once | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.6 s | fine-tuned by the talking −0.2 s
+12-08 17:30:03.429 the talking says the film's subtitles are +0.8 s off here: checked again before fine-tuning
+12-08 17:30:08.486 fine-tuned by the talking: +0.8 s (the film's subtitles +0.6 s in all)
+12-08 17:30:09.962 film's subtitles: not_sure −4.2 s | heard 0:10:40-0:11:25 | tried first (+0.4 s), not better than the delay in use since | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.6 s | fine-tuned by the talking +0.6 s
+12-08 17:30:22.804 like last episode's: S1 E1 kept for the show, Legion of Super Heroes - S01 E01 - Man of Tomorrow, lined up at 0.0 s
+12-08 17:30:33.463 the film's own subtitles, best first: English fair match (r=0.30, z=3.2, 97% of lines, 155 cues)
+12-08 17:31:01.404 film's subtitles: not_sure −4.2 s | heard 0:11:58-0:12:15 | in use r=0.306 | tried first (+0.4 s), stands out once (z=2.5) | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.6 s | fine-tuned by the talking +0.6 s
+12-08 17:31:17.334 film's subtitles: moved −4.1 s from 0:08:39 | heard 0:10:31-0:12:30 | best delay=-4100ms sure=true r=0.561 next=0.229 z=6.1 talk=72s lines=30 | in use r=0.442 | after quiet hint | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.1 s | fine-tuned by the talking +0.6 s
+12-08 17:31:22.347 Resync at 0:10:40: by the film's subtitles' words: kept −4.1 s | heard 0:10:30-0:11:21 | borne out by the words: −4.4 s, 11 lines alike (0:10:30-0:11:21), next best 0, sure | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.1 s
+12-08 17:31:22.347 film's subtitles: kept −4.1 s | heard 0:10:30-0:11:21 | borne out by the words: −4.4 s, 11 lines alike (0:10:30-0:11:21), next best 0, sure | segments 0:00:00−0.6 s 0:02:21−2.4 s 0:03:42−1.9 s 0:07:07−2.6 s 0:08:39−4.1 s | fine-tuned by the talking +0.6 s
+12-08 17:32:11.150 the file fits the film's own subtitles in its language: en||text|: 55 of the film's 169 lines alike (at −4.3 s)
+12-08 17:32:11.283 the film's own subtitles, best first: English fair match (r=0.39, z=3.7, 97% of lines, 188 cues)
+12-08 17:32:11.283 listening ahead from 0:00:00: audio/mp4a-latm 2 ch 48000 Hz, heard to 0:13:27, playing 0:11:29
+12-08 17:32:14.522 ahead (playing 0:11:32): not_sure −2.0 s | heard 0:04:41-0:05:20 | in use r=-0.065 | tried first (−0.6 s), stands out once (z=3.2) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−1.4 s 0:07:07−2.0 s 0:08:39−3.5 s
+12-08 17:32:14.964 ahead (playing 0:11:33): not_sure −2.1 s | heard 0:04:40-0:05:35 | quick look after a jump: −0.7 s in use, to be confirmed (delay=-1980ms z=4.5 hits=11 next=7 onsets=18) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−1.4 s 0:07:07−2.0 s 0:08:39−3.5 s
+12-08 17:32:14.965 ahead (playing 0:11:33): moved −2.1 s from 0:03:42 | heard 0:04:41-0:05:45 | best delay=-2080ms sure=false r=0.343 next=0.220 z=4.6 talk=16s lines=19 | in use r=0.026 | tried first (−0.6 s), borne out (z=3.3 since) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s
+12-08 17:32:16.460 the film's own subtitles, best first: English fair match (r=0.39, z=3.7, 97% of lines, 191 cues)
+12-08 17:32:18.011 ahead (playing 0:11:36): not_sure −4.1 s | heard 0:09:07-0:09:50 | in use r=-0.067 | tried first (−0.6 s), stands out once (z=3.0) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s
+12-08 17:32:18.405 after a jump: in use after 0.0 s, confirming: −4.2 s from 0:09:07, by the speech heard ahead
+12-08 17:32:18.405 ahead (playing 0:11:36): not_sure −4.2 s | heard 0:09:07-0:10:15 | quick look after a jump: −0.7 s in use, to be confirmed (delay=-4080ms z=4.2 hits=11 next=6 onsets=21) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s
+12-08 17:32:18.904 ahead (playing 0:11:36): not_sure −4.1 s | heard 0:09:07-0:10:30 | tried first (−0.6 s), not borne out since (z=1.6) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s
+12-08 17:32:18.905 ahead (playing 0:11:36): not_sure −3.5 s | heard 0:09:07-0:10:40 | best delay=67590ms sure=false r=0.197 next=0.182 z=3.0 talk=34s lines=13 | in use r=-0.182 | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s
+12-08 17:32:18.906 ahead (playing 0:11:36): moved −4.2 s from 0:09:07 | heard 0:09:07-0:10:50 | quick look after a jump, borne out by the film since (delay=-4030ms z=4.4 hits=5 next=2 onsets=8) | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s 0:09:07−4.2 s
+12-08 17:32:21.516 ahead (playing 0:11:39): tuned −4.1 s from 0:09:07 | heard 0:09:40-0:13:40 | best delay=-4080ms sure=true r=0.359 next=0.141 z=9.0 talk=78s lines=72 | in use r=0.338 | periodic check, sure on two stretches at once | segments 0:00:00+0.0 s 0:02:21−1.8 s 0:03:42−2.1 s 0:08:39−3.5 s 0:09:07−4.1 s
+12-08 17:32:56.122 like last episode's: looking for one like Legion of Super Heroes - S01 E01 - Man of Tomorrow by Anonymous (automatically)
+12-08 17:32:56.640 like last episode's: Legion Of Super Heroes - S01E02 - Timber Wolf (same format: SRT), first in Find subtitles
+12-08 17:32:58.298 like last episode's: downloaded and on
+12-08 17:32:59.762 sync timing: the last episode's delay (0.0 s) in use straight away, kept until the talking decides
+12-08 17:32:59.983 listening ahead from 0:00:00: audio/mp4a-latm 2 ch 48000 Hz, heard to 0:00:01, playing 0:00:00
+12-08 17:33:11.696 ahead (playing 0:00:09): not_sure −10.8 s | heard 0:00:00-0:02:00 | best delay=-10830ms sure=false r=0.223 next=0.223 z=2.9 talk=38s lines=5 | segments 
+12-08 17:33:16.503 ahead (playing 0:00:14): not_sure −2.5 s | heard 0:00:00-0:02:15 | best delay=-2510ms sure=false r=0.255 next=0.225 z=3.2 talk=46s lines=5 | segments 
+12-08 17:33:16.503 other files: none to try after 46 s of talking, asking for one
+12-08 17:33:20.433 the film's own subtitles, best first: English fair match (r=0.49, z=4.5, 80% of lines, 8 cues)
+12-08 17:33:25.637 the film's own subtitles, best first: English fair match (r=0.50, z=5.0, 85% of lines, 9 cues)
+12-08 17:33:30.734 ahead (playing 0:00:28): not_sure −2.5 s | heard 0:00:00-0:02:30 | best delay=-2480ms sure=false r=0.238 next=0.197 z=3.4 talk=55s lines=11 | segments 
+12-08 17:33:30.814 other files: tried on the same talking: 8693095-Legion_of_Super_Heroes_-_Season_1_Episode_2.srt
+12-08 17:33:30.907 other files: 8693095-Legion_of_Super_Heroes_-_Season_1_Episode_2.srt: delay=-2480ms sure=false r=0.239 next=0.198 z=3.1 talk=55s lines=11
+12-08 17:33:52.171 ahead (playing 0:01:48): not_sure −3.1 s | heard 0:00:00-0:03:00 | best delay=-3100ms sure=false r=0.286 next=0.186 z=4.0 talk=61s lines=19 | segments 
+12-08 17:33:52.264 other files: 8693095-Legion_of_Super_Heroes_-_Season_1_Episode_2.srt: delay=-3100ms sure=false r=0.286 next=0.186 z=3.7 talk=61s lines=19
+12-08 17:33:54.135 ahead (playing 0:01:50): not_sure −3.1 s | heard 0:00:00-0:03:30 | best delay=-3090ms sure=true r=0.325 next=0.168 z=4.9 talk=68s lines=25 | sure once | segments 
+12-08 17:33:54.136 other files: 8693095-Legion_of_Super_Heroes_-_Season_1_Episode_2.srt: delay=-3100ms sure=false r=0.286 next=0.186 z=3.7 talk=61s lines=19
+12-08 17:33:54.136 in use after 54.4 s, confirming: −3.1 s, sure once by the speech heard ahead
+12-08 17:33:54.136 sync timing: estimate after 54.2 s of listening (54.4 s after the subtitle was chosen), full search: −3.1 s
+12-08 17:33:54.580 ahead (playing 0:01:50): learned −3.1 s | heard 0:01:52-0:03:45 | best delay=-3090ms sure=true r=0.443 next=0.212 z=5.5 talk=45s lines=31 | segments 0:00:00−3.1 s
+12-08 17:33:54.581 first delay in 54.4 s since auto sync started for these subtitles, by the speech heard ahead (to 0:03:45, playing 0:01:50) (in use since, confirmed 54.8 s)
+12-08 17:33:54.581 sync timing: sure after 54.7 s of listening (54.8 s after the subtitle was chosen), full search: −3.1 s
+12-08 17:33:54.584 like last episode's: S1 E2 kept for the show, Legion Of Super Heroes - S01E02 - Timber Wolf, lined up at −3.1 s

@@ -415,5 +415,226 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
   is what holds it (z above 5 from 45-90 s with 5-11 lines). Which of the tracker's checks after the overlap costs
   the 30-45 s is next, with a held-out set before any rule changes.
 
+## After 1.0.426: the words have the last say; a file that doesn't fit says so (8 Dec)
+
+- **Last episode's delay in, then checked by the best there is.** Auto sync with last episode's delay in still looks
+  for the film's own subtitles first, and a text track in the file's language lines it up by the words within
+  seconds. Two gaps closed: once another track's timing (or the talking) had borne the delay out, the words were no
+  longer tried; and where the words' own track was already in use by its timing, the words only stopped further moves,
+  without putting their delay in. Now the words are tried now and then in every mode until they've had their say,
+  re-line it up when the delay in use is more than 0.3 s from theirs, and else count as a check that bears it out.
+  Bench (`SyncSafetyBench` prior group, seeds 1-6): wrong last-episode delays on the talking alone, 0 wrong sure of
+  108, synced median 166 s of film, as with none.
+- **A file that clearly isn't for this video** (`LineWords.fit`): with the film's own text track in the file's
+  language, over 40 of its lines worth telling apart and 4 minutes of film, at most 2 (or a tenth) alike at any one
+  delay within 10 minutes: other talk. Told after two such looks a minute of film apart: "Doesn't fit" (red) on Auto
+  sync subtitles with why under it, "Doesn't fit" beside the file in Subtitles, and once over the film "These
+  subtitles don't seem to match this video". `MisfitTest` 8 of 8 as first written (no numbers changed);
+  held-out `MisfitHeldOutTest` 9 of 9 on its one run (English-like talk, the film's own file 70-100% alike, other
+  episodes, the episode before past its recap, another show: 1-2 alike).
+
+## Doesn't fit: lines in other words count, other languages aren't judged (8 Dec)
+
+- **TV (1.0.427, Korra Book 1 ch. 9).** The Book 2 ch. 9 file: 1 of 57, then 1 of 78 lines alike: "Doesn't fit" about
+  5 minutes after it was picked (the Subtitles list, the red badge, the note, the notice). The right file: last
+  episode's +6.4 s in at once, 103 of 105 lines alike, the words' −0.1 s (23 lines) sure in 0.5 s.
+- **Looks.** The note under Auto sync subtitles is white; the Subtitles pill (and the More row's Subtitles) shows an
+  error mark while the file doesn't fit: a disc with its "!" cut out, in the problem badge's red (darker on the
+  focused pill, as the badge is on a focused row).
+- **Not strict** (`LineWords.akin`, only for telling whether a file fits): the same line in other words counts. Words
+  weigh by how few of the file's lines have them (ln((lines + 1) / (lines with it + 1))); two lines are akin when the
+  words both have weigh 2.5 or more and 0.4 of both lines' words. "Doesn't fit" only with few alike *and* few akin at
+  any one delay.
+- **Never another language.** Only the film's tracks in the file's language were ever looked at; now a track whose 15
+  commonest words aren't 70% in the file reads as another language (a mislabelled track or file), and lines mostly in
+  scripts written without spaces (Chinese, Japanese, Thai...) aren't judged either: "not told", and no more looks.
+- **Tests.** `MisfitTest` 11 of 11 (new: the film's talk with half its words others fits, another episode's in other
+  words doesn't, a script without spaces isn't judged; another language now isn't judged; its made-up second
+  language got its own vowels: built from the first one's syllables it shared their commonest words, as no real
+  language does). Held-out `MisfitLooseHeldOutTest` 13 of 13 on its one run: half or two thirds of the words others
+  fit (L3 by 66 akin), other episodes 2-3 akin, a Spanish file, Spanish against Portuguese, Japanese: not told.
+  `MisfitHeldOutTest` still 9 of 9. A look on a busy wrong file: 59 ms (desktop JVM); looks stop once told.
+- **Known limit, left as is:** a file whose first minutes are alike (the episode before's last scene played again at
+  the start) can read as fitting at the first look, and looks stop there. Telling it would make the rule stricter.
+
+## TV check (8 Dec, 1.0.428): the mark, and Arabic against the film's English
+
+- **Doesn't fit.** Korra's Book 1 ch. 11 copy (listed as S2 E11), the S02E11 BluRay English file picked: look 1 at
+  3 min 50 s, 0 of the film's 52 lines alike, 1 akin; look 2, 0 of 65, 1 akin: "Doesn't fit" 4 min 43 s after the
+  pick. The Subtitles pill: "English" with the mark, soft red, the darker red while focused; the More row's Subtitles
+  the same; the note white under the red "Doesn't fit" badge; "Doesn't fit" beside the file in Subtitles.
+- **Arabic** (the best match, S01E11-E12 HDTV XviD, 20 minutes in): "made for a different cut" said at once (the file
+  is the two-part finale as aired). Auto sync with Auto chose English (BD) (strong, r=0.55; Russian r=0.77): +13.9 s,
+  first delay and sure 4.4 s after the pick ("sure on two stretches at once"). Not judged for fit (no Arabic track in
+  the film); the words found nothing alike in English, as they can't.
+
+## Downloaded subtitles: one look wherever they're listed (8 Dec)
+
+- "Doesn't fit" is the same red badge in all three windows: Subtitle delay (Auto sync subtitles), Subtitles (beside the
+  file on, in place of its release group), Find subtitles (Downloaded before, the file in use). It was plain text in
+  the Subtitles list (blue while on).
+- Downloaded before's notes are laid out as a search result's: how it stands ("In use", "Used today"), then the facts
+  (its language) under it.
+- The notice over the film is worded as the badge, with what to do, as the different-cut one: "These subtitles don't
+  seem to fit this video. Try another one in Find subtitles." (5 s); the note under Auto sync ends the same way.
+- "Matched on TMDB: …" ends with a full stop, as the window's other notes do.
+- The release group beside a downloaded file in Subtitles is read as a source's is (`Words.group`): a file named for
+  two episodes ("…S01E11-E12.HDTV.XviD") showed "E12.HDTV.XviD", the text after its last dash; it now shows
+  "Downloaded". The end of an episode range ("-E12") isn't taken for a group anywhere.
+- TV check (1.0.429, Korra's Book 1 E11 copy with Book 2's E11 English file on): the red badge beside it in Subtitles and in Downloaded
+  before (two-line notes "In use" / "English"), the notice 2 min 17 s after the pick, "Matched on TMDB: The Legend of
+  Korra (2012)."
+
+## Bumpers and Rechecking (8 Dec)
+
+The owner: a downloaded file lined up by the film's own subtitles in its language goes out after a long bumper where an
+ad would go (the file is for the cut without them), played through or after a skip past a couple; Rechecking seemed to
+get stuck.
+
+Measured first (`BumperBench`, `BUMPER_BENCH=1`): made-up episodes with bumpers of 12 s to 2½ min spliced in where the
+ads went, the file made for the cut without them, against the film's own subtitles in the file's language (words), in
+another language (their timing only), and with a clip of the episode in the longer bumpers ("coming up"). Before: after
+a skip past two bumpers 5 of 20 never right within 3 min; Rechecking up to 362 s (it only went at 6 min); played
+through, right up to 109 s after the bumper ended; 29-41 lines played at a wrong delay on the timing alone.
+
+Fixed:
+- **The words follow along** (`OffsetTracker.followWords`): on a file lined up by the words, the film's lines loaded
+  in the last 45 s are matched as they load. Sure of another delay: put in at once, from where the film stops fitting
+  the delay before (never before the last line the words found at it). After a skip, sure of the delay in use: the
+  check ends. Bumpers add up, so the words look 10 min either way of the delay in use (was 3).
+- **Check sync** on such a file goes by the film's lines from 20 s before where it was pressed to 60 s after (kept,
+  or the right delay put in at once), then by those loaded lately.
+- **A skip's reach.** After a skip onto film not heard, the film's own subtitles' timing looks 10 min either way until
+  it finds the delay there: two long bumpers skipped put it out of the 3 minutes' reach.
+- **Where a skipped stretch changes.** The change found after a skip past film never heard leaves that stretch open,
+  placed once it's heard, as the change before it was. Placing it needs both sides borne out: on the film's own
+  subtitles, 3 lines and 5 s of talking, and the delay must stand out among all in reach (r ≥ 0.3, z ≥ 3): lines
+  running nearly back to back overlap well at many delays. (Not on the talking: kept as tuned.)
+- **Stretches with no line** (the film's own subtitles only): one of 8 s or more that ends 5 s or more after the file's
+  next line would have started is a bumper: looked at at once, and the delays it implies (the film's first or second
+  line after it is the file's next line or the one after) are tried first.
+- **Rechecking always ends.** After a skip, when nothing keeps or moves the delay within 2 min (was 6), the badge goes
+  back, checked in the loop as well (it was only checked when a look decided something); when the source changes
+  mid-check (another track, or the talking), the old check's badge goes. Check sync's own Rechecking goes after 3 min
+  with "Nothing found to change here." The looks carry on either way.
+
+After (tuning seeds 1-10, 20 episodes each; `docs/next/subsync/bench/bumpers-tuning.txt`):
+
+| | words | timing only | with clips |
+|---|---|---|---|
+| played through: right after the bumper ends | median −66 s, worst −33 s (before it ends) | median −48 s, worst 33 s | worst −26 s |
+| skip past two bumpers: right after | median 5 s, worst 15 s | median 15 s, worst 30 s | worst 15 s |
+| Rechecking after that skip | median 2 s, worst 12 s | median 12 s, worst 27 s | |
+| back before a bumper: right after | median 6 s, worst 12 s | median 20 s, worst 30 s | |
+| Check sync just after a bumper | 0 s | 0 s | |
+| never right within 3 min | 0 | 0 (was 4) | 0 |
+| lines played at a wrong delay | 2 | 3 (was 29-41) | 5 |
+
+Held out, run once (seeds 101-110; clips 201-210): words through worst −33 s, skip worst 10 s, Rechecking 7 s, 0 lines
+wrong; timing only through worst −9 s, skip worst 45 s, Rechecking 42 s, 1 line wrong; clips through −21 s, skip 16 s.
+`BumperTest` (seeds 301-324, not tuned on): 3 of 3. The talking's path is unchanged (`SyncSafetyBench`'s cases don't
+reach any of it).
+
+## Download limit (8 Dec)
+
+The count of downloads left that OpenSubtitles sends back with each download isn't what it allows: it said none were
+left while downloads still worked. It's no longer shown in Find subtitles nor gone by (fetching another file to check
+against stopped below 10 left). Only a download the site refuses stops one, with what the site said (and "Signing in to
+OpenSubtitles failed, so the smaller limit applies." when that's why). An error never carries the file's link.
+
+## Like last episode's: why it didn't ask or download (8 Dec)
+
+- It was only looked for when auto sync had lined last episode's file up. A file auto sync never lined up (a bumper put
+  it out and it stayed unsure, auto sync off, a file that doesn't fit) left the next episode with nothing, said only
+  in the log. Now any downloaded file last on is enough, as the owner asked; last episode's delay goes in at once only
+  when auto sync lined it up and the new file is of the same pack (`LikeLast.startDelay`); else it's found afresh.
+  Either way auto sync checks it as the film plays, by the words first where the film has its own subtitles in the
+  file's language.
+- Every stop is said in the log once an episode: Off in Settings, no OpenSubtitles key, this episode's TMDB match not
+  sure, subtitles chosen already, the question not shown (another window stayed up).
+- A download that fails says why over the film ("Couldn't download subtitles like last episode's: …"), not only in
+  the log.
+- Tests: `LikeLastTest` (looked for after a downloaded file lined up or not; last episode's delay only from one lined
+  up and of the same pack).
+
+## Auto sync review (8 Dec): every way a badge or a check could stay
+
+An independent read of `AutoSync` for states that never end, found and fixed:
+- **Check sync in one episode counted as the second press in the next** (`lastResyncAt` outlived the file): a single
+  press in the next episode within 10 minutes turned the words off and let the talking decide. Now each file starts
+  with its own first press.
+- **Listening stopped with delays known** (the sound couldn't be decoded, say an ad encoded otherwise, or the tracker
+  failed): a skip's or Check sync's "Rechecking" stayed, and nothing listened for the rest of the film. Now the badge
+  goes back with why; with delays known, the film's own subtitles take over if they can, else listening goes on with
+  what was found in use (another kind of sound gets a decoder of its own), so later breaks are still put right.
+- **A skip's badge** also ends on the main thread a little after 2 minutes, whatever the listening does (it could be
+  backing off while frames drop).
+- **Check sync's look afresh** (nothing lined up yet) that found nothing in minutes went on looking with "Rechecking"
+  up all along: now it says it's still looking.
+- **Check sync pressed where an earlier skip landed** was taken for that skip's check (its 3-minute end didn't apply).
+- **Sync with changed while the file's lines were still being read**: the read was dropped and syncing never started.
+  Now they're read again first.
+- **A track chosen for the show that this episode doesn't have**: ranking fell back to the best track, but the words
+  still only looked at the chosen one, so last episode's delay was checked by timing only. Now the words go by this
+  episode's own text tracks.
+- **Another file to check against** was asked for once a sitting; now once a film.
+- **A Check sync request for a job just started** could be dropped by the job before it (now kept for its own job).
+
+## Audio only: where its time goes (8 Dec)
+
+Profiled on `SyncSafetyBench`'s films (seeds 1-6, talky and sparse, clear and blurred talking, no prior; film seconds,
+medians): 30 s of talking heard by 53 s; the first look at 60 s; the first delay (matched) at 121 s; synced at 166 s.
+Clear talky films: matched at 75 s, synced at 90-121 s; clear sparse: 121 s and 151-166 s; blurred talking (a third
+missed): 75-333 s, some never. Before matching, 249 of 300 looks were simply not sure yet: the time goes on hearing
+enough talking to be sure, not on waiting for a look (the first comes within 7 s of the talking needed) or on the
+checks after a match. Looking more often was tried before (every 5 s: 5-30 s sooner, wrong delays 5 → 14 of ~800) and
+rejected; nothing here was changed. On the TV the sound is heard ahead of the picture by what the buffer has loaded
+(37 s on the Max with the Medium buffer), so wall time is about that much less than film time: clear talking matched
+in ~40 s and synced in ~55-85 s, sparse talking ~85 s and ~2 min.
+
+## TV check (8 Dec, 1.0.431): like last episode's, skips, Check sync
+
+Log: `logs/2026-12-08-x-men-1.0.431.log`.
+- **Legion of Super Heroes S1 E8** (like last episode's: Automatically): "looking for one like Legion Of Super Heroes -
+  S01e07 - Brain Drain by Anonymous", then "none of the 3 results is of the same kind". That name has no group and no
+  source, the uploader is anonymous (no uploader), so only the file type was left, and neither last time's name nor
+  the results' said one: a type not said was no likeness. On OpenSubtitles they're SRTs, so now a file whose name
+  doesn't say its type is taken for an SRT (`LikeLast.pick`); the owner's rule is the same file type or the same
+  pack. Its delay still only goes with the same pack (group or uploader). When none is of the same kind the log now
+  says what kept each out (`LikeLast.whyNone`: last time's type and uploader; each result's type, uploader, episode or
+  language).
+  - Held out, written before the rule (`LikeLastHeldOut4Test`): 5 of 5 (two files for this episode not saying their
+    type after an SRT; an older record with no type; one not saying beside an .ass; after an .ass, none; the pack not
+    saying, picked by its group with the delay).
+  - Four older held-out cases (H5, H6, R3, R6), written when a type not said was no likeness, now pick this episode's
+    file by its type alone, without last episode's delay; what they were about (nothing of the pack, a title's word
+    taken for a group, last episode's own file) is checked by how it was picked. The tuning set's five "nothing to go
+    by" checks are the same now.
+- **X-Men: Evolution S1 E2** (after E1 with a CRFW file): the same group's file found 0.6 s into the look (2 s after
+  the episode began), downloaded and on with last episode's delay (0.0 s) 2.8 s into it; borne out by the words against the film's English text
+  track 6.5 s after it was chosen; the record moved on to E2. Twelve skips of 10 s within heard film: kept, no badge
+  stuck. Check sync at 14:58: kept by the words at once ("In sync now").
+- The listening cost over 5 minutes: 6% of one core, matching 143 ms a look (worst 238 ms), nothing dropped.
+- The TV connection timed out after this (the tunnel's limit); the Subtitle delay window may have been left open.
+
+## TV check (8 Dec, 1.0.432): Legion, like last episode's by file type
+
+Log: `logs/2026-12-08-legion-1.0.432.log`. The first Legion try (1.0.431) had played a wrong copy of E8 (a 4 GB file
+of a Supergirl film, the owner said); E1 and E2 here played the right ones (about 900 MB, 22 minutes), borne out by
+the film's own English subtitles matching the downloaded files word for word.
+- **Like last episode's, Automatically:** E1 (after E7's file by Anonymous) and E2 (after E1's): this episode's SRT
+  found by its type, downloaded and on, 2 s after the look began.
+- **E1, the film's English text track:** lined up by the words at −0.6 s 2.3 s after the file was chosen. The file's
+  timing changes along the film (ad breaks cut otherwise): −2.4 s from 2:21, −1.9 s from 3:42, −2.6 s from 7:07,
+  −4.6 s from 8:39, most found by the film's subtitles read ahead before the playhead got there. Thirty quick 10 s
+  skips (to 9:17): no badge stuck. Check sync at 10:40: kept by the words (11 lines alike) at once.
+- **E2, Sync with: Speech (set by the owner):** lined up by the talking at −3.1 s 55 s after the file was chosen,
+  sure on that look (the audio-only targets: matched within 45-60 s, synced within 2 minutes).
+- Found and fixed after: a file whose name says nothing of how it's timed ("Legion of Super Heroes - S01 E01 - Man of
+  Tomorrow") took the show's start delay from another such file (E1 started at E7's −5.2 s till the words put it
+  right): such a file now starts without it (`AutoSync.startSource`), as like last episode's carries a delay only
+  with the same group or uploader. And Check sync's row kept saying "Adjusted now" for a change made before it was
+  pressed when its own check kept the delay; it now says "In sync now".
+
 ## Next exact step
-After the next release: the audio-only first look (above); auto sync on a next episode's auto-downloaded file with last\nepisode's delay in; a sign when a downloaded file clearly doesn't fit; Arabic downloaded against the film's English on the TV.
+Nothing open from the TV. The two fixes after 1.0.432 are unit-tested (`SyncFlowTest`); they go with the next build.

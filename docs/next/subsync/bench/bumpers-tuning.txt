@@ -1,0 +1,19 @@
+BumperBench (BUMPER_BENCH=1), tuning seeds 1-10, 8 Dec:
+    Bumpers, the film's own English subtitles, 20 episodes:
+      played through: right after the bumper ends (s, negative before)   median -66 s, p90 -52 s, worst -33 s
+      skip past two bumpers: right for the next line after (s)           median 5 s, p90 13 s, worst 15 s
+      skip past two bumpers: badge says Rechecking for (s)               median 2 s, p90 10 s, worst 12 s
+      back before a bumper: right for the next line after (s)            median 6 s, p90 11 s, worst 12 s
+      Check sync just after a bumper: right after (s)                    median 0 s, p90 0 s, worst 0 s
+      never right within 3 min: 0; lines played left at a wrong delay: 2
+    The film's own subtitles in another language (their timing only), 20 episodes:
+      played through: right after the bumper ends (s, negative before)   median -48 s, p90 -32 s, worst 33 s
+      skip past two bumpers: right for the next line after (s)           median 15 s, p90 30 s, worst 30 s
+      skip past two bumpers: badge says Rechecking for (s)               median 12 s, p90 27 s, worst 27 s
+      back before a bumper: right for the next line after (s)            median 20 s, p90 27 s, worst 30 s
+      Check sync just after a bumper: right after (s)                    median 0 s, p90 0 s, worst 0 s
+      never right within 3 min: 0; lines played left at a wrong delay: 3
+    With a clip of the episode in the longer bumpers ("coming up"), 20 episodes:
+      played through: right after the bumper ends (s, negative before)   median -66 s, p90 -50 s, worst -26 s
+      skip past two bumpers: right for the next line after (s)           median 6 s, p90 13 s, worst 15 s
+      never right within 3 min: 0; lines played left at a wrong delay: 5

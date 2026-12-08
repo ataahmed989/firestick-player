@@ -30,6 +30,7 @@ import app.fireplayer.vod.play.SourcesModel
 import app.fireplayer.vod.play.KeptTracks
 import app.fireplayer.vod.play.ResumeTracks
 import app.fireplayer.vod.play.VodFix
+import app.fireplayer.vod.sources.Words
 import app.fireplayer.vod.ui.SourcesPanel
 import android.os.Build
 import android.os.Bundle
@@ -247,6 +248,15 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     private class MoreItem(val view: View, val value: TextView, val open: () -> Unit)
 
+    /** [R.drawable.ic_misfit] at the More row's text size, in the problem badge's red. */
+    private val misfitMark by lazy {
+        val size = (11 * resources.displayMetrics.scaledDensity).toInt()
+        getDrawable(R.drawable.ic_misfit)!!.mutate().apply {
+            setBounds(0, 0, size, size)
+            setTint(ContextCompat.getColor(this@PlayerActivity, R.color.badge_problem))
+        }
+    }
+
     /** What a track picked by hand was like, to find its match among another episode's tracks. */
     private class TrackWish(val language: String?, val label: String?, val roleFlags: Int, val forced: Boolean, val channels: Int)
 
@@ -407,6 +417,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private lateinit var btnSubs: View
     private lateinit var btnAudio: View
     private lateinit var subsLabel: TextView
+    private lateinit var subsMisfit: View
     private lateinit var audioLabel: TextView
     private lateinit var errorBox: View
     private lateinit var errorHint: TextView
@@ -720,6 +731,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         autoSync.wantMoreFiles = { fetchAnotherFile() }
         // Lined up: kept for the show, so its next episode can have subtitles like these (LikeLast).
         autoSync.onSynced = { noteLikeLast() }
+        // The file on clearly isn't for this video: said over the film once, and in the windows (the Subtitles one too).
+        autoSync.onMisfit = {
+            // Worded as the badge, with what to do, as the notice of a file made for a different cut.
+            showNotice("These subtitles don't seem to fit this video. Try another one in Find subtitles.", 5_000)
+            if (panel.isOpen) panel.refresh()
+        }
         // A line held back for auto sync is shown once it's lined up (or has waited long enough).
         autoSync.onHoldEnded = { showCues() }
         settingsPanels.onAutoSyncChanged = { autoSync.setOn(prefs.autoSync); followSubtitle() }
@@ -2843,6 +2860,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         btnSubs = findViewById(R.id.btn_subs)
         btnAudio = findViewById(R.id.btn_audio)
         subsLabel = findViewById(R.id.subs_label)
+        subsMisfit = findViewById(R.id.subs_misfit)
         audioLabel = findViewById(R.id.audio_label)
         errorBox = findViewById(R.id.error_box)
         errorHint = findViewById(R.id.error_hint)
@@ -3973,6 +3991,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         subsLabel.text = subs
         audioLabel.text = audio
         moreItems["subs"]?.value?.text = subs
+        // An error mark on the Subtitles pill (and its More row value) while the file on doesn't fit the video.
+        val misfit = autoSync.misfit != null
+        subsMisfit.visibility = if (misfit) View.VISIBLE else View.GONE
+        moreItems["subs"]?.value?.apply {
+            compoundDrawablePadding = misfitMark.bounds.width() / 3
+            setCompoundDrawablesRelative(if (misfit) misfitMark else null, null, null, null)
+        }
         moreItems["subDelay"]?.value?.text = formatDelay(delays.subtitleUs)
         moreItems["style"]?.value?.text = presets.active().name
         moreItems["audio"]?.value?.text = audio
@@ -5430,9 +5455,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         row("Off", checked = !anySelected) { subtitlesOff(); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
         header("Other subtitles")
         other.forEach { o ->
-            // A downloaded one says which release it was made for.
-            val release = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)?.let { savedRelease(it) }
-            row(o.label, release, checked = o.selected) { chooseTrack(o); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
+            // A downloaded one says which release it was made for; the one on, when it clearly isn't for this video, has
+            // the red "Doesn't fit" instead, as under Subtitle delay.
+            val file = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)
+            val misfit = o.selected && file != null && isMisfit(file)
+            row(o.label, if (misfit) null else file?.let { savedRelease(it) }, checked = o.selected, badge = MISFIT_BADGE.takeIf { misfit }) {
+                chooseTrack(o)
+                handler.postDelayed({ refreshLabels(); refresh() }, 150)
+            }
         }
         // Named as the window it opens, over this one (Back comes back here).
         row("Find subtitles") { openFindPanel() }
@@ -5478,14 +5508,16 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
      * Auto sync in the Subtitle delay window: its state as a badge, like the ones in Settings. "Processing" (gray) while
      * it looks; "Matched in 3 s" (lighter blue) once a delay it's sure of is in use and being confirmed; "Synced in 3 s"
      * (blue) once it's confirmed; "Rechecking" (lighter blue) after Check sync until it's checked; "Off", "Not synced"
-     * (gray). Then Check sync and Undo last sync. Pressing the badge's row turns it on or off: off, nothing moves the delay
-     * any more and it stays as it is.
+     * (gray); "Doesn't fit" (red) when the file clearly isn't for this video, with why under it. Then Check sync and Undo
+     * last sync. Pressing the badge's row turns it on or off: off, nothing moves the delay any more and it stays as it is.
      */
     private fun renderAutoSync(panel: SidePanel) = with(panel) {
         val downloaded = autoSync.file != null
         val (badge, style) = when {
             !prefs.autoSync -> "Off" to Rows.Badge.INACTIVE
             !downloaded -> "Off" to Rows.Badge.INACTIVE
+            // Clearly not for this video: said first, whatever lining up made of it.
+            autoSync.misfit != null -> MISFIT_BADGE
             else -> {
                 // How far the look in hand is towards its next step ("Processing 40%"), while there is one.
                 val percent = autoSync.progress.takeIf { it > 0 }?.let { " $it%" }.orEmpty()
@@ -5520,6 +5552,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             refresh()
         }
         if (downloaded && prefs.autoSync) {
+            autoSync.misfit?.let { message(it) }
             // Its value: what the checks made as the film plays last said ("In sync 2m ago").
             row("Check sync", autoSync.checkedText) { autoSync.resync(); refresh() }.asSubRow()
             if (autoSync.undoUs != null) row("Undo last sync") { autoSync.undo(); refresh() }.asSubRow()
@@ -5599,20 +5632,17 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             .take(OtherFiles.MAX)
     }
 
-    // Videos a file was fetched for quietly ([fetchAnotherFile]): one each per session, to spare the day's downloads.
+    // Videos a file was fetched for quietly ([fetchAnotherFile]): one each per session.
     private val fetchedFor = HashSet<String>()
 
     /**
      * Downloads the best search result not saved yet for this video, kept but not put on, and offers it to auto sync to try
-     * against the talking. Only after a search here (its results), with downloads to spare ([FETCH_MIN_LEFT]), not for a
-     * 4K film, once per video.
+     * against the talking. Only after a search here (its results), not for a 4K film, once per video.
      */
     private fun fetchAnotherFile() {
         val entry = currentEntry() ?: return
         val file = autoSync.file ?: return
         if ((player?.videoFormat?.height ?: 0) > 1_100 || entry.key in fetchedFor) return
-        val left = openSubtitles.remaining ?: return
-        if (left < FETCH_MIN_LEFT) return
         // Only results Find subtitles got for this video (they stay from the last one searched until it's opened again).
         if (findFor != entry.key) return
         val saved = SavedSubtitles.forVideo(this, entry.key)
@@ -5720,11 +5750,29 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (likeLastFor == entry.key) return
         val p = player ?: return
         if (p.currentTracks.groups.isEmpty() || resumeKept != null || resumeRead != null) return
-        val (show, ep) = likeLastEpisode(entry) ?: return
+        val found = likeLastEpisode(entry)
+        if (found == null) {
+            // The show's guide is in, but which episode this is isn't sure: said once (nothing can be looked for).
+            if (guide?.takeIf { it.tmdbId > 0 } != null && likeLastUnsureFor != entry.key) {
+                likeLastUnsureFor = entry.key
+                android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not looked for, this episode's match on TMDB isn't sure")
+            }
+            return
+        }
+        val (show, ep) = found
         likeLastFor = entry.key
         val mode = LikeLast.Mode.of(prefs.likeLastMode)
-        if (mode == LikeLast.Mode.OFF || !openSubtitles.isConfigured || entry.key in likeLastDone) return
-        if (subsChosenFor == entry.key || autoSync.file != null) return
+        // Why nothing is looked for, when last episode had a downloaded file on (else there's nothing to say).
+        fun stop(why: String) {
+            if (LikeLast.Last.decode(prefs.likeLast(show))?.downloaded == true) android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not looked for, $why")
+        }
+        when {
+            mode == LikeLast.Mode.OFF -> return stop("it's Off in Settings")
+            !openSubtitles.isConfigured -> return stop("no OpenSubtitles key in Settings")
+            entry.key in likeLastDone -> return stop("done for this episode already")
+            subsChosenFor == entry.key -> return stop("subtitles were chosen for this episode before")
+            autoSync.file != null -> return stop("a downloaded file is on already")
+        }
         val last = likeLastNow(entry) { why -> android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not looked for, $why") } ?: return
         // Asked about this episode already (Not now, or no answer): not again when it's played on. Find subtitles still
         // has the file first.
@@ -5745,7 +5793,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (isFinishing || player == null || currentEntry()?.key != entry.key) return
         val top = found.firstOrNull()?.takeIf { it.like != null }
         if (top == null) {
-            android.util.Log.i(LIKE_LAST_TAG, "like last episode's: none of the ${found.size} results is of the same kind")
+            // With none at all, what the search said (it failed, or found nothing in that language); never a link.
+            val why = if (found.isEmpty()) findStatus?.replace(Regex("\\S+://\\S+"), "a link") ?: "no results" else null
+            // What kept each out, so a show where nothing is ever picked can be told apart.
+            val each = if (why != null) "" else likeLastNow(entry)?.let { l -> likeLastEpisode(entry)?.let { (_, ep) ->
+                " (${LikeLast.whyNone(found.map { it.result }, l, ep.season, ep.number)})" } }.orEmpty()
+            android.util.Log.i(LIKE_LAST_TAG, "like last episode's: " +
+                if (why != null) "nothing to offer: $why" else "none of the ${found.size} results is of the same kind$each")
             return
         }
         val like = top.like!!
@@ -5773,8 +5827,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             downloadSubtitle(top, auto = true)
             return
         }
-        // Last episode's delay only for a file of the same pack (timed alike); another kind is lined up afresh.
-        val delay = if (top.like?.carriesDelay == true) likeLastNow(entry)?.delayMs else null
+        // Last episode's delay only for a file of the same pack (timed alike) that auto sync lined up; else found afresh.
+        val delay = top.like?.let { pick -> likeLastNow(entry)?.let { LikeLast.startDelay(it, pick) } }
         delay?.let { autoSync.startWith(file, it, lastEpisode = true) }
         useSaved(entry, saved, quietly = true)
         android.util.Log.i(LIKE_LAST_TAG, "like last episode's: the copy kept for it is on" + (delay?.let { ", last episode's delay ${SyncMatcher.formatShift(it)} in" } ?: ""))
@@ -5791,6 +5845,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (subsChosenFor == entry.key || autoSync.file != null || entry.key in likeLastDone) return
         if (windowOpen() || postPlay.visibility == View.VISIBLE || errorBox.visibility == View.VISIBLE) {
             if (tries < LIKE_LAST_ASK_TRIES) handler.postDelayed({ askLikeLast(entry, top, tries + 1) }, 2_000)
+            else android.util.Log.i(LIKE_LAST_TAG, "like last episode's: not asked, another window stayed up (it's first in Find subtitles)")
             return
         }
         likeLastDone += entry.key
@@ -7822,6 +7877,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // given one in this sitting (one download an episode).
     private var likeLastFor: String? = null
     private val likeLastDone = HashSet<String>()
+    // The video "this episode's match isn't sure" was said for (once a video).
+    private var likeLastUnsureFor: String? = null
     // The video subtitles were chosen for, by hand or by a resume: nothing like last episode's goes over them.
     private var subsChosenFor: String? = null
     // The window asking about it is open, and a key was pressed in it (then it stays till answered).
@@ -7913,7 +7970,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 findLanguage = null
             }
             row("Search") { runSearch(entry) }
-            openSubtitles.quota?.let { message(it) }
             findMatch?.let { message(it) }
             findStatus?.let { message(it) }
             // After one was loaded: the next best, in one press, for when that one is out of time.
@@ -7933,8 +7989,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 saved.forEach { s ->
                     val on = s.file == shownFile
                     val lang = s.language?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }.orEmpty()
-                    val notes = listOf(if (on) "In use" else usedAgo(s.lastUsed), lang).filter { it.isNotEmpty() }.joinToString(" · ")
-                    resultRow(readableRelease(s.release), notes, null, selected = on) { useSaved(entry, s) }
+                    // As a search result's: how it stands, then the facts (its language) under it.
+                    val notes = listOf(if (on) "In use" else usedAgo(s.lastUsed), lang).filter { it.isNotEmpty() }.joinToString("\n")
+                    resultRow(readableRelease(s.release), notes, null, selected = on, badge = MISFIT_BADGE.takeIf { on && isMisfit(s.file) }) {
+                        useSaved(entry, s)
+                    }
                 }
             }
             // The results under their heading whether or not any were downloaded before.
@@ -7976,6 +8035,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
     }
 
+    /** Whether the downloaded subtitle file [file] is the one auto sync found isn't for this video ([AutoSync.misfit]). */
+    private fun isMisfit(file: String): Boolean = autoSync.misfit != null && file == autoSync.file?.name
+
     /** "Used today", "Used yesterday", "Used 5 days ago". */
     private fun usedAgo(at: Long): String {
         val days = ((System.currentTimeMillis() - at) / 86_400_000L).toInt()
@@ -7986,13 +8048,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
     }
 
-    /** The release group a downloaded subtitle was made for ("KILLERS"), shown beside it in Subtitles. */
+    /**
+     * The release group a downloaded subtitle was made for ("KILLERS"), shown beside it in Subtitles: read as a
+     * source's is, so the end of a title ("Episode 07 - The Aftermath") or of a name ("S01E11-E12.HDTV.XviD") isn't one.
+     */
     private fun savedRelease(file: String): String? {
         val entry = currentEntry() ?: return null
         val release = SavedSubtitles.forVideo(this, entry.key).firstOrNull { it.file == file }?.release ?: return null
-        val group = release.substringBeforeLast(".srt").substringAfterLast('-').trim()
-        // A release group ("-DEMAND"), not the end of a title ("Episode 07 - The Aftermath").
-        return group.takeIf { it.length in 2..14 && it != release && ' ' !in it } ?: "Downloaded"
+        return Words.group(release.substringBeforeLast(".srt")) ?: "Downloaded"
     }
 
     /** "Breaking.Bad.S02E03.720p.BluRay.x264-DEMAND" → "Breaking Bad S02E03 720p BluRay x264-DEMAND", to wrap nicely. */
@@ -8072,9 +8135,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             handler.post {
                 if (isFinishing || player == null) return@post
                 findMatch = when {
-                    known != null -> "Matched on TMDB: ${fixed?.label ?: guide?.show ?: query}"
+                    known != null -> "Matched on TMDB: ${fixed?.label ?: guide?.show ?: query}."
                     match == null -> null
-                    found != null -> "Matched on TMDB: ${found.label}"
+                    found != null -> "Matched on TMDB: ${found.label}."
                     match.isFailure -> "Couldn't ask TMDB (check its key in Settings), so the search went by name."
                     else -> "Not found on TMDB, so the search went by name."
                 }
@@ -8100,7 +8163,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val r = ranked.result
         // Last episode's delay, as it was when this was found (before this download makes it this episode's own).
         // Only for a file of the same pack (timed alike): another kind is lined up afresh.
-        val lastDelay = if (ranked.like?.carriesDelay != true) null else currentEntry()?.let { likeLastNow(it) }?.delayMs
+        val lastDelay = ranked.like?.let { pick -> currentEntry()?.let { likeLastNow(it) }?.let { LikeLast.startDelay(it, pick) } }
         findStatus = "Downloading…"
         if (panel.isOpen) panel.refresh()
         val dir = downloadDir().apply { mkdirs() }
@@ -8140,7 +8203,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                     }
                 }.onFailure {
                     findStatus = it.message ?: "Download failed."
-                    if (auto) android.util.Log.i(LIKE_LAST_TAG, "like last episode's: download failed (${it.javaClass.simpleName})")
+                    if (auto) {
+                        // What the site said (a download it refused), so it isn't a mystery why none came on; never a link.
+                        val why = it.message?.replace(Regex("\\S+://\\S+"), "a link")
+                        android.util.Log.i(LIKE_LAST_TAG, "like last episode's: download failed (${it.javaClass.simpleName}: $why)")
+                        showNotice("Couldn't download subtitles like last episode's: ${why ?: "download failed"}", 6_000)
+                    }
                     if (panel.isOpen) panel.refresh()
                 }
             }
@@ -8214,8 +8282,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // ---------------------------------------------------------------------
 
     companion object {
-        /** Downloads left today below which none is spent on a subtitle file nobody chose ([fetchAnotherFile]). */
-        private const val FETCH_MIN_LEFT = 10
         /** An episode played this long with the same subtitles on counts as watched with them, for the next one. */
         private const val LIKE_LAST_WATCHED_MS = 3 * 60_000L
         /** The question about subtitles like last episode's goes by itself after this, if no key was pressed. */
@@ -8224,6 +8290,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         private const val LIKE_LAST_ASK_TRIES = 15
         /** Logged with auto sync's lines (it's the same subtitles' story). */
         private const val LIKE_LAST_TAG = "AutoSync"
+        /** Downloaded subtitles that aren't for this video ([AutoSync.misfit]): the same red badge wherever they're listed. */
+        private val MISFIT_BADGE = "Doesn't fit" to Rows.Badge.PROBLEM
         // How far above the controls' info chips the subtitles rest while the controls are up (dp), and how long they
         // take to glide there.
         private const val SUBTITLE_CLEAR_DP = 5f

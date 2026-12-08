@@ -42,10 +42,6 @@ class OpenSubtitles(private val prefs: Prefs) {
     private var token: String? = null
     private var signInFailed = false
 
-    /** How many downloads are left today, as the site said after the last one; null until then. */
-    @Volatile var quota: String? = null
-        private set
-
     val isConfigured: Boolean get() = prefs.openSubtitlesApiKey.isNotEmpty()
 
     /**
@@ -119,32 +115,33 @@ class OpenSubtitles(private val prefs: Prefs) {
         else -> code
     }
 
-    /** Downloads left today, as the last download said (null: none yet this session, or not said). */
-    @Volatile var remaining: Int? = null
-        private set
-
-    /** Downloads the subtitle file into [dir] and returns it. */
+    /**
+     * Downloads the subtitle file into [dir] and returns it. The count of downloads left that the site sends back isn't
+     * gone by (it said none were left while downloads still worked): only a download it refuses stops one, with what the
+     * site said.
+     */
     fun download(result: Result, dir: File): File {
         ensureLogin()
         val body = JSONObject().put("file_id", result.fileId).toString()
-        val json = JSONObject(request("POST", "$base/download", body))
-        val remaining = json.optInt("remaining", Int.MIN_VALUE)
-        this.remaining = remaining.takeIf { it != Int.MIN_VALUE }
-        val reset = json.optString("reset_time").trim()
-        quota = when {
-            remaining == Int.MIN_VALUE -> null
-            remaining <= 0 -> "No subtitle downloads left today" + if (reset.isNotEmpty()) "; more in $reset." else "."
-            remaining == 1 -> "1 subtitle download left today."
-            else -> "$remaining subtitle downloads left today."
-        }?.let { if (signInFailed) "$it Signing in to OpenSubtitles failed, so the smaller limit applies." else it }
+        val json = try {
+            JSONObject(request("POST", "$base/download", body))
+        } catch (e: HttpError) {
+            if (!signInFailed) throw e
+            throw HttpError(e.code, "${e.message} Signing in to OpenSubtitles failed, so the smaller limit applies.")
+        }
         val link = json.optString("link")
-        if (link.isEmpty()) error(json.optString("message", "Download limit reached"))
+        if (link.isEmpty()) error(json.optString("message").ifEmpty { "OpenSubtitles didn't send the file" })
         val name = json.optString("file_name").ifEmpty { "${result.fileId}.srt" }
         val file = File(dir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-        val conn = URL(link).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 20_000
-        conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+        try {
+            val conn = URL(link).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+        } catch (e: java.io.IOException) {
+            // Said without the file's link (what's thrown can carry it, and it's the file's own for a while).
+            throw java.io.IOException("The file didn't come through (${e.javaClass.simpleName}). Try again.")
+        }
         return file
     }
 

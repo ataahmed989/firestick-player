@@ -4,6 +4,7 @@ import app.fireplayer.subs.FakeFilm.Break
 import app.fireplayer.subs.OffsetTracker.Outcome
 import app.fireplayer.subs.OffsetTracker.Segment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -407,5 +408,16 @@ class SyncFlowTest {
         assertEquals(AutoSync.sourceOf("Legion.S01E04.720p.HDTV.x264-AVS"), AutoSync.sourceOf("Legion.S01E05.Chapter.5.720p.HDTV.x264-AVS.srt"))
         assertEquals("1080p web h264 ntb", AutoSync.sourceOf("The.Show.S02E01.1080p.WEB.H264-NTb"))
         assertEquals("any", AutoSync.sourceOf("Legion 1x04"))
+    }
+
+    @Test
+    fun aFileSayingNothingOfItsSourceStartsWithoutTheShowsDelay() {
+        // On the TV: Legion of Super Heroes E1's file started at E7's delay (−5.2 s, the words found −0.6 s), as neither
+        // name says how it's timed. Only files of a source named alike share the show's start.
+        assertNull(AutoSync.startSource("Legion of Super Heroes - S01 E01 - Man of Tomorrow"))
+        assertNull(AutoSync.startSource("Legion Of Super Heroes - S01e07 - Brain Drain"))
+        assertNull(AutoSync.startSource("Legion 1x04"))
+        assertNull(AutoSync.startSource(null))
+        assertEquals("720p hdtv x264 avs", AutoSync.startSource("Legion.S01E04.720p.HDTV.x264-AVS"))
     }
 }

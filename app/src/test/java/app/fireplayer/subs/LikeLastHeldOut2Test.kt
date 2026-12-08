@@ -7,10 +7,18 @@ import org.junit.Test
  * Held out, second round: names with the release group between dots before the language (as Addic7ed's are on
  * OpenSubtitles), which the first round's one miss (H3) was about. Written before the rule for them, run once it was
  * fixed; another show and other groups than the case it was tuned on. What's expected is what a person would pick.
+ *
+ * 8 Dec: a file whose name doesn't say its type is now taken for an SRT, as OpenSubtitles serves them (the rule is the
+ * same file type or the same pack). R3 and R6, written when such a name was no likeness, now pick this episode's file
+ * by its type alone, without last episode's delay: what they were about, no group to go by, is checked by how.
  */
 class LikeLastHeldOut2Test {
 
-    private class Case(val name: String, val last: String, val results: List<String>, val want: String?, val wantSeason: Int = 3, val wantNumber: Int = 6)
+    private class Case(
+        val name: String, val last: String, val results: List<String>, val want: String?, val wantSeason: Int = 3, val wantNumber: Int = 6,
+        /** Picked by its file type alone: no group, so last episode's delay doesn't go with it. */
+        val typeOnly: Boolean = false,
+    )
 
     private val cases = listOf(
         Case("R1 hearing-impaired last time, the same group without",
@@ -24,7 +32,7 @@ class LikeLastHeldOut2Test {
         Case("R3 other groups only",
             "Lantern Bay - 03x05 - Driftwood.FLEET.English.C.orig.Addic7ed.com",
             listOf("Lantern Bay - 03x06 - Low Tide.LOL.English.C.orig.Addic7ed.com", "Lantern Bay - 03x06 - Low Tide.SVA.English.C.orig.Addic7ed.com"),
-            null),
+            "Lantern Bay - 03x06 - Low Tide.LOL.English.C.orig.Addic7ed.com", typeOnly = true),
         Case("R4 between dots last time, after a hyphen now",
             "Lantern Bay - 03x05 - Driftwood.FLEET.English.C.orig.Addic7ed.com",
             listOf("Lantern.Bay.S03E06.720p.HDTV.x264-AVS", "Lantern.Bay.S03E06.720p.HDTV.x264-FLEET"),
@@ -36,7 +44,7 @@ class LikeLastHeldOut2Test {
         Case("R6 a group's name in last episode's title is no group",
             "Lantern Bay - 03x05 - The Killers.LOL.English.C.orig.Addic7ed.com",
             listOf("Lantern Bay - 03x06 - Low Tide.KILLERS.English.C.orig.Addic7ed.com"),
-            null),
+            "Lantern Bay - 03x06 - Low Tide.KILLERS.English.C.orig.Addic7ed.com", typeOnly = true),
         Case("R7 releases joined with a plus",
             "Lantern Bay - 03x05 - Driftwood.HDTV.LOL+720p.DIMENSION.English.C.orig.Addic7ed.com",
             listOf("Lantern Bay - 03x06 - Low Tide.720p.SVA.English.C.orig.Addic7ed.com", "Lantern Bay - 03x06 - Low Tide.720p.DIMENSION.English.C.orig.Addic7ed.com"),
@@ -56,8 +64,10 @@ class LikeLastHeldOut2Test {
             val results = c.results.mapIndexed { i, r ->
                 OpenSubtitles.Result(fileId = id++, release = r, language = "en", downloads = 500 - i * 100, episode = "S3 E6", season = 3, number = 6)
             }
-            val got = LikeLast.pick(results, last, c.wantSeason, c.wantNumber)?.result?.release
+            val pk = LikeLast.pick(results, last, c.wantSeason, c.wantNumber)
+            val got = pk?.result?.release
             if (got != c.want) wrong += "${c.name}: expected ${c.want}, got $got"
+            else if (c.typeOnly && (pk?.how != LikeLast.How.FORMAT || pk.carriesDelay)) wrong += "${c.name}: by ${pk?.how}, not its type alone"
         }
         println("Held out (round 2): ${cases.size - wrong.size} of ${cases.size} as expected")
         wrong.forEach { println("  $it") }
