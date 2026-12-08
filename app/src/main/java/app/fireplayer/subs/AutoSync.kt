@@ -1525,7 +1525,7 @@ class AutoSync(
             if (misfitLooks < MISFIT_LOOKS) return
             fitTold = true
             val name = java.util.Locale.forLanguageTag(lang).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { lang }
-            main.post { misfitFound(current, "Its lines aren't in the film's own $name subtitles: they're likely for another episode or version. Try another file in Find subtitles.") }
+            main.post { misfitFound(current, "Its lines aren't in the film's own $name subtitles: they're likely for another episode or version. Try another one in Find subtitles.") }
         }
 
         /** What the film's own track [key]'s words say over film from..to ([OffsetTracker.wordsSay]): a sure match, or null. */

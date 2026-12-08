@@ -468,6 +468,17 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
   first delay and sure 4.4 s after the pick ("sure on two stretches at once"). Not judged for fit (no Arabic track in
   the film); the words found nothing alike in English, as they can't.
 
+## Downloaded subtitles: one look wherever they're listed (8 Dec)
+
+- "Doesn't fit" is the same red badge in all three windows: Subtitle delay (Auto sync subtitles), Subtitles (beside the
+  file on, in place of its release group), Find subtitles (Downloaded before, the file in use). It was plain text in
+  the Subtitles list (blue while on).
+- Downloaded before's notes are laid out as a search result's: how it stands ("In use", "Used today"), then the facts
+  (its language) under it.
+- The notice over the film is worded as the badge, with what to do, as the different-cut one: "These subtitles don't
+  seem to fit this video. Try another one in Find subtitles." (5 s); the note under Auto sync ends the same way.
+- "Matched on TMDB: …" ends with a full stop, as the window's other notes do.
+
 ## Next exact step
 The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
 the TV.

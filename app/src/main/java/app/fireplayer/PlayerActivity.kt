@@ -732,7 +732,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         autoSync.onSynced = { noteLikeLast() }
         // The file on clearly isn't for this video: said over the film once, and in the windows (the Subtitles one too).
         autoSync.onMisfit = {
-            showNotice("These subtitles don't seem to match this video", 4_000)
+            // Worded as the badge, with what to do, as the notice of a file made for a different cut.
+            showNotice("These subtitles don't seem to fit this video. Try another one in Find subtitles.", 5_000)
             if (panel.isOpen) panel.refresh()
         }
         // A line held back for auto sync is shown once it's lined up (or has waited long enough).
@@ -5453,11 +5454,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         row("Off", checked = !anySelected) { subtitlesOff(); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
         header("Other subtitles")
         other.forEach { o ->
-            // A downloaded one says which release it was made for; the one on, when it clearly isn't for this video, says so.
-            val release = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)?.let {
-                if (o.selected && autoSync.misfit != null && it == autoSync.file?.name) "Doesn't fit" else savedRelease(it)
+            // A downloaded one says which release it was made for; the one on, when it clearly isn't for this video, has
+            // the red "Doesn't fit" instead, as under Subtitle delay.
+            val file = savedFileOf(o.group.getTrackFormat(o.trackIndex).id)
+            val misfit = o.selected && file != null && isMisfit(file)
+            row(o.label, if (misfit) null else file?.let { savedRelease(it) }, checked = o.selected, badge = MISFIT_BADGE.takeIf { misfit }) {
+                chooseTrack(o)
+                handler.postDelayed({ refreshLabels(); refresh() }, 150)
             }
-            row(o.label, release, checked = o.selected) { chooseTrack(o); handler.postDelayed({ refreshLabels(); refresh() }, 150) }
         }
         // Named as the window it opens, over this one (Back comes back here).
         row("Find subtitles") { openFindPanel() }
@@ -5512,7 +5516,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             !prefs.autoSync -> "Off" to Rows.Badge.INACTIVE
             !downloaded -> "Off" to Rows.Badge.INACTIVE
             // Clearly not for this video: said first, whatever lining up made of it.
-            autoSync.misfit != null -> "Doesn't fit" to Rows.Badge.PROBLEM
+            autoSync.misfit != null -> MISFIT_BADGE
             else -> {
                 // How far the look in hand is towards its next step ("Processing 40%"), while there is one.
                 val percent = autoSync.progress.takeIf { it > 0 }?.let { " $it%" }.orEmpty()
@@ -7961,8 +7965,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 saved.forEach { s ->
                     val on = s.file == shownFile
                     val lang = s.language?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.ENGLISH) }.orEmpty()
-                    val notes = listOf(if (on) "In use" else usedAgo(s.lastUsed), lang).filter { it.isNotEmpty() }.joinToString(" · ")
-                    resultRow(readableRelease(s.release), notes, null, selected = on) { useSaved(entry, s) }
+                    // As a search result's: how it stands, then the facts (its language) under it.
+                    val notes = listOf(if (on) "In use" else usedAgo(s.lastUsed), lang).filter { it.isNotEmpty() }.joinToString("\n")
+                    resultRow(readableRelease(s.release), notes, null, selected = on, badge = MISFIT_BADGE.takeIf { on && isMisfit(s.file) }) {
+                        useSaved(entry, s)
+                    }
                 }
             }
             // The results under their heading whether or not any were downloaded before.
@@ -8003,6 +8010,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             if (!quietly) panel.close()
         }
     }
+
+    /** Whether the downloaded subtitle file [file] is the one auto sync found isn't for this video ([AutoSync.misfit]). */
+    private fun isMisfit(file: String): Boolean = autoSync.misfit != null && file == autoSync.file?.name
 
     /** "Used today", "Used yesterday", "Used 5 days ago". */
     private fun usedAgo(at: Long): String {
@@ -8100,9 +8110,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             handler.post {
                 if (isFinishing || player == null) return@post
                 findMatch = when {
-                    known != null -> "Matched on TMDB: ${fixed?.label ?: guide?.show ?: query}"
+                    known != null -> "Matched on TMDB: ${fixed?.label ?: guide?.show ?: query}."
                     match == null -> null
-                    found != null -> "Matched on TMDB: ${found.label}"
+                    found != null -> "Matched on TMDB: ${found.label}."
                     match.isFailure -> "Couldn't ask TMDB (check its key in Settings), so the search went by name."
                     else -> "Not found on TMDB, so the search went by name."
                 }
@@ -8252,6 +8262,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         private const val LIKE_LAST_ASK_TRIES = 15
         /** Logged with auto sync's lines (it's the same subtitles' story). */
         private const val LIKE_LAST_TAG = "AutoSync"
+        /** Downloaded subtitles that aren't for this video ([AutoSync.misfit]): the same red badge wherever they're listed. */
+        private val MISFIT_BADGE = "Doesn't fit" to Rows.Badge.PROBLEM
         // How far above the controls' info chips the subtitles rest while the controls are up (dp), and how long they
         // take to glide there.
         private const val SUBTITLE_CLEAR_DP = 5f
