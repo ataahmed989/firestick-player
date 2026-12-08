@@ -5795,8 +5795,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (top == null) {
             // With none at all, what the search said (it failed, or found nothing in that language); never a link.
             val why = if (found.isEmpty()) findStatus?.replace(Regex("\\S+://\\S+"), "a link") ?: "no results" else null
+            // What kept each out, so a show where nothing is ever picked can be told apart.
+            val each = if (why != null) "" else likeLastNow(entry)?.let { l -> likeLastEpisode(entry)?.let { (_, ep) ->
+                " (${LikeLast.whyNone(found.map { it.result }, l, ep.season, ep.number)})" } }.orEmpty()
             android.util.Log.i(LIKE_LAST_TAG, "like last episode's: " +
-                if (why != null) "nothing to offer: $why" else "none of the ${found.size} results is of the same kind")
+                if (why != null) "nothing to offer: $why" else "none of the ${found.size} results is of the same kind$each")
             return
         }
         val like = top.like!!

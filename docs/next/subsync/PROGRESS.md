@@ -592,6 +592,31 @@ rejected; nothing here was changed. On the TV the sound is heard ahead of the pi
 (37 s on the Max with the Medium buffer), so wall time is about that much less than film time: clear talking matched
 in ~40 s and synced in ~55-85 s, sparse talking ~85 s and ~2 min.
 
+## TV check (8 Dec, 1.0.431): like last episode's, skips, Check sync
+
+Log: `logs/2026-12-08-x-men-1.0.431.log`.
+- **Legion of Super Heroes S1 E8** (like last episode's: Automatically): "looking for one like Legion Of Super Heroes -
+  S01e07 - Brain Drain by Anonymous", then "none of the 3 results is of the same kind". That name has no group and no
+  source, the uploader is anonymous (no uploader), so only the file type was left, and neither last time's name nor
+  the results' said one: a type not said was no likeness. On OpenSubtitles they're SRTs, so now a file whose name
+  doesn't say its type is taken for an SRT (`LikeLast.pick`); the owner's rule is the same file type or the same
+  pack. Its delay still only goes with the same pack (group or uploader). When none is of the same kind the log now
+  says what kept each out (`LikeLast.whyNone`: last time's type and uploader; each result's type, uploader, episode or
+  language).
+  - Held out, written before the rule (`LikeLastHeldOut4Test`): 5 of 5 (two files for this episode not saying their
+    type after an SRT; an older record with no type; one not saying beside an .ass; after an .ass, none; the pack not
+    saying, picked by its group with the delay).
+  - Four older held-out cases (H5, H6, R3, R6), written when a type not said was no likeness, now pick this episode's
+    file by its type alone, without last episode's delay; what they were about (nothing of the pack, a title's word
+    taken for a group, last episode's own file) is checked by how it was picked. The tuning set's five "nothing to go
+    by" checks are the same now.
+- **X-Men: Evolution S1 E2** (after E1 with a CRFW file): the same group's file found 0.6 s into the look (2 s after
+  the episode began), downloaded and on with last episode's delay (0.0 s) 2.8 s into it; borne out by the words against the film's English text
+  track 6.5 s after it was chosen; the record moved on to E2. Twelve skips of 10 s within heard film: kept, no badge
+  stuck. Check sync at 14:58: kept by the words at once ("In sync now").
+- The listening cost over 5 minutes: 6% of one core, matching 143 ms a look (worst 238 ms), nothing dropped.
+- The TV connection timed out after this (the tunnel's limit); the Subtitle delay window may have been left open.
+
 ## Next exact step
-The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
-the TV.
+Like last episode's on Legion S1 E8 again with the next build (it should now download the SRT by its type, without
+last episode's delay, and auto sync line it up). Then TV cleanup: caches, background apps last, Glass Home.

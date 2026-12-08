@@ -39,6 +39,12 @@ class LikeLastTest {
     private fun pick(last: LikeLast.Last, vararg results: OpenSubtitles.Result, season: Int = 2, number: Int = 4) =
         LikeLast.pick(results.toList(), last, season, number)
 
+    /** Nothing of the pack: only the file type goes (both SRTs, a name not saying being one), and no delay with it. */
+    private fun typeOnly(p: LikeLast.Pick?, what: String? = null) {
+        assertEquals(what, LikeLast.How.FORMAT, p?.how)
+        assertFalse(what, p!!.carriesDelay)
+    }
+
     @Test
     fun sameGroupAtAnotherResolutionIsPicked() {
         val want = res("Harbor.Lights.S02E04.720p.WEB.H264-GGEZ")
@@ -80,7 +86,7 @@ class LikeLastTest {
     @Test
     fun anonymousUploadsAreNoUploader() {
         for (who in listOf("anonymous", "Anonymous", "", "  ")) {
-            assertNull(who, pick(last("Harbor.Lights.S02E03.WEBRip", uploader = who), res("Some.Other.S02E04.HDTV", uploader = who)))
+            typeOnly(pick(last("Harbor.Lights.S02E03.WEBRip", uploader = who), res("Some.Other.S02E04.HDTV", uploader = who)), who)
         }
     }
 
@@ -122,9 +128,9 @@ class LikeLastTest {
 
     @Test
     fun aHyphenInTheShowsNameIsNoGroup() {
-        assertNull(pick(last("Brooklyn Nine-Nine S03E03 720p HDTV x264", season = 3, number = 3),
+        typeOnly(pick(last("Brooklyn Nine-Nine S03E03 720p HDTV x264", season = 3, number = 3),
             res("Brooklyn Nine-Nine S03E04 1080p WEB", season = 3, number = 4), season = 3, number = 4))
-        assertNull(pick(last("Spider-Verse.S01E03.WEB.H264", season = 1, number = 3),
+        typeOnly(pick(last("Spider-Verse.S01E03.WEB.H264", season = 1, number = 3),
             res("Spider-Verse.S01E04.HDTV.x264", season = 1, number = 4), season = 1, number = 4))
     }
 
@@ -161,9 +167,32 @@ class LikeLastTest {
     fun neitherTheSamePackNorFileTypeIsNotPicked() {
         assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "ass"),
             res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS", file = "Harbor.Lights.S02E04.720p.HDTV.x264-AVS.srt")))
-        // A file type not known (an older record, or a result that doesn't say) is no likeness.
-        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ"), res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS")))
-        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "srt"), res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS")))
+        // A file whose name doesn't say its type is taken for an SRT (what the site serves): no likeness to an .ass.
+        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", format = "ass"), res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS")))
+    }
+
+    @Test
+    fun aFileNotSayingItsTypeIsTakenForAnSrt() {
+        // As on the TV (Legion of Super Heroes E7 to E8): no group, no source, an anonymous uploader, and the type
+        // unsaid on one side or the other: an SRT either way, so the first for this episode is picked.
+        val want = res("Harbor Lights - S02e04 - The Pier", uploader = "Anonymous")
+        val p = pick(last("Harbor Lights - S02e03 - The Storm", uploader = "Anonymous", format = "srt"), want,
+            res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS", file = "Harbor.Lights.S02E04.720p.HDTV.x264-AVS.ass"))
+        assertEquals(want, p?.result)
+        assertEquals(LikeLast.How.FORMAT, p?.how)
+        assertEquals("SRT", p?.shown)
+        assertFalse(p!!.carriesDelay)
+        // Last episode's type not kept (an older record): an SRT too.
+        assertEquals(LikeLast.How.FORMAT, pick(last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ"), res("Harbor Lights 2x04", file = "a.srt"))?.how)
+    }
+
+    @Test
+    fun whyNoneSaysWhatKeptEachOut() {
+        val l = last("Harbor.Lights.S02E03.1080p.WEB.H264-GGEZ", uploader = "subsmith", format = "ass")
+        val why = LikeLast.whyNone(listOf(res("Harbor.Lights.S02E04.720p.HDTV.x264-AVS", file = "x.srt", uploader = "other"),
+            res("Harbor.Lights.S02E05.720p.HDTV.x264-AVS", number = 5), res("Harbor Lights 2x04", machine = true)), l, 2, 4)
+        assertEquals("last: ass, by subsmith; Harbor.Lights.S02E04.720p.HDTV.x264-AVS: type srt, by other, not of the pack; " +
+            "Harbor.Lights.S02E05.720p.HDTV.x264-AVS: listed as S2 E5; Harbor Lights 2x04: machine translated", why)
     }
 
     @Test
@@ -227,14 +256,14 @@ class LikeLastTest {
     @Test
     fun wordsThatAreNoGroup() {
         // "WEB-DL" ends in DL, which is no group: these two share only "web".
-        assertNull(pick(last("Harbor.Lights.S02E03.1080p.WEB-DL"), res("Harbor.Lights.S02E04.720p.HDTV-DL")))
-        assertNull(pick(last("Harbor.Lights.S02E03.720p.HDTV.x264-ENG"), res("Harbor.Lights.S02E04.1080p.WEB.H264-ENG")))
+        typeOnly(pick(last("Harbor.Lights.S02E03.1080p.WEB-DL"), res("Harbor.Lights.S02E04.720p.HDTV-DL")))
+        typeOnly(pick(last("Harbor.Lights.S02E03.720p.HDTV.x264-ENG"), res("Harbor.Lights.S02E04.1080p.WEB.H264-ENG")))
     }
 
     @Test
     fun aReleaseThatSaysNothingIsNotTheSameSource() {
-        assertNull(pick(last("Harbor.Lights.S02E03"), res("Harbor.Lights.S02E04")))
-        assertNull(pick(last("English"), res("English")))
+        typeOnly(pick(last("Harbor.Lights.S02E03"), res("Harbor.Lights.S02E04")))
+        typeOnly(pick(last("English"), res("English")))
     }
 
     @Test
@@ -250,9 +279,9 @@ class LikeLastTest {
         // Its source and group after the title's words.
         val web = res("Harbor - 02x04 - Second Wind.WEB.TBS.English.C.orig.Addic7ed.com")
         assertEquals(web, pick(last("Harbor - 02x03 - First Light.WEB.TBS.English.HI.C.orig.Addic7ed.com"), web)?.result)
-        // No group, only the title's words: nothing to go by.
-        assertNull(pick(last("Harbor - 02x03 - Pilot Part 2.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Part 3.English.C.orig.Addic7ed.com")))
-        assertNull(pick(last("Harbor - 02x03 - Pilot.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Pilot.English.C.orig.Addic7ed.com")))
+        // No group, only the title's words: nothing of the pack to go by, only the file type.
+        typeOnly(pick(last("Harbor - 02x03 - Pilot Part 2.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Part 3.English.C.orig.Addic7ed.com")))
+        typeOnly(pick(last("Harbor - 02x03 - Pilot.English.C.orig.Addic7ed.com"), res("Harbor - 02x04 - Pilot.English.C.orig.Addic7ed.com")))
     }
 
     // When to look for one at all.

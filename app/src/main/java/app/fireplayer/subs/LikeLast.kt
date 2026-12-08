@@ -100,6 +100,9 @@ object LikeLast {
         name.substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.ROOT).takeIf { it in FORMATS }.orEmpty()
 
     private val FORMATS = setOf("srt", "ass", "ssa", "vtt", "sub", "smi")
+    // What OpenSubtitles serves: the type of a file whose name doesn't say.
+    private const val SITE_FORMAT = "srt"
+    private const val WHY_NONE_MAX = 5
 
     /**
      * Why this episode's file like last episode's isn't looked for, for the log; null when it is: the last episode
@@ -117,14 +120,16 @@ object LikeLast {
     /**
      * Of [results] (in the order they're shown, best first), the one for exactly [season] and [number] that's the same
      * kind as [last]'s file: of the same pack (the same release group, the same uploader, or the same source), or else of
-     * the same file type; in its language, not machine translated. Where several are, the one most alike: the very
-     * release (group and source) first, then the group, the uploader, the source; the same file type among equals; one
-     * made for this very video among those; then the first. Null when none is.
+     * the same file type (a file whose name doesn't say is taken for an SRT, as OpenSubtitles serves them); in its
+     * language, not machine translated. Where several are, the one most alike: the very release (group and source)
+     * first, then the group, the uploader, the source; the same file type among equals; one made for this very video
+     * among those; then the first. Null when none is.
      */
     fun pick(results: List<OpenSubtitles.Result>, last: Last, season: Int, number: Int): Pick? {
         if (season <= 0 || number <= 0) return null
         val mine = Name.of(last.release)
         val uploader = uploaderOf(last.uploader)
+        val lastFormat = last.format.ifEmpty { SITE_FORMAT }
         var best: Pick? = null
         var bestScore = 0
         for (r in results) {
@@ -135,8 +140,8 @@ object LikeLast {
             val group = theirs.groups.firstOrNull { g -> mine.groups.any { it.equals(g, ignoreCase = true) } }
             val sameUploader = uploader != null && uploaderOf(r.uploader)?.equals(uploader, ignoreCase = true) == true
             val sameSource = mine.source != null && mine.source == theirs.source
-            val format = formatOf(r.fileName)
-            val sameFormat = last.format.isNotEmpty() && format == last.format
+            val format = formatOf(r.fileName).ifEmpty { SITE_FORMAT }
+            val sameFormat = format == lastFormat
             val pack = (if (group != null) 6 else 0) + (if (sameUploader) 4 else 0) + (if (sameSource) 3 else 0) +
                 (if (group != null && sameSource) 2 else 0)
             if (pack == 0 && !sameFormat) continue
@@ -151,6 +156,26 @@ object LikeLast {
             }
         }
         return best
+    }
+
+    /**
+     * For the log when [pick] found none: each of [results] (the first few) with what kept it out: another episode, another
+     * language, machine translated, or nothing alike (its file type and uploader beside last episode's).
+     */
+    fun whyNone(results: List<OpenSubtitles.Result>, last: Last, season: Int, number: Int): String {
+        val mine = Name.of(last.release)
+        return "last: ${last.format.ifEmpty { "type not kept" }}" + (last.uploader?.let { ", by $it" } ?: "") + "; " +
+            results.take(WHY_NONE_MAX).joinToString("; ") { r ->
+                val why = when {
+                    r.season != season || r.number != number -> "listed as S${r.season} E${r.number}"
+                    r.machine -> "machine translated"
+                    last.language != null && language(r.language) != language(last.language) -> "in ${r.language}"
+                    !Name.of(r.release).isEpisode(season, number) -> "named for another episode"
+                    else -> "type ${formatOf(r.fileName).ifEmpty { "not said" }}" + r.uploader.trim().takeIf { it.isNotEmpty() }?.let { ", by $it" }.orEmpty() +
+                        if (mine.groups.isEmpty() && mine.source == null) "" else ", not of the pack"
+                }
+                "${r.release}: $why"
+            }
     }
 
     /** A source's words ([AutoSync.sourceOf]'s, "webrip nf") as [release] writes them ("WEBRip NF"). */
