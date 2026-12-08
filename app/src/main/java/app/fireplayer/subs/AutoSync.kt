@@ -402,7 +402,7 @@ class AutoSync(
         segments = emptyList()
         tracks = emptyList()
         trackInUse = null
-        subtitleSource = release?.let { sourceOf(it) }
+        subtitleSource = startSource(release)
         subtitleLanguage = language
         if (subtitle == null || filmKey == null) {
             setState(State.OFF, null)
@@ -441,7 +441,8 @@ class AutoSync(
             return
         }
         startedAt = SystemClock.elapsedRealtime()
-        // A new episode: the delay the show's last one started with (subtitles from the same source), straight away.
+        // A new episode: the delay the show's last one started with (subtitles from the same source), straight away;
+        // none for a file whose name says nothing of its source ([startSource]).
         // Or switched to because it fit the talking where another file didn't: the delay it fit at.
         val prior = switched ?: showStart()
         if (prior != null) {
@@ -2779,6 +2780,11 @@ class AutoSync(
         // After a jump: how long it took from there (the badge's "Synced in").
         if (again && checkingAt == jumpCheckAt && since() > 0) syncedInMs = SystemClock.elapsedRealtime() - since()
         checkingAt = -1
+        // Check sync's own answer is the last check's (its row said "Adjusted now" from a change before it was pressed).
+        if (again) {
+            checkedAt = SystemClock.elapsedRealtime()
+            checkedMoved = false
+        }
         detail = if (again) "Checked again. ${syncedText()}" else syncedText()
         onChanged()
     }
@@ -2787,6 +2793,8 @@ class AutoSync(
     private fun checkDone(current: Job) {
         if (current.generation != generation || byHand || state != State.SYNCED) return
         checkingAt = -1
+        checkedAt = SystemClock.elapsedRealtime()
+        checkedMoved = false
         detail = "Checked again; the speech agrees. ${syncedText()}"
         onChanged()
     }
@@ -3025,8 +3033,18 @@ class AutoSync(
             val name = release.replace(Regex("(?i)\\.(srt|ass|ssa|sub|vtt|txt)$"), "")
             val tech = name.lowercase().split(Regex("[^a-z0-9]+")).filter { TECH.matches(it) }
             val group = name.substringAfterLast('-', "").lowercase().takeIf { it.length in 2..14 && it.all(Char::isLetterOrDigit) }
-            return (tech + listOfNotNull(group)).distinct().joinToString(" ").ifEmpty { "any" }
+            return (tech + listOfNotNull(group)).distinct().joinToString(" ").ifEmpty { NO_SOURCE }
         }
+
+        /** [sourceOf] when the name says none: nothing to tell how it's timed. */
+        const val NO_SOURCE = "any"
+
+        /**
+         * What a new episode's file shares the show's start delay by ([sourceOf]); null when its name says nothing of
+         * its source: two such files are no more likely timed alike than any two (on the TV, an episode's file started
+         * at another's delay, 4.6 s out, till the words put it right).
+         */
+        fun startSource(release: String?): String? = release?.let { sourceOf(it) }?.takeIf { it != NO_SOURCE }
 
         private val TECH = Regex("\\d{3,4}p|hdtv|pdtv|web|webrip|webdl|bluray|bdrip|brrip|dvdrip|hdrip|amzn|nf|hulu|dsnp|hmax|atvp|pcok|x26[45]|h26[45]|hevc|xvid|avc|remux")
         // Nothing of the film read for this long (it's not a file Media3 reads itself): only listening, then. Check sync

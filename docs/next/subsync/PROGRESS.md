@@ -617,6 +617,24 @@ Log: `logs/2026-12-08-x-men-1.0.431.log`.
 - The listening cost over 5 minutes: 6% of one core, matching 143 ms a look (worst 238 ms), nothing dropped.
 - The TV connection timed out after this (the tunnel's limit); the Subtitle delay window may have been left open.
 
+## TV check (8 Dec, 1.0.432): Legion, like last episode's by file type
+
+Log: `logs/2026-12-08-legion-1.0.432.log`. The first Legion try (1.0.431) had played a wrong copy of E8 (a 4 GB file
+of a Supergirl film, the owner said); E1 and E2 here played the right ones (about 900 MB, 22 minutes), borne out by
+the film's own English subtitles matching the downloaded files word for word.
+- **Like last episode's, Automatically:** E1 (after E7's file by Anonymous) and E2 (after E1's): this episode's SRT
+  found by its type, downloaded and on, 2 s after the look began.
+- **E1, the film's English text track:** lined up by the words at −0.6 s 2.3 s after the file was chosen. The file's
+  timing changes along the film (ad breaks cut otherwise): −2.4 s from 2:21, −1.9 s from 3:42, −2.6 s from 7:07,
+  −4.6 s from 8:39, most found by the film's subtitles read ahead before the playhead got there. Thirty quick 10 s
+  skips (to 9:17): no badge stuck. Check sync at 10:40: kept by the words (11 lines alike) at once.
+- **E2, Sync with: Speech (set by the owner):** lined up by the talking at −3.1 s 55 s after the file was chosen,
+  sure on that look (the audio-only targets: matched within 45-60 s, synced within 2 minutes).
+- Found and fixed after: a file whose name says nothing of how it's timed ("Legion of Super Heroes - S01 E01 - Man of
+  Tomorrow") took the show's start delay from another such file (E1 started at E7's −5.2 s till the words put it
+  right): such a file now starts without it (`AutoSync.startSource`), as like last episode's carries a delay only
+  with the same group or uploader. And Check sync's row kept saying "Adjusted now" for a change made before it was
+  pressed when its own check kept the delay; it now says "In sync now".
+
 ## Next exact step
-Like last episode's on Legion S1 E8 again with the next build (it should now download the SRT by its type, without
-last episode's delay, and auto sync line it up). Then TV cleanup: caches, background apps last, Glass Home.
+Nothing open from the TV. The two fixes after 1.0.432 are unit-tested (`SyncFlowTest`); they go with the next build.

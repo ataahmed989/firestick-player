@@ -266,7 +266,7 @@ object LikeLast {
                 val groups = (GROUP.findAll(tail).map { it.groupValues[1] }
                     .filter { g -> g.any { it.isLetter() } && g.lowercase(Locale.ROOT) !in NOT_GROUPS }.toList() + dotGroups(tail)).distinct()
                 // The source without a site's tags ("-KILLERS[ettv]" is KILLERS' release).
-                val source = AutoSync.sourceOf(name.replace(TAGS, "")).takeIf { it != "any" }
+                val source = AutoSync.sourceOf(name.replace(TAGS, "")).takeIf { it != AutoSync.NO_SOURCE }
                 return Name(groups, source, episodes.distinct(), seasons, several)
             }
         }
