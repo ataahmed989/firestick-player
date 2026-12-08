@@ -238,6 +238,41 @@ class ReferenceSyncTest {
     }
 
     @Test
+    fun aDelayTheWordsSayIsntMovedByTheTiming() {
+        for (seed in seeds) {
+            val film = FakeFilm.make(seed, minutes = 20, delayMs = 1_400, pace = FakeFilm.TALKY)
+            // Lined up by the words at 200 ms, on a track whose timing says 1.4 s (lines up longer than the file's, say).
+            fun run(words: Long?): Loading {
+                val tracker = OffsetTracker(film.subs, listOf(OffsetTracker.Segment(0, 200)), clean = true)
+                tracker.wordsSay = { from, to -> words?.let { LineWords.Match(it, 5, 0, from, to) } }
+                return Loading(film, ownTrack(film, seed, "same"), info(language = "en"), tracker).apply { play(film.lengthMs) }
+            }
+            // The words not sure anywhere: the timing moves it, as ever.
+            assertTrue("seed $seed: timing alone", near(1_400, OffsetTracker.delayAt(run(null).tracker.segments, film.lengthMs - min)))
+            // The words sure of the delay in use: nothing moves it, and it's kept as checked.
+            val kept = run(200)
+            assertEquals("seed $seed: ${kept.moves}", 0, kept.moves.size)
+            assertEquals(listOf(200L), kept.tracker.segments.map { it.delayMs })
+            assertTrue("seed $seed: kept by the words", kept.decisions.any { it.second.outcome == OffsetTracker.Outcome.KEPT && "the words say" in it.second.note })
+            // The words saying what the timing says: it moves.
+            assertTrue("seed $seed: words and timing", near(1_400, OffsetTracker.delayAt(run(1_400).tracker.segments, film.lengthMs - min)))
+        }
+    }
+
+    @Test
+    fun checkSyncByTheWordsKeepsTheDelayAtOnce() {
+        val film = FakeFilm.make(1, minutes = 10, delayMs = 1_400, pace = FakeFilm.TALKY)
+        assertEquals(null, OffsetTracker(film.subs, clean = true).keptByWords(1_400, min, 2 * min, "words"))
+        val tracker = OffsetTracker(film.subs, listOf(OffsetTracker.Segment(0, 1_400)), clean = true)
+        // Another delay by the words: not kept here.
+        assertEquals(null, tracker.keptByWords(2_400, min, 2 * min, "words"))
+        val d = tracker.keptByWords(1_250, min, 2 * min, "words")
+        assertEquals(OffsetTracker.Outcome.KEPT, d?.outcome)
+        assertEquals(1_400L, d?.delayMs)
+        assertEquals(listOf(1_400L), tracker.segments.map { it.delayMs })
+    }
+
+    @Test
     fun adsWithNoBreakInTheSubtitlesMoveNothing() {
         for (seed in seeds) for (ad in listOf(45_000L, 3 * min)) {
             val film = FakeFilm.make(seed, minutes = 36, delayMs = 800, pace = FakeFilm.TALKY,

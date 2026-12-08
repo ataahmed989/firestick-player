@@ -236,6 +236,8 @@ class AutoSync(
     private var tentativeAt = 0L
     // When listening for these subtitles began (the lines read, the worker started), for the log's "sync timing".
     private var listenAt = 0L
+    // Sync with changed: the next delay found says how long that took (the badge's "Synced in"), not the first one's.
+    private var remeasure = false
     // Resync pressed with nothing kept (found afresh): checking again until it's found ([rechecking]).
     private var resyncRelearn = false
 
@@ -367,6 +369,7 @@ class AutoSync(
         stopHolding()
         startedAt = 0
         listenAt = 0L
+        remeasure = false
         syncedInMs = null
         tentativeMs = null
         tentativeAt = 0L
@@ -616,6 +619,10 @@ class AutoSync(
         if (provisional != null && provisionalSetUndo) undoUs = null
         stopListening()
         checkingAt = -1
+        // Lined up again with the new choice: timed from here, for the badge and the log.
+        startedAt = SystemClock.elapsedRealtime()
+        listenAt = startedAt
+        remeasure = true
         start()
         // Stopping also stopped the delay being kept to the one for where the film is: the one found for here is put
         // in again, and kept to as the film goes on (delays by position).
@@ -1456,6 +1463,12 @@ class AutoSync(
             return best
         }
 
+        /** What the film's own track [key]'s words say over film from..to ([OffsetTracker.wordsSay]): a sure match, or null. */
+        fun wordsSayer(current: Job, key: String, centerMs: Long): (Long, Long) -> LineWords.Match? = { from, to ->
+            embedded?.source(current.filmUri)?.let { s -> LineWords.match(s.lines(key, from, to), current.lines.words, centerMs, LineWords.RANGE_MS) }
+                ?.takeIf { it.sure }
+        }
+
         /**
          * The film's own track [key] has the file's lines word for word ([byWords]): lined up against at once, at the
          * delay its lines say, while nothing is known yet (or only by the talking, which the words outweigh).
@@ -1473,6 +1486,8 @@ class AutoSync(
                 dropped = null
                 main.post { wordsMatched(current, key) }
             }
+            // From here on the words have the say on this track: the timing moves nothing they don't say too.
+            tr.wordsSay = wordsSayer(current, key, m.delayMs)
             val d = tr.learnedByWords(ref.timeline, m.delayMs, m.fromMs, m.toMs, "by the words: $m") ?: return
             handle(current, tr, ref.timeline, d, 0)
         }
@@ -1945,7 +1960,21 @@ class AutoSync(
                     // Listening ahead: the film heard ahead by the press was heard before it, though it's after where it
                     // was pressed, so the delay turned down doesn't come back on that.
                     val heardTo = if (aheadState == Ahead.ON && speechAhead.runFromMs >= 0) speechAhead.edgeMs else -1L
-                    if (mode == Mode.TRACK && tr != null && ref != null && !rq.speech) {
+                    // On a track lined up by its words: those loaded lately say at once whether the delay in use is right.
+                    val byTheWords = if (mode == Mode.TRACK && tr != null && !rq.speech && wordsTrack != null && wordsTrack == trackKey) {
+                        embedded?.source(current.filmUri)?.let { s ->
+                            val (film, from, to) = s.loadedLines(wordsTrack!!, LineWords.WINDOW_MS)
+                            val center = OffsetTracker.delayAt(tr.segments, from) ?: current.centerMs
+                            LineWords.match(film, current.lines.words, center, LineWords.RANGE_MS)?.takeIf { it.sure }
+                                ?.let { m -> tr.keptByWords(m.delayMs, m.fromMs, m.toMs, "checked again by the words: $m")?.also {
+                                    Log.i(TAG, "Resync at ${OffsetTracker.clock(rq.atMs)}: the film's subtitles' words (${OffsetTracker.clock(from)}-${OffsetTracker.clock(to)} loaded) say the delay in use: $m")
+                                } }
+                        }
+                    } else null
+                    if (byTheWords != null && ref != null) {
+                        keptTold = null
+                        handle(current, tr!!, ref.timeline, byTheWords, 0)
+                    } else if (mode == Mode.TRACK && tr != null && ref != null && !rq.speech) {
                         Log.i(TAG, "Resync at ${OffsetTracker.clock(rq.atMs)}: checking again against the film's subtitles, and the speech")
                         val d = tr.recheck(rq.atMs, ref.timeline, reject = false, nowMs = ref.steppedToMs)
                         if (d != null) {
@@ -2641,7 +2670,8 @@ class AutoSync(
         }
         checkingAt = -1
         // How long the first delay took, for the panel (and the log, to check it on the TV).
-        if (d.outcome == Outcome.LEARNED && syncedInMs == null && startedAt > 0) {
+        if (d.outcome == Outcome.LEARNED && (syncedInMs == null || remeasure) && startedAt > 0) {
+            remeasure = false
             val now = SystemClock.elapsedRealtime()
             val t = tentativeMs
             // In use already since one look was sure of it: right from then.

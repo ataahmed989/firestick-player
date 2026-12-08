@@ -807,6 +807,36 @@ class OffsetTracker(
         return Decision(Outcome.LEARNED, segments, delayMs, toMs, fromMs, toMs, null, Double.NaN, note)
     }
 
+    /**
+     * Lined up by the words of the film's own subtitles ([learnedByWords]): what their words say for the film
+     * from..to, a sure [LineWords.Match] or null. While set, the timing moves nothing their words don't say too, and
+     * the delay in use is kept where they say it: a track whose lines are up a little longer or shorter than the
+     * file's leans the timing a second or so off, while their words line up to the line.
+     */
+    @Volatile
+    var wordsSay: ((fromMs: Long, toMs: Long) -> LineWords.Match?)? = null
+
+    /**
+     * The delay in use is right by the words ([wordsSay]) over the film [fromMs]..[toMs]: kept, that stretch counted
+     * as found right (as Check sync on such a track wants, at once). Null when the words say another delay there, or
+     * nothing is known yet.
+     */
+    fun keptByWords(delayMs: Long, fromMs: Long, toMs: Long, note: String): Decision? {
+        if (map.isEmpty() || toMs <= fromMs) return null
+        val cur = map[indexAt(fromMs)].delayMs
+        if (abs(cur - delayMs) > WORDS_AGREE_MS) return null
+        candidate = null
+        tried = null
+        suspectMs = -1
+        misses = 0
+        verify(fromMs, toMs)
+        return Decision(Outcome.KEPT, segments, cur, toMs, fromMs, toMs, null, Double.NaN, note)
+    }
+
+    /** What the words say against a change to [delayMs] over [fromMs]..[toMs] ([wordsSay]): null when they let it. */
+    private fun wordsAgainst(delayMs: Long, fromMs: Long, toMs: Long): LineWords.Match? =
+        wordsSay?.invoke(fromMs, toMs)?.takeIf { abs(it.delayMs - delayMs) > WORDS_AGREE_MS }
+
     private fun learnStep(tl: SpeechTimeline, now: Long): Decision {
         val c = candidate
         val from = maxOf(0L, suspectMs, now - LEARN_WINDOW_MS, c?.fitsFromMs ?: 0L)
@@ -1180,6 +1210,16 @@ class OffsetTracker(
             checked(tl, cur, from, now, exactly = true)
             return decide(Outcome.KEPT, cur)
         }
+        // Lined up by the words: a change only where they say it too; where they say the delay in use, it's right here.
+        wordsAgainst(res.delayMs, from, now)?.let { w ->
+            candidate = null
+            if (abs(w.delayMs - cur) > WORDS_AGREE_MS) return decide(Outcome.NOT_SURE, cur, "the words say ${SyncMatcher.formatShift(w.delayMs)}")
+            suspectMs = -1
+            misses = 0
+            // Right where their lines alike are (a break after the last of them is the timing's to find).
+            verify(w.fromMs, w.toMs)
+            return decide(Outcome.KEPT, cur, "the words say the delay in use (the timing ${SyncMatcher.formatShift(res.delayMs)})")
+        }
         // Another delay must win on this very stretch, not just be sure: the one in use fitting nearly as well means
         // the stretch is mixed (a break inside it) or the match is shaky. Under a second off, the one in use still
         // overlaps much of the talking, so it can't be beaten by much: there, the matches repeating carry the proof.
@@ -1329,6 +1369,10 @@ class OffsetTracker(
         // same jump, so the guess itself unless the talking clearly prefers that.
         val fitted = SyncMatcher.match(hp, lines, res.delayMs, GUESS_REFINE_MS).delayMs.takeIf { abs(it - t.delayMs) <= GUESS_SLACK_MS } ?: res.delayMs
         val delay = if (SyncMatcher.rAt(hp, lines, t.delayMs) >= SyncMatcher.rAt(hp, lines, fitted) - GUESS_PRIOR_R) t.delayMs else fitted
+        wordsAgainst(delay, t.fromMs, now)?.let { w ->
+            guessFloorMs = now
+            return Decision(Outcome.NOT_SURE, segments, cur, now, t.fromMs, now, null, Double.NaN, "$note, the words say ${SyncMatcher.formatShift(w.delayMs)}")
+        }
         if (map.size >= MAX_SEGMENTS) return null
         val proofFrom = t.fromMs
         val at = moveAt(tl, i, delay, proofFrom, now)
@@ -1917,6 +1961,8 @@ class OffsetTracker(
         const val AGREE_MS = 100L
         /** Changes smaller than this only fine-tune the delay in use (it's still about right where it is). */
         const val MIN_SHIFT_MS = 400L
+        /** The words ([wordsSay]) and a delay agree: within the spread of one delay's lines ([LineWords.AGREE_MS] either way). */
+        const val WORDS_AGREE_MS = 2 * LineWords.AGREE_MS
         /** How often (film time) the caller steps the tracker: guesses are looked at each time ([guess]). */
         const val STEP_MS = 5_000L
         /** Matching that costs (searching every shift) is looked at no more often than this. */
