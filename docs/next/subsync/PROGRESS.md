@@ -457,6 +457,17 @@ Log: `logs/2026-12-08-words-korra-1.0.421.log`.
 - **Known limit, left as is:** a file whose first minutes are alike (the episode before's last scene played again at
   the start) can read as fitting at the first look, and looks stop there. Telling it would make the rule stricter.
 
+## TV check (8 Dec, 1.0.428): the mark, and Arabic against the film's English
+
+- **Doesn't fit.** Korra's Book 1 ch. 11 copy (listed as S2 E11), the S02E11 BluRay English file picked: look 1 at
+  3 min 50 s, 0 of the film's 52 lines alike, 1 akin; look 2, 0 of 65, 1 akin: "Doesn't fit" 4 min 43 s after the
+  pick. The Subtitles pill: "English" with the mark, soft red, the darker red while focused; the More row's Subtitles
+  the same; the note white under the red "Doesn't fit" badge; "Doesn't fit" beside the file in Subtitles.
+- **Arabic** (the best match, S01E11-E12 HDTV XviD, 20 minutes in): "made for a different cut" said at once (the file
+  is the two-part finale as aired). Auto sync with Auto chose English (BD) (strong, r=0.55; Russian r=0.77): +13.9 s,
+  first delay and sure 4.4 s after the pick ("sure on two stretches at once"). Not judged for fit (no Arabic track in
+  the film); the words found nothing alike in English, as they can't.
+
 ## Next exact step
-Test build on the TV: the error mark and the white note on a file that doesn't fit; then Arabic downloaded against the
-film's English (how soon it's lined up); the audio-only first look (above).
+The audio-only first look (above); like last episode's on the next episode with last episode's delay in, watched on
+the TV.
