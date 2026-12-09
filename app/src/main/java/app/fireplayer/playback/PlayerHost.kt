@@ -80,6 +80,8 @@ class PlayerHost private constructor(context: Context) {
          * place of "Reconnecting...", while it's tried again slowly; null otherwise.
          */
         val refused: String? = null,
+        /** Whether the channel has sent caption text, as far as looked for ([lookForCaptions]). */
+        val captionsFound: CaptionLook.Found = CaptionLook.Found.UNKNOWN,
     )
 
     data class Track(val groupIndex: Int, val trackIndex: Int, val label: String, val selected: Boolean)
@@ -153,6 +155,14 @@ class PlayerHost private constructor(context: Context) {
     /** Captions the viewer turned on stay on from channel to channel (the kind chosen, CC1 or digital, first). */
     private var captionsOn = false
     private var captionsMime: String? = null
+    /** Whether the channel playing sends caption text, looked for only while the Captions window asks. */
+    private val captionLook = CaptionLook()
+    /** The channel [captionLook] is about. */
+    private var lookKey: String? = null
+    private val lookDue = Runnable {
+        player?.let { lookStep(it, captionLook.due(SystemClock.uptimeMillis())) }
+        publish()
+    }
     private var cues: List<Cue> = emptyList()
     /** The captions on screen now (for a screen that starts showing them mid-line). */
     val currentCues: List<Cue> get() = cues
@@ -517,7 +527,8 @@ class PlayerHost private constructor(context: Context) {
         val b = p.trackSelectionParameters.buildUpon()
         if (track == null) {
             captionsOn = false
-            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            // A look reading the viewer's captions carries on unseen, to its end.
+            if (captionLook.looking) captionLook.shownOff() else b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             setCues(emptyList())
         } else {
             val group = p.currentTracks.groups.getOrNull(track.groupIndex) ?: return
@@ -529,11 +540,18 @@ class PlayerHost private constructor(context: Context) {
         p.trackSelectionParameters = b.build()
     }
 
-    /** A new channel's tracks: captions that were on are turned on again there (the same kind when it has it). */
+    /** A new channel's tracks: captions that were on (or looked for) are read there too (the same kind when it has it). */
     private fun keepCaptions(p: ExoPlayer, tracks: Tracks) {
-        if (!captionsOn) return
+        // A look's unseen reading too: it may start before the channel's tracks have come.
+        if (!captionsOn && !captionLook.looking) return
+        if (tracks.groups.any { it.type == C.TRACK_TYPE_TEXT && it.isSelected }) return
+        readCaptions(p, tracks)
+    }
+
+    /** One of the channel's caption tracks is read: the kind chosen before (CC1 or digital), the subtitle language first. */
+    private fun readCaptions(p: ExoPlayer, tracks: Tracks) {
         val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-        if (text.isEmpty() || text.any { it.isSelected }) return
+        if (text.isEmpty()) return
         val language = Prefs(app).subtitleLanguage
         val pick = text.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
             .let { all ->
@@ -545,6 +563,46 @@ class PlayerHost private constructor(context: Context) {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setOverrideForType(TrackSelectionOverride(pick.first.mediaTrackGroup, pick.second))
             .build()
+    }
+
+    /**
+     * The Captions window opened: the channel's captions are looked for, read unseen unless the viewer's are on, until
+     * text comes or [CaptionLook.LOOK_MS] passes; [Status.captionsFound] says how it goes. Full screen only.
+     */
+    fun lookForCaptions() {
+        val p = player ?: return
+        if (captionLook.looking) return
+        val step = captionLook.look(SystemClock.uptimeMillis(), shown = captionsOn)
+        if (!captionLook.looking) return
+        jobs.post(lookDue, CaptionLook.LOOK_MS)
+        lookStep(p, step)
+        publish()
+    }
+
+    /** The Captions window closed: a look stops, and its unseen reading with it. */
+    fun stopLookingForCaptions() {
+        val p = player ?: return
+        if (!captionLook.looking) return
+        jobs.cancel(lookDue)
+        lookStep(p, captionLook.closed())
+        publish()
+    }
+
+    /** A channel opens on [p]: a look stops; another channel's captions aren't known yet. */
+    private fun captionsOpened(p: ExoPlayer, key: String) {
+        jobs.cancel(lookDue)
+        lookStep(p, if (key != lookKey) captionLook.tuned() else captionLook.closed())
+        lookKey = key
+    }
+
+    private fun lookStep(p: ExoPlayer, step: CaptionLook.Step) {
+        when (step) {
+            CaptionLook.Step.READ -> readCaptions(p, p.currentTracks)
+            CaptionLook.Step.STOP -> if (!captionsOn) {
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            }
+            CaptionLook.Step.NOTHING -> Unit
+        }
     }
 
     private fun setCues(list: List<Cue>) {
@@ -705,6 +763,7 @@ class PlayerHost private constructor(context: Context) {
         heldVideo = null
         armOffScreen()
         setCues(emptyList())
+        captionsOpened(p, source.key)
         p.setMediaItem(mediaItem(source))
         p.prepare()
         p.playWhenReady = true
@@ -741,6 +800,8 @@ class PlayerHost private constructor(context: Context) {
         behind = false
         parked = false
         setCues(emptyList())
+        captionLook.tuned()
+        lookKey = null
     }
 
     /** The live player, built again when a channel needs other headers or the Live TV buffer was changed. */
@@ -898,6 +959,12 @@ class PlayerHost private constructor(context: Context) {
 
         override fun onCues(cueGroup: CueGroup) {
             if (!jobs.owns(p)) return
+            // Caption text on this channel (a look's, or the viewer's own captions): its captions are offered.
+            if (captionLook.found != CaptionLook.Found.YES && CaptionLook.hasText(cueGroup.cues)) {
+                jobs.cancel(lookDue)
+                lookStep(p, captionLook.cues(text = true))
+                publish()
+            }
             setCues(if (captionsOn) cueGroup.cues else emptyList())
         }
 
@@ -1287,13 +1354,15 @@ class PlayerHost private constructor(context: Context) {
             video = p?.videoFormat ?: heldVideo,
             audio = p?.audioFormat,
             videoSize = p?.videoSize?.takeIf { it != VideoSize.UNKNOWN } ?: heldSize ?: VideoSize.UNKNOWN,
-            captions = lists.first,
+            // A look's unseen reading isn't the viewer's choice: captions show as off then.
+            captions = lists.first.let { l -> if (captionsOn || l.none { it.selected }) l else l.map { it.copy(selected = false) } },
             audioTracks = lists.second,
             paused = paused && session.playingKey != null,
             behindLive = p != null && session.playingKey != null && stillBehind(p),
             reconnecting = reconnecting && session.playingKey != null,
             waiting = waitReason ?: pictureNote.takeIf { !reconnecting },
             refused = if (session.playingKey != null && error == null) refusal.message() else null,
+            captionsFound = captionLook.found,
         )
     }
 

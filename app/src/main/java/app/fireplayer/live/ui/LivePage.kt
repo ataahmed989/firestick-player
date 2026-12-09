@@ -744,6 +744,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         override fun onLiveStatus(status: PlayerHost.Status) {
             guide.playingKey = ChannelKey.parse(status.key)
             controls.setStatus(status)
+            more.statusChanged(status)
             status.error?.let { showNotice(it) }
             val pausedNow = status.paused
             if (pausedNow != wasPaused) {

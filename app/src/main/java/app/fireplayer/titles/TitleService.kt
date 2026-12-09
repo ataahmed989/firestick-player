@@ -231,6 +231,9 @@ class TitleService : Service() {
         }
     }
 
+    /** What [start] does with the server ([change]). */
+    internal enum class Change { START, STOP, NONE }
+
     companion object {
         private const val TAG = "FirePlayerTitles"
         private const val CHANNEL = "titles"
@@ -254,7 +257,8 @@ class TitleService : Service() {
         /**
          * From the app ([on]: TiviMate titles as Settings has it, on unless turned off): starts it, or stops it. Its
          * note for the [Starter] is written, and it and its [Starter] are switched on or off, so with titles off nothing
-         * of it starts at boot or when Glass Home asks. Done on the settings' writer thread, in the order asked.
+         * of it starts at boot or when Glass Home asks; once it's switched off, nothing more ([change]). Done on the
+         * settings' writer thread, in the order asked.
          */
         fun start(context: Context, on: Boolean) {
             val app = context.applicationContext
@@ -262,19 +266,43 @@ class TitleService : Service() {
             val run = on && app.resources.getBoolean(R.bool.title_proxy)
             SettingsWriter.shared.post {
                 val intent = Intent(app, TitleService::class.java)
-                if (run) {
-                    switchOn(app, true)
-                    TitleFiles.writeOn(app, true)
-                    runCatching {
-                        if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
-                    }.onFailure { Log.w(TAG, "Couldn't start: ${SafeLog.kinds(it)}") }
-                } else {
-                    runCatching { app.stopService(intent) }
-                    TitleFiles.writeOn(app, false)
-                    switchOn(app, false)
+                when (change(run, switchedOff = !run && switchedOff(app))) {
+                    Change.START -> {
+                        switchOn(app, true)
+                        TitleFiles.writeOn(app, true)
+                        runCatching {
+                            if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
+                        }.onFailure { Log.w(TAG, "Couldn't start: ${SafeLog.kinds(it)}") }
+                    }
+                    Change.STOP -> {
+                        runCatching { app.stopService(intent) }
+                        TitleFiles.writeOn(app, false)
+                        switchOn(app, false)
+                    }
+                    Change.NONE -> Unit
                 }
             }
         }
+
+        /**
+         * [run]: titles on (in a build that may run the server). Off with the server already switched off (an earlier
+         * stop finished), nothing is done: no stop request, which Android can't even find then ("not found" in its
+         * log), and no notes written again. Each start of the app comes here.
+         */
+        internal fun change(run: Boolean, switchedOff: Boolean): Change = when {
+            run -> Change.START
+            switchedOff -> Change.NONE
+            else -> Change.STOP
+        }
+
+        /**
+         * Whether the server is switched off in the app's manifest: its [Starter] is, switched off last of the two
+         * ([switchOn]), so the server is too.
+         */
+        private fun switchedOff(app: Context): Boolean = runCatching {
+            app.packageManager.getComponentEnabledSetting(ComponentName(app, Starter::class.java)) ==
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }.getOrDefault(false)
 
         /** In the server's own process: started as the app last said ([Starter]). */
         internal fun startHere(context: Context) {
