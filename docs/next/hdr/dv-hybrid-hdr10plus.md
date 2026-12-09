@@ -32,6 +32,21 @@
 Not seen on the TV: a first play that falls back mid-film (no unplayed gappy hybrid was at hand); it is the GAPS rule
 Stage 1 already saw find Avatar's gaps, and the list's ranking again is a unit test (`MeasuredRerank`).
 
+**More of 1.0.438 (8e85e61), 9 Dec 22:47–23:41 TV time.** The owner watched from 22:50 to 23:30; only logs and `/proc`
+were read then.
+| Check | Result (1.0.438 / 8e85e61) |
+|---|---|
+| Plain HDR10+ control: Avatar 93.9 GB HDR10+ Remux (P7 base layer + HDR10+), watched | HDR10+ on every frame, sent as it is; hdr-type 5, x_ray 2, SF types 7; video layer 3840×2160 on the overlay (DEVICE), TV mode 3840×2160 @ 23.976, 10-bit; 240–241 frames shown each 10 s, 0 dropped |
+| Its steady 70 s (22:59:33–23:00:48) | all threads 58.9% of a core: loader 19.6%, playback thread 16.4% (P7's Dolby Vision units hidden each frame), second request 8.7%, codec loops ~3.3% each |
+| Its memory | RSS 244 → 224 MB, swap 67 → 70 MB; system MemAvailable 218 → 203 MB, swap full. Fire OS "memory critical" now and then: buffer 112 → 48–80 MiB, back to 112 within minutes |
+| Launch, warm, Continue Watching (The Odyssey), 23:36 | screen shown +306 ms; link +1307, player +1339, first picture +4101 ms (link check slower than the +2.2 s run above); hdr-type 5 |
+| Leaving playback (Back) | stop +1087, +1698, +1900 ms after Back (three leaves). Two of them logged "Activity pause timeout": the main thread was held about 0.8 s right after Back. Player let go in 6–29 ms |
+| Memory after leaving (The Odyssey) | RSS 299 MB playing → 159 MB 6 s after → 152 MB 31 s after; MemAvailable 241 → 630 → 634 MB |
+| Collections on leaving | two each time, the second right after the first (9–56 ms of its own: 274+157, 402+385, 1039+1123 ms as logged, each counted from the ask) |
+| Title page (Dexter: Resurrection) | 69 frames, 3 janky (4.3%), p50 5 / p95 11 / p99 44 ms |
+| Sources (243 rows): open, then 12 rows down | open: 11 frames, 9 janky (p50 17, p95 69 ms); scrolling: 205 frames, 0 janky (p99 9 ms) |
+| Reclaimed memory reaches the film buffer | yes: "39 MiB back for the film … buffer now 69 MiB", "55 MiB back" at two film starts (22:39, 22:40) |
+
 ## What happens today (audited build)
 - **Setup:**
   - The Fire TV Stick 4K Max (AFTKRT, Fire OS 8, Android 11) is connected to a TV that reports HDR10, HLG and HDR10+,
