@@ -39,7 +39,7 @@
 - **No lasting key, no made-up key.** A copy without one (an M3U or another app's link, an add-on copy with no file
   known) is held for the screen only; the log says "held for this play only … later plays can't be told".
 - **quality_seen** is written one copy at a time: the whole-store clear at 400 keys and the per-save `.all.size` are
-  gone. Nothing in it is deleted now; a retention rule waits for the owner's OK (below).
+  gone. Since 1.0.441 a daily retention pass trims it (below).
 
 **On the TV: 1.0.439 (8c8c7b2), 23:49–00:13 TV time, right after the 1.0.438 checks below, nobody watching.**
 Installed over 1.0.438 with its data kept. The gap clip is made for the test: 45 s of 1080p 23.976 HEVC in PQ, HDR10+ on every frame but frames
@@ -81,25 +81,27 @@ result and the app's data were left alone.
 - **Long source lists:** opening one (800+ rows) drops most of its first ~10 frames; scrolling is smooth.
 - **First title page after a film:** it rebuilds what the film let go of, and its first frames jank (39.5%, then 5.6%).
 - **Continue Watching:** a card whose sources aren't held gets no ahead check, so OK waits for the link (+4.0 s here).
-- **quality_seen** keeps everything until the retention rule below is confirmed.
+- **quality_seen** is trimmed by the daily retention pass below (since 1.0.441).
 
-## Retention (proposed 9 Dec, not enabled: waits for the owner's OK)
-- **Today (8c8c7b2):** quality_seen keeps everything; each copy's three entries (its record, `h|` how it played,
-  `fps|` its frame rate) are written one at a time. Saved subtitles are unchanged: a file unused for 30 days is
-  deleted at every player start (`SavedSubtitles.prune`), whether or not its title is in Continue Watching.
-- **Proposed, one pass for both stores:**
-  - **When:** at most once a day, after a film is left (the player screen finishing), on a background thread. Never
-    at app start, on the main thread, or while a film plays. Cost: one read of each store, already in memory by then,
-    the profiles' Continue Watching lists read once, and one batched write.
+## Retention (since 1.0.441, OK'd 9 Dec)
+- **Before (8c8c7b2 to 1.0.440):** quality_seen kept everything; each copy's three entries (its record, `h|` how it
+  played, `fps|` its frame rate) are written one at a time. Saved subtitles: a file unused for 30 days was deleted at
+  every player start, whether or not its title was in Continue Watching.
+- **Now, one pass for both stores** (`Retention`, the rules, pure and unit-tested; `RetentionPass`, the work):
+  - **When:** at most once a day, after a film is left (the player screen finishing), on a lowest-priority background
+    thread, and not while a film is open again by then. Never at app start, on the main thread, or while a film
+    plays. Cost: one read of each store, already in memory by then, the profiles' Continue Watching lists read once
+    (read-only), and one batched write. The log says only how many entries and files went.
   - **Never deleted:** every profile's Continue Watching items (the copy each was last played from, by release key or
-    add-on copy key; a provider link's own key), the copy just played and the next queued episode's.
+    add-on copy key; a provider link's own key) and the copies in the player's list as it closes (the one just
+    played, the queued episodes).
   - **quality_seen:** a copy's three entries go together. A copy not played for 365 days goes (by its record's
     `playedAt` or its how-it-played date; undated records count as old). Past 1,000 copies, the oldest unprotected go
     until 800 remain. 1,000 copies is about 0.4 MB on disk and about 1 MB in memory once read; that's a year of
     three episodes a day.
-  - **Saved subtitles:** 30 days after last use as now, except that a Continue Watching title's subtitles (any
+  - **Saved subtitles:** 30 days after last use as before, except that a Continue Watching title's subtitles (any
     profile) stay while the title is in Continue Watching. Past 300 files, the oldest-used unprotected go first.
-    Pruning moves from player start to the same daily pass.
+    Pruning moved from player start to the same daily pass.
 
 ## 1.0.438 on the TV (9 Dec, 22:33–22:45, nobody watching)
 | Check | Result |
