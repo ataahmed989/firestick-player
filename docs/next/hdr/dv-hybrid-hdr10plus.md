@@ -1,7 +1,7 @@
 # Dolby Vision 8.1 + HDR10+ hybrids: HDR10+ with Dolby Vision hidden (experiment)
 
 **Status, 9 Dec (night): built as Settings › This TV › HDR10+: Auto, on by default, on `claude/blissful-mayer-2nf8z9`
-(not released). The owner's rules, and what does each:**
+(not released; test build 1.0.439 from 8c8c7b2 checked on the TV, below). The owner's rules, and what does each:**
 - **A TV with Dolby Vision plays Dolby Vision.** Unchanged: a Dolby Vision decoder gets the track; nothing below runs.
 - **A TV with HDR10+ and no Dolby Vision:** a copy's HDR10+ goes to the TV, a Dolby Vision 8.1 hybrid's too
   (`Hdr10PlusWatch.addedToDv`: profile 8 with an HDR10 base layer; 8.2, 8.4 or an unread base layer stay masked as
@@ -11,14 +11,95 @@
   on that first play only.
 - **Saved with the copy, used at the next launch:** the finding is kept with the copy's measured facts
   (`MediaSpec.hdr10PlusHeld`), like the frame rate the TV switches to early (`switchEarly`). The next play reads it once
-  per stream (`Hdr10PlusGate.heldBefore`, by the stream's own link from the player's timeline) and masks from the first
-  frame: the TV never switches.
+  per stream (`Hdr10PlusLatch.heldBefore`: the screen's own finding first, then the copy's record by the stream's own
+  link) and masks from the first frame: the TV never switches.
 - **Labels and ranking follow:** a copy found with gaps reads and ranks as HDR10 (`SourceRank.asPlayedHere`), and the
   open list ranks again once when a play finds it (`MeasuredRerank`), so another copy can become Best. A record kept by
   1.0.437 and earlier as HYBRID for an 8.1 copy no longer holds (`MediaSpec.heldRead`): HDR10+ until a play says
   otherwise.
 - **No extra work per frame:** the same few bytes before the picture are read as before; once masked for the film the
   message's numbers are no longer read, only counted. The test switch (`HybridSwitch`) is gone.
+
+## 8c8c7b2 (1.0.439): whose a finding is, held for the screen, kept at once
+**What changed (unit-tested, `Hdr10PlusHeldTest` and the HDR/saving tests; full suite 2,781 tests, 0 failed, 21 skipped; the same in the CI build):**
+- **Whose it is.** Each stream's facts carry its link, copy key, video track and a start number (`PlayFacts.Stream`,
+  told by `Hdr10PlusStreams`). A playlist's next item, read ahead a while before it's shown, never lends its HDR10+ to
+  the item on screen, and a late word from an earlier start (an old player letting go) never replaces a newer one's.
+  Picture & sound and the play's saves read the stream on screen by its own link (`PlayFacts.of`).
+- **Kept at once.** A frame without HDR10+, or a broken message, is written to the copy's record as it's found,
+  whatever has been measured (`QualitySeen.keepHeld`, posted off the playback thread, once a finding). The open list
+  ranks again with it when it's the copy playing (`MeasuredRerank.held`).
+- **Held for the screen.** The player screen keeps what it found by copy and video track (`Hdr10PlusLatch`): a seek, a
+  new decoder, the renderer enabled again or the player built again (paused, Home and back) start it masked, even
+  before the write lands. Another track of the copy, and other copies, are looked at afresh.
+- **Never taken back.** Every later save carries the screen's finding (`Hdr10PlusLatch.withHeld`), and
+  `MediaSpec.merged` keeps what either record knows: a finding kept with nothing measured, or a save counted over no
+  film yet, no longer replaces a whole record. A Dolby Vision decoder's play keeps the finding as evidence; only
+  ranking and labels ignore it there (`SourceRank.asPlayedHere`).
+- **No lasting key, no made-up key.** A copy without one (an M3U or another app's link, an add-on copy with no file
+  known) is held for the screen only; the log says "held for this play only … later plays can't be told".
+- **quality_seen** is written one copy at a time: the whole-store clear at 400 keys and the per-save `.all.size` are
+  gone. Nothing in it is deleted now; a retention rule waits for the owner's OK (below).
+
+**On the TV: 1.0.439 (8c8c7b2), 23:49–00:13 TV time, right after the 1.0.438 checks below, nobody watching.**
+Installed over 1.0.438 with its data kept. The gap clip is made for the test: 45 s of 1080p 23.976 HEVC in PQ, HDR10+ on every frame but frames
+360–371 (15.0 s). It was served from the test computer through adb's reverse port, under a lasting-key name
+(`…/990001.mkv`) and a keyless one. Never played before, so its first play is a genuine first play. Avatar's saved
+result and the app's data were left alone.
+| Check | Result (1.0.439 / 8c8c7b2) |
+|---|---|
+| Gap clip, lasting key, first play | HDR10+ sent as it is: hdr-type 5, x_ray 2. At 15.0 s: "isn't on every frame: masked from here". 9 ms later, "HDR10+ finding kept: … why=not on every frame playing=y" (the first write, made before any bitrate was measured). After that, hdr-type 1, x_ray 1 (this clip's container has no static metadata; Avatar masked reads 2/3). SurfaceFlinger still lists HDR10+ on the layer (types 4): the last metadata the decoder gave. 0 dropped |
+| Same clip, played again | "wasn't on every frame when it played before: masked for the whole film" before the first picture; hdr-type 1, x_ray 1, SF types 0 from the start |
+| Gap clip without a lasting key | "held for this play only … later plays can't be told"; nothing written. A second play starts with HDR10+ again (hdr-type 5) and falls back at 15 s again |
+| … seek back before the gap (frames with HDR10+) | still masked: hdr-type 1 |
+| … paused, Home, back: the player built again in the same screen at 24.3 s and 20.7 s | "masked for the whole film" from the screen's latch alone (nothing saved for this copy); hdr-type 1 paused and playing on. Home while playing ends the film, by design |
+| Avatar 64.5 GB (gaps saved by Stage 1), from Sources | listed "4K · HDR10 · Encode · 64.5 GB · ✓ played Dec 8", below the 93.9 GB HDR10+ Remux (Best); "masked for the whole film" at the first picture; hdr-type 2, x_ray 3, SF types 3; 0 dropped in 4 × 10 s; link +1141, first picture +5556 ms |
+| Plain HDR10+ control: Avatar 93.9 GB Remux (P7 base + HDR10+), from Sources | "goes to the decoder as it is"; hdr-type 5, x_ray 2, SF types 7; 0 dropped in 9 × 10 s; link +398, first picture +3855 ms |
+| Its steady 66 s | all threads 64.3% of a core: loader 23.5%, playback thread 15.7% (1.0.438: 16.4%), second request 11.8%, codec loops 3.4/3.3%. RSS 246 → 244 MB, MemAvailable 225 → 246 MB |
+| Continue Watching launch (The Odyssey, the second card, OK 2 s after focusing it) | screen +277 ms; link +4002, player +4029, first picture +6039 ms. Its sources weren't held ("no list held: nothing checked ahead"); 1.0.438, first card, checked ahead: link +1307, picture +4101. hdr-type 5, 0 dropped |
+| Leaving (Back from 3 films, and 6 clip ends or Backs) | FirePlayer's part: place saved 1–7 ms, TV's refresh rate 0–5 ms, player stopped 1–2 ms; player let go 3–25 ms. Stop came +848 to +1281 ms after Back. One "Activity pause timeout" (Avatar 64.5 GB): at that moment Fire OS's UI thread spent 444 ms on the display change ("Slow dispatch … DisplayListenerDelegate"), and the mode changed back to 60 Hz 55 ms later. The TV's refresh-rate switch holds the pause, not FirePlayer's main thread |
+| Memory after leaving | Avatar: RSS 244 MB playing → 108 MB 6 s and 30 s after (MemAvailable 619/613 MB). The Odyssey: 234 → 126 MB (629/609 MB). 1.0.438 (The Odyssey): 299 → 159 → 152 MB |
+| Collections on leaving | two each time, 65–287 ms each, counted from the ask. 2.1 and 2.4 s once each when the whole app went to the background (Home), on Fire OS's background CPU; nothing on screen waits for them |
+| Reclaimed memory reaches the film buffer | yes: "12 MiB back for the film", "14 MiB back" at a film start. During Avatar 64.5 GB, Fire OS called memory low, then critical: buffer 64 → 54 → 48 MiB, as designed |
+| Title page (The Odyssey, banner Details, 50 s after a film) | first open: 43 frames, 17 janky (39.5%), p50 6 / p95 38 / p99 46 ms. Opened again: 18 frames, 1 janky (5.6%) |
+| Sources (Avatar, 846): open, then 48 rows down | open: 7 frames, 6 janky (p50 19, p95 200 ms); again: 14 frames, 12 janky (p50 24, p95 81 ms). Scrolling: 785 frames, 11 janky (1.4%, p99 17 ms) |
+
+**Not seen on the TV (unit tests only):**
+- A playlist's next item read ahead in an episode's last minutes.
+- A track change or a new decoder in mid-play. Only a seek and the whole player built again were seen.
+- A Dolby Vision decoder keeping the finding while ignoring it. The Max has none for these copies.
+- Whether the TV itself still shows HDR10+ after a mid-play fallback. The decoder and the picture engine say HDR10
+  (hdr-type 5 → 1, x_ray 2 → 1), while SurfaceFlinger keeps listing the last HDR10+ on the layer. The HDMI status is
+  closed to adb; the TV's own info banner would tell.
+
+**Remaining limitations:**
+- **Finding scope:** the saved finding is per copy, while the screen's latch is per copy and video track.
+- **Keyless copies:** a copy without a lasting key (an M3U or another app's link, an add-on copy with no file known) is
+  held for the play only. Its next play may switch once more.
+- **Pause timeout on leaving a 4K film:** this is Fire OS's refresh-rate switch. Asking for it later was measured
+  worse before (1.4 s later, and everything ran at 24 fps meanwhile), so it is unchanged.
+- **Long source lists:** opening one (800+ rows) drops most of its first ~10 frames; scrolling is smooth.
+- **First title page after a film:** it rebuilds what the film let go of, and its first frames jank (39.5%, then 5.6%).
+- **Continue Watching:** a card whose sources aren't held gets no ahead check, so OK waits for the link (+4.0 s here).
+- **quality_seen** keeps everything until the retention rule below is confirmed.
+
+## Retention (proposed 9 Dec, not enabled: waits for the owner's OK)
+- **Today (8c8c7b2):** quality_seen keeps everything; each copy's three entries (its record, `h|` how it played,
+  `fps|` its frame rate) are written one at a time. Saved subtitles are unchanged: a file unused for 30 days is
+  deleted at every player start (`SavedSubtitles.prune`), whether or not its title is in Continue Watching.
+- **Proposed, one pass for both stores:**
+  - **When:** at most once a day, after a film is left (the player screen finishing), on a background thread. Never
+    at app start, on the main thread, or while a film plays. Cost: one read of each store, already in memory by then,
+    the profiles' Continue Watching lists read once, and one batched write.
+  - **Never deleted:** every profile's Continue Watching items (the copy each was last played from, by release key or
+    add-on copy key; a provider link's own key), the copy just played and the next queued episode's.
+  - **quality_seen:** a copy's three entries go together. A copy not played for 365 days goes (by its record's
+    `playedAt` or its how-it-played date; undated records count as old). Past 1,000 copies, the oldest unprotected go
+    until 800 remain. 1,000 copies is about 0.4 MB on disk and about 1 MB in memory once read; that's a year of
+    three episodes a day.
+  - **Saved subtitles:** 30 days after last use as now, except that a Continue Watching title's subtitles (any
+    profile) stay while the title is in Continue Watching. Past 300 files, the oldest-used unprotected go first.
+    Pruning moves from player start to the same daily pass.
 
 ## 1.0.438 on the TV (9 Dec, 22:33–22:45, nobody watching)
 | Check | Result |
