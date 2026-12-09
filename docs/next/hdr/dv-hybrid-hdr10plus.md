@@ -1,10 +1,11 @@
 # Dolby Vision 8.1 + HDR10+ hybrids: HDR10+ with Dolby Vision hidden (experiment)
 
-**Status, 9 Dec:**
-- Stage 1 hasn't started on the TV. Two things block it: samples of the real films, and a person at the TV.
-- No runtime change has been made. HDR filtering stays as it is: hybrids get steady HDR10.
-- This branch starts from the audited commit (`722b208`, TV build 1.0.436). Nothing here goes into the pending
-  release.
+**Status, 9 Dec (evening): Stage 1 done on the TV, with the owner watching. Recommendation: limited Auto, Off by
+default, without hiding the RPU (see "Stage 1 results").**
+- Test build 1.0.437 (`5e3e2c1`): the audited commit plus a test-only switch, `debug.fireplayer.dvhybrid`
+  (`HybridSwitch`; unset or 0 is today's path exactly; 1: HDR10+ passed, RPU kept; 2: HDR10+ passed, RPU hidden).
+  Set from adb only; a debug property is gone at the next restart. Left at 0. Not for release.
+- Nothing here goes into the pending release (the audit, `claude/gallant-faraday-cpdxff`).
 
 ## What happens today (audited build)
 - **Setup:**
@@ -51,7 +52,66 @@
 
   If the second is already steady, hiding the RPU isn't what decides it. Avatar's hybrid is the test for gaps.
 
+## Stage 1 results (9 Dec, 1.0.437, the owner at the TV)
+- **Calibration** (switch off), what the Max reports against the Samsung's own badge:
+  - Avatar: Fire and Ash, the 93.9 GB HDR10+ Remux (no Dolby Vision): badge HDR10+. `vendor.vdecomx.hdr-type=5`,
+    `vendor.omx.x_ray.hdr=2`, SurfaceFlinger `hdr metadata types=7`; the decoder logs `updateFormatChanged … hdrType = 5`
+    on every frame. The same signals as Prime Video's HDR10+.
+  - Avatar's "4K · HDR10+ · WEB · 46.8 GB" copy turned out to be a hybrid too (`dvhe.08.06`, HDR10+ on every frame),
+    so masked as HYBRID: badge HDR. `hdr-type=2`, `x_ray.hdr=3`, `types=3`.
+- **The Odyssey, 90.5 GB copy** (`dvhe.08.06`, HDR10+ on 1536 of 1536 frames a minute), around 2:14–2:20:
+
+  | | Today (switch off) | 1: HDR10+ passed, RPU kept | 2: HDR10+ passed, RPU hidden |
+  |---|---|---|---|
+  | Max reports | `hdr-type=2`, `types=3` (HDR10) | `hdr-type=5`, `types=7` | `hdr-type=5`, `types=7` |
+  | TV badge (owner) | HDR | not stated | HDR10+ |
+  | Flashes (owner) | none | none (~5 min) | none (~8 min, plus paused comparisons) |
+  | Dropped frames | 0 | 0 | 0 (1 around a rewind) |
+
+  - Hiding the RPU made no difference that could be seen or measured: 1 was as steady as 2.
+- **The copy that flashed in November: Avatar's 64.5 GB hybrid** (`dvhe.08.06`):
+  - HDR10+ on only 17–24 frames of about 1,600 a minute, new values on each (written only where it changes). The
+    owner doubted the gaps explanation; these counts confirm it. Passed as it is, the TV would switch between HDR10+
+    and HDR10 every few seconds.
+  - Switch off: masked as HYBRID, badge HDR, no flashes.
+  - Switch at 2: the first frame's HDR10+ reached the decoder; 66 ms later a frame without it set GAPS, masked to the
+    film's end. The decoder reported `hdrType = 5` once and nothing since; SurfaceFlinger kept `types=7`, but
+    `hdr-type` and `x_ray.hdr` went to 1. Badge HDR, no flashes (owner). The existing gap rule keeps it steady.
+  - The play saved GAPS for that copy instead of HYBRID: both are held, so it ranks the same, and the next normal play
+    saves HYBRID again.
+- **Shadows** (owner: Samsung Shadow Detail raised to 3 of 4 to see into the dark scenes):
+  - Not the Max: the video layer goes to the HWC as it is, in every mode. `BT2020_ITU_PQ`, limited range, identity
+    colour transform, device composition, 10-bit (`x_ray.colordep=1`).
+  - Mostly the film: its own HDR10+ statistics over 80 logged minutes give scene peaks (maxscl) of 99–181 nits a
+    minute; the tavern scenes average 0–14 nits. That's very dim for HDR, which is absolute and graded for a dark room.
+  - What FirePlayer adds: the file states no static metadata (neither the track nor the hvcC SEI), so the decoder is
+    given generic values: 1000 nits mastering, MaxCLL 1000, MaxFALL 400. In HDR10 a Samsung may tone-map for 1000-nit
+    highlights that never come. With HDR10+ the TV gets the real scene peaks.
+  - The owner, comparing the TV with a screenshot of mode 1: "it looks good compared to the screenshot".
+  - Follow-up, separate from this experiment: send the film's real values (its RPU's level 6 carries MaxCLL, MaxFALL
+    and the mastering range, or keep the peaks seen in an earlier play with the copy). Then check on the TV whether
+    HDR10 gets brighter at the same frame.
+- **Not measured yet:** the video thread's time with the RPU hidden at a steady state (the only reading was taken while
+  the buffer filled); the off/on/off run on a high-rate scene.
+
+### What it means
+- On this Max and TV, a gap-free 8.1 hybrid's HDR10+ reaches the TV (badge HDR10+) and plays steadily, with the RPU
+  kept or hidden.
+- The November flashing came from that copy's gaps, not from it being a hybrid. The gap rule already handles that;
+  HYBRID (`ed394ac`) also takes HDR10+ from gap-free hybrids.
+- **Recommendation: limited Auto, Off by default.** Let a verified gap-free 8.1 hybrid's HDR10+ through, leaving the
+  RPU as it is today. That's the switch's mode 1: the smallest change, with nothing per frame, as the RPU reaches the
+  HEVC decoder today anyway. Hiding the RPU (mode 2) adds a whole-sample search per frame for no benefit seen here.
+  Drop it unless another decoder is shown to need it.
+- **What Stage 2 needs first:**
+  - A saved fact that a hybrid's HDR10+ was on every frame in an earlier play. HYBRID hides that today, though the
+    counts are kept.
+  - Only such copies eligible, so even one first frame of a gappy copy never reaches the decoder.
+  - Picture & sound and the ranking to name the path taken without changing the copy's own facts.
+
 ## Smallest change (Stage 2, only once Stage 1 shows the benefit)
+*Written before Stage 1. Its results keep the RPU as it is: the `hideDolbyVision` step below is dropped.*
+
 - **Eligibility, decided once per decoder** (in `onCodecInitialized`, before its first sample; no probing). All of
   these must hold:
   - Dolby Vision profile 8 with the record's base signal HDR10 (`recordSignal == SIGNAL_HDR10`, 8.1).
@@ -83,6 +143,8 @@
 - **Facts:** the copy's facts stay the file's own (HYBRID). The path taken is a separate play fact.
 
 ## Stage 1: the proof, before any runtime change
+*Done on 9 Dec in the app, on a test build with a hidden switch, instead of with cut samples (see "Stage 1 results").*
+
 1. **Files:**
    - A known hybrid: The Odyssey (either copy above).
    - The film that flashed (not named in the repo): the owner is to say which.
