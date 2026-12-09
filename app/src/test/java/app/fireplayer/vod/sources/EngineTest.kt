@@ -434,6 +434,76 @@ class EngineTest {
         assertTrue(engine.libraryFor("2") === library)
     }
 
+    /**
+     * An engine whose library is the profile in use's ([profile]), each profile's film left on the copy [left] has for
+     * it; Torrentio the only add-on.
+     */
+    private fun profileEngine(profile: () -> String, left: Map<String, LastRelease>): DefaultSourcesRepository {
+        links.remove(Addon.MEDIAFUSION)
+        val inUse = object : PlaybackLibrary {
+            override fun lastRelease(title: Title, episode: EpisodeRef?): LastRelease? = left[profile()]
+            override fun recordRelease(title: Title, episode: EpisodeRef?, release: LastRelease) = Unit
+            override fun recordPlayback(title: Title, episode: EpisodeRef?, positionMs: Long, durationMs: Long, creditsAtMs: Long?, sceneAtMs: Long?) = Unit
+        }
+        return DefaultSourcesRepository(
+            settings, { links[it] }, tv, inUse,
+            StreamsHttp { _, target, _, _ ->
+                asked += Addon.TORRENTIO to target.key
+                answers[Addon.TORRENTIO]!!.invoke()
+            },
+            LinkCheck({ _, _, _ -> LinkCheck.Answer(302, "https://cdn.invalid/d/x/f.mkv", null) }, { true }, { loop.now }),
+            Budget(budgetStore) { wall }, { null }, { "en" }, loop, direct, direct, { loop.now }, { wall }, { true },
+            activeProfile = profile,
+        )
+    }
+
+    @Test
+    fun lastUsedIsTheProfileInUsesAfterASwitchWhileTheAnswersAreKept() {
+        answers[Addon.TORRENTIO] = { answer(torrentio(H1), torrentio(H2, name = "Film.2160p.WEB-DL.HDR.x265-B", size = "20 GB")) }
+        var profile = "1"
+        val e = profileEngine({ profile }, mapOf(
+            "1" to LastRelease(Addon.TORRENTIO, ReleaseKey(H1, 0), 1L),
+            "2" to LastRelease(Addon.TORRENTIO, ReleaseKey(H2, 0), 1L),
+        ))
+        val first = ArrayList<SourceList>()
+        e.lookUp(filmTarget, LookupWhy.PLAY, null) { first += it }
+        loop.advance()
+        assertEquals(ReleaseKey(H1, 0), first.last().lastUsed?.release)
+        // A minute later, switched to the second profile: its title page never names the first's copy, and names its
+        // own once the answers kept rank again for it (Torrentio isn't asked again).
+        profile = "2"
+        loop.advance(60_000)
+        val second = ArrayList<SourceList>()
+        e.lookUp(filmTarget, LookupWhy.PAGE, null) { second += it }
+        assertNull(second.single().lastUsed)
+        loop.advance()
+        assertEquals(ReleaseKey(H2, 0), second.last().lastUsed?.release)
+        assertEquals(ReleaseKey(H2, 0), e.cached(filmTarget)?.lastUsed?.release)
+        loop.advance(DefaultSourcesRepository.PAGE_DWELL_MS)
+        assertEquals(1, asked.size)
+        // Back to the first: its own again.
+        profile = "1"
+        assertNull(e.cached(filmTarget)?.lastUsed)
+        loop.advance()
+        assertEquals(ReleaseKey(H1, 0), e.cached(filmTarget)?.lastUsed?.release)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aCopyStartedIsLastUsedOnlyInTheProfileItsPlayBeganIn() {
+        answers[Addon.TORRENTIO] = { answer(torrentio(H1)) }
+        var profile = "2"
+        val e = profileEngine({ profile }, emptyMap())
+        val session = e.session(PlayRequest(filmTarget, StartAt.Beginning, PlayOrigin.TITLE_PAGE)) as DefaultSourceSession
+        val ready = open(session).last() as Opened.Ready
+        // Switched to the first profile as it starts: the second's copy is never the first's Last used.
+        profile = "1"
+        session.started(ready.source, ready.offer)
+        assertNull(e.cached(filmTarget)?.lastUsed)
+        loop.advance()
+        assertNull(e.cached(filmTarget)?.lastUsed)
+    }
+
     @Test
     fun playWaitsForBothAddonsThenChecksTheBestAndRecordsTheRelease() {
         answers[Addon.TORRENTIO] = { answer(torrentio(H1, quality = "1080p", name = "Film.1080p.WEB-DL.x264-A", size = "8 GB")) }

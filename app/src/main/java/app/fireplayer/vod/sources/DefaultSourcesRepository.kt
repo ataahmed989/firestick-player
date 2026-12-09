@@ -141,6 +141,8 @@ class DefaultSourcesRepository(
         var ranked: List<PlaybackSource> = emptyList()
         var best: PlaybackSource? = null
         var lastUsed: PlaybackSource? = null
+        /** The profile [lastUsed] is for: the one in use when it was worked out ([lastUsedOf]) or its copy started. */
+        var lastUsedFor: String? = null
         var why: BestWhy? = null
         /** What it was last ranked for: this TV's plan and the sound languages wanted. */
         var plan: TvPlan? = null
@@ -178,6 +180,7 @@ class DefaultSourcesRepository(
         enrich(entry, target)
         expire(entry)
         if (entry.answers.isEmpty() && entry.calls.isEmpty() && entry.failedAt.isEmpty()) return null
+        forProfile(entry)
         return listOf(entry)
     }
 
@@ -197,7 +200,10 @@ class DefaultSourcesRepository(
         val sub = Sub(why, only, onList)
         entry.subs += sub
         // A pick for a link checked ahead reads the list as it's held ([holds]), later too: it drops nothing.
-        if (why != LookupWhy.AHEAD) expire(entry)
+        if (why != LookupWhy.AHEAD) {
+            expire(entry)
+            forProfile(entry)
+        }
         onList(listOf(entry))
         val start = Runnable {
             sub.start = null
@@ -320,16 +326,25 @@ class DefaultSourcesRepository(
     /**
      * [key]'s row of [target], its [file], started playing: it is Last used now, in the lists shown (not only once they
      * rank again, when it is found as the library keeps it: [lastUsedOf]). The row holding that file when [key]'s isn't in
-     * the list any more (merged or keyed anew since); a copy of no release known by its [copy] key.
+     * the list any more (merged or keyed anew since); a copy of no release known by its [copy] key. Nothing when the play
+     * began in a [profile] other than the one in use now: its own lists find it as they rank.
      */
-    internal fun usedNow(target: SourceTarget, key: String, file: ReleaseKey? = null, copy: String? = null) {
+    internal fun usedNow(
+        target: SourceTarget,
+        key: String,
+        file: ReleaseKey? = null,
+        copy: String? = null,
+        profile: String = activeProfile(),
+    ) {
+        if (profile != activeProfile()) return
         val entry = entries[target.key] ?: return
         val row = entry.ranked.firstOrNull { it.key == key }
             ?: file?.let { f -> entry.rowOf[f.storeKey]?.let { k -> entry.ranked.firstOrNull { it.key == k } } }
             ?: copy?.let { c -> entry.rowOf[c]?.let { k -> entry.ranked.firstOrNull { it.key == k } } }
             ?: return
-        if (entry.lastUsed?.key == row.key) return
+        if (entry.lastUsed?.key == row.key && entry.lastUsedFor == profile) return
         entry.lastUsed = row
+        entry.lastUsedFor = profile
         notify(entry)
     }
 
@@ -622,6 +637,7 @@ class DefaultSourcesRepository(
                     // On the main thread, as it is now: a copy that started while this ranked is the one kept, not the
                     // one read before it ([usedNow] doesn't wait for a rank).
                     entry.lastUsed = lastUsedOf(target, made.rowOf, made.sources)
+                    entry.lastUsedFor = activeProfile()
                     entry.why = made.why
                     entry.plan = plan
                     entry.wanted = made.wanted
@@ -645,9 +661,22 @@ class DefaultSourcesRepository(
                 state
             }
         }
+        // Only the profile in use's own Last used ([forProfile]).
+        val lastUsed = entry.lastUsed?.takeIf { entry.lastUsedFor == activeProfile() }
         // Ranking again by a runtime just learnt ([enrich]): the rows and Best by the old one aren't offered meanwhile.
-        if (entry.runtimeRank) return SourceList(entry.target, states, emptyList(), null, entry.lastUsed, null, entry.plan, entry.wanted)
-        return SourceList(entry.target, states, entry.ranked, entry.best, entry.lastUsed, entry.why, entry.plan, entry.wanted)
+        if (entry.runtimeRank) return SourceList(entry.target, states, emptyList(), null, lastUsed, null, entry.plan, entry.wanted)
+        return SourceList(entry.target, states, entry.ranked, entry.best, lastUsed, entry.why, entry.plan, entry.wanted)
+    }
+
+    /**
+     * [entry]'s Last used was worked out in another profile than the one in use (switched while its answers are kept):
+     * the answers rank again, as they are, for this one ([lastUsedOf] reads its library). Until then it names none.
+     */
+    private fun forProfile(entry: Entry) {
+        val was = entry.lastUsedFor ?: return
+        if (was == activeProfile() || entry.answers.isEmpty()) return
+        entry.lastUsedFor = null
+        rebuild(entry)
     }
 
     private class Ranked(
