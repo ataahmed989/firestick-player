@@ -25,6 +25,32 @@
   - `vendor.vdecomx.hdr-type=2`.
   - The HDMI transmitter's own status (`/sys/class/hdmitx/hdmitx/hdmi_hdr_status`) is closed to adb by SELinux.
 
+## From the owner (9 Dec) and the calibration so far
+- **The film that flashed:** Avatar: Fire and Ash, the 64.5 GB copy (Dolby Vision 8 + HDR10+ hybrid), on the Max,
+  27 Nov.
+  - Black with the sound playing on, once the TV reported HDR10+ and the decoder got the HDR10+. Masked, it played
+    steadily.
+  - Likely cause found then: HDR10+ on some frames but not others, so the TV re-synced between HDR10+ and HDR10.
+  - Fixed by `ed394ac` (1.0.372, #111). A hybrid's gaps are counted in the minute lines ("… without"), but no longer
+    held as GAPS, because HYBRID comes first.
+- **A plain HDR10+ control:** the same film's "4K · HDR10+ · WEB · 46.8 GB" copy. On 1.0.372 HDR10+ reached the TV
+  from FirePlayer, with no flashes (the owner).
+- **Prime Video playing HDR10+, the Samsung's own badge reading HDR10+ (the owner):**
+  - The decoder said `hdrType = 5` (MediaCodecLogger `updateFormatChanged`, and `vendor.vdecomx.hdr-type=5`), with
+    `vendor.omx.x_ray.hdr=2`.
+  - It plays tunnelled (a sideband stream), so SurfaceFlinger shows no metadata for it.
+- **FirePlayer, the Odyssey hybrid masked (HDR10):** `vendor.vdecomx.hdr-type=2`, `x_ray.hdr=3`, and SurfaceFlinger
+  `types=3`.
+- **Still to calibrate FirePlayer's own path:** the WEB HDR10+ copy, about 2 min. It should read `hdr-type=5` and, as
+  FirePlayer doesn't tunnel, SurfaceFlinger `types=7`.
+- **What this means for the experiment:** if the flashing came from gaps, hiding the RPU can't cure a film whose
+  HDR10+ has gaps. The A/B therefore needs three ways on a gap-free hybrid (The Odyssey: 1536 of 1536 frames a minute):
+  - today's path (masked);
+  - HDR10+ passed with the RPU kept, as before `ed394ac`;
+  - HDR10+ passed with the RPU hidden.
+
+  If the second is already steady, hiding the RPU isn't what decides it. Avatar's hybrid is the test for gaps.
+
 ## Smallest change (Stage 2, only once Stage 1 shows the benefit)
 - **Eligibility, decided once per decoder** (in `onCodecInitialized`, before its first sample; no probing). All of
   these must hold:
