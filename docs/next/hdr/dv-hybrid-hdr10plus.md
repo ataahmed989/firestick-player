@@ -20,6 +20,18 @@
 - **No extra work per frame:** the same few bytes before the picture are read as before; once masked for the film the
   message's numbers are no longer read, only counted. The test switch (`HybridSwitch`) is gone.
 
+## 1.0.438 on the TV (9 Dec, 22:33–22:45, nobody watching)
+| Check | Result |
+|---|---|
+| The Odyssey 90.5 GB (8.1), resumed from Continue Watching | "goes to the decoder as it is"; hdr-type 5, x_ray 2, SF types 7 (HDR10+, as Prime Video's); 0 dropped |
+| The Odyssey's Sources | the played 8.1 copies (97.9, 92.7, 90.7, 90.5 GB), HDR before, now HDR10+; Best: the 97.9 GB copy "ahead of the 95.5 GB Remux (no HDR10+)" |
+| Avatar 64.5 GB (GAPS kept by Stage 1), resumed | "wasn't on every frame when it played before: masked for the whole film" at the first frame; hdr-type 2, x_ray 3, SF types 3 (HDR10 from the start, no HDR10+ frame); 0 dropped; Sources: HDR10, the 93.9 GB HDR10+ Remux Best |
+| Launch, warm, from Continue Watching (The Odyssey) | first picture +2.2 s after OK (link checked ahead, player +278 ms); 1.0.437: +2.4 to +5.8 s |
+| Playback thread, a steady minute | 9.5% of a core with HDR10+ to the TV; the audited build (masked) 10.1–10.5%; RPU hidden (Stage 1, mode 2) 18.2% |
+
+Not seen on the TV: a first play that falls back mid-film (no unplayed gappy hybrid was at hand); it is the GAPS rule
+Stage 1 already saw find Avatar's gaps, and the list's ranking again is a unit test (`MeasuredRerank`).
+
 ## What happens today (audited build)
 - **Setup:**
   - The Fire TV Stick 4K Max (AFTKRT, Fire OS 8, Android 11) is connected to a TV that reports HDR10, HLG and HDR10+,
