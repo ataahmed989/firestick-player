@@ -6,8 +6,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
@@ -83,8 +85,11 @@ class PacedVideoRenderer(
      * Dolby Vision). Not profile 7 played as its base layer: that goes to the decoder as the HEVC film it is.
      */
     private var dvOnHevc = false
-    /** TEST BUILDS ONLY: what a profile 8.1 + HDR10+ hybrid gets ([HybridSwitch]); [HybridSwitch.OFF] as always. */
-    private var hybridMode = HybridSwitch.OFF
+    /** [dvOnHevc] and not profile 8.1: its HDR10+ is hidden for the whole film ([Hdr10PlusWatch.addedToDv]). */
+    private var addedToDv = false
+    // Which film or episode a stream is ([streamUri]), made once.
+    private val period = Timeline.Period()
+    private val window = Timeline.Window()
     /** The Dolby Vision format last looked at and its HEVC base layer (null: played as it is), made once a track. */
     @Volatile private var seen: BaseLayer? = null
     /**
@@ -125,14 +130,10 @@ class PacedVideoRenderer(
         PlayFacts.decoderMime = codecInfo?.mimeType
         dvOnHevc = !asBase && codecInfo?.mimeType == MimeTypes.VIDEO_H265 &&
             codecInputFormat?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
+        // Profile 8.1 (an HDR10 base layer) gives its HDR10+ to the TV like a film's own; any other, never.
         val input = codecInputFormat
-        hybridMode = if (dvOnHevc && input != null) {
-            HybridSwitch.modeFor(HybridSwitch.read(), true, DvBaseLayer.profileOf(input.codecs), DvBaseLayer.baseSignal(input))
-        } else HybridSwitch.OFF
-        if (hybridMode != HybridSwitch.OFF) {
-            Log.i(TAG, "TEST ${HybridSwitch.PROPERTY}=$hybridMode: Dolby Vision 8.1 on the HEVC decoder, its HDR10+ " +
-                (if (hybridMode == HybridSwitch.PASS) "passed, the RPU left in" else "passed, the RPU hidden"))
-        }
+        addedToDv = dvOnHevc && input != null &&
+            Hdr10PlusWatch.addedToDv(true, DvBaseLayer.profileOf(input.codecs), DvBaseLayer.baseSignal(input))
         tellPlus()
         dvHidden = false
         // Tunnelled playback has Media3's own listener, and Media3 its own timing; the film never plays tunnelled here.
@@ -180,7 +181,7 @@ class PacedVideoRenderer(
     private fun tellPlus() {
         PlayFacts.hdr10PlusSeen = plus.found
         PlayFacts.hdr10PlusKept = plus.found && plus.masking
-        PlayFacts.hdr10PlusHeld = HybridSwitch.heldForCopy(hybridMode, plus.found, plus.kept)
+        PlayFacts.hdr10PlusHeld = if (plus.found) plus.kept else 0
     }
 
     override fun onStreamChanged(
@@ -190,8 +191,17 @@ class PacedVideoRenderer(
         mediaPeriodId: MediaSource.MediaPeriodId,
     ) {
         super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
-        // The next film or episode's samples come from here on: its HDR10+ is looked at afresh.
-        plus.newStream()
+        // The next film or episode's samples come from here on: its HDR10+ is looked at afresh, but for what a play of the
+        // same copy found (not on every frame, broken), which masks it from its first frame. Once a stream.
+        plus.newStream(hdr10Plus.heldBefore(streamUri(mediaPeriodId)))
+    }
+
+    /** The link of the film or episode [id] is a period of, from the player's list as this renderer was last given it. */
+    private fun streamUri(id: MediaSource.MediaPeriodId): android.net.Uri? {
+        val timeline = getTimeline()
+        val i = timeline.getIndexOfPeriod(id.periodUid)
+        if (i == C.INDEX_UNSET) return null
+        return timeline.getWindow(timeline.getPeriod(i, period).windowIndex, window).mediaItem.localConfiguration?.uri
     }
 
     override fun handleMessage(messageType: Int, message: Any?) {
@@ -238,11 +248,7 @@ class PacedVideoRenderer(
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         val data = buffer.data
         if (hevc && data != null && !buffer.isEncrypted) {
-            if (HybridSwitch.prepare(hybridMode, data) > 0 && !dvHidden) {
-                dvHidden = true
-                Log.i(TAG, "TEST: Dolby Vision RPU hidden from the HEVC decoder")
-            }
-            plus.sample(data, hdr10Plus.why, HybridSwitch.masksAsHybrid(dvOnHevc, hybridMode))?.let {
+            plus.sample(data, hdr10Plus.why, addedToDv)?.let {
                 tellPlus()
                 Log.i(TAG, it)
             }

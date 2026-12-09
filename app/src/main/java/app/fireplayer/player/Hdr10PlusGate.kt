@@ -3,6 +3,7 @@ package app.fireplayer.player
 import android.app.Activity
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -11,16 +12,21 @@ import android.view.Display
 
 /**
  * Whether the TV is to get HDR10+, for the film's video renderer ([PacedVideoRenderer]): when it can't show it, or
- * Settings › This TV › HDR10+ reaches this TV is off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]).
+ * Settings › This TV › HDR10+ is Off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]); and what a play
+ * of a copy found of its own HDR10+ before ([heldBefore], [keptBefore]: kept with the copy), so it starts masked.
  * Read from the display as each player starts and again whenever the display changes (HDR turned on at the TV, the TV
  * switched or reconnected), so a TV that gains or loses HDR10+ in the middle of a film is followed from its next frame.
  * What a film's own HDR10+ adds to that is [Hdr10PlusWatch]'s. One per player, like [VsyncFix].
  */
-class Hdr10PlusGate(private val activity: Activity, private val reaches: () -> Boolean = { true }) {
+class Hdr10PlusGate(
+    private val activity: Activity,
+    private val reaches: () -> Boolean = { true },
+    private val keptBefore: (Uri) -> Int = { 0 },
+) {
 
     /**
-     * HDR10+ is hidden from the decoder: the TV doesn't report it, or Settings › This TV › HDR10+ reaches this TV is
-     * off ([reaches], read as the player starts and whenever the display changes), where the TV is promised the steady
+     * HDR10+ is hidden from the decoder: the TV doesn't report it, or Settings › This TV › HDR10+ is Off ([reaches],
+     * read as the player starts and whenever the display changes), where the TV is promised the steady
      * HDR10 inside. Read on the playback thread.
      */
     @Volatile var mask = false
@@ -41,6 +47,16 @@ class Hdr10PlusGate(private val activity: Activity, private val reaches: () -> B
 
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
+    }
+
+    /**
+     * Why a play of the copy at [uri] last found its HDR10+ wanting ([Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]:
+     * [Hdr10PlusWatch.newStream] masks it from the first frame), else 0. On the playback thread, once a stream.
+     */
+    fun heldBefore(uri: Uri?): Int = if (uri == null) 0 else try {
+        keptBefore(uri)
+    } catch (e: RuntimeException) {
+        0
     }
 
     /** As the player is built, before its first frame reaches the decoder. Main thread. */
@@ -67,7 +83,7 @@ class Hdr10PlusGate(private val activity: Activity, private val reaches: () -> B
             told = true
             Log.i(TAG, when (now) {
                 Hdr10PlusWatch.TV -> "The TV doesn't report HDR10+: HDR10+ metadata is kept from the decoder"
-                Hdr10PlusWatch.SETTING -> "The TV reports HDR10+, and Settings > This TV says it doesn't reach it: HDR10+ " +
+                Hdr10PlusWatch.SETTING -> "The TV reports HDR10+, and Settings > This TV > HDR10+ is Off: HDR10+ " +
                     "metadata is kept from the decoder"
                 else -> "The TV reports HDR10+: HDR10+ metadata goes to the decoder"
             })

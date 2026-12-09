@@ -158,8 +158,26 @@ class PlaySavesTest {
         assertEquals(0, MediaSpec.merged(gaps, gaps.copy(hdr10PlusHeld = 0, decoder = MediaSpec.Decoder.DOLBY_VISION)).hdr10PlusHeld)
         // Picture & sound says what the TV gets, whatever Settings › This TV says of HDR10+.
         assertEquals("HDR10+ in the file, not used · TV gets HDR10 (Dolby Vision profile 8 file)",
-            spec.copy(dvSignal = DvBaseLayer.SIGNAL_HDR10).rangeLine(hdrScreen = true, plusReaches = true))
+            spec.copy(dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10PlusHeld = Hdr10PlusWatch.GAPS).rangeLine(hdrScreen = true, plusReaches = true))
         assertEquals("HDR10+ in the file, not used · TV gets HDR10", gaps.rangeLine(hdrScreen = true))
         assertEquals("HDR10+", gaps.copy(hdr10PlusHeld = 0).rangeLine(hdrScreen = true, plusReaches = true))
+    }
+
+    @Test
+    fun aProfile81CopysOldAddedToDolbyVisionReasonNoLongerHoldsItsHdr10Plus() {
+        // Kept by 1.0.437 and earlier for a profile 8.1 copy, whose HDR10+ was never given to the TV then. Now it is, until
+        // a play finds it isn't on every frame: the copy reads as HDR10+ again.
+        val old = MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.PLAIN, dvSignal = DvBaseLayer.SIGNAL_HDR10,
+            hdr10Plus = true, hdr10PlusHeld = Hdr10PlusWatch.HYBRID, measuredSecs = 100)
+        val read = MediaSpec.decode(MediaSpec.encode(old))!!
+        assertEquals(0, read.hdr10PlusHeld)
+        assertEquals("HDR10+ (Dolby Vision profile 8 file)", read.rangeLine(hdrScreen = true, plusReaches = true))
+        // One whose base layer isn't HDR10, or wasn't read, keeps it; so does one found not on every frame, or broken.
+        for (signal in intArrayOf(DvBaseLayer.SIGNAL_HLG, DvBaseLayer.SIGNAL_SDR, 0)) {
+            assertEquals(Hdr10PlusWatch.HYBRID, MediaSpec.decode(MediaSpec.encode(old.copy(dvSignal = signal)))!!.hdr10PlusHeld)
+        }
+        for (why in intArrayOf(Hdr10PlusWatch.GAPS, Hdr10PlusWatch.MALFORMED)) {
+            assertEquals(why, MediaSpec.decode(MediaSpec.encode(old.copy(hdr10PlusHeld = why)))!!.hdr10PlusHeld)
+        }
     }
 }

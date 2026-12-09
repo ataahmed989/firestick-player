@@ -96,7 +96,7 @@ object TvPlans {
  * Settings › This TV: reads what this Stick's TV reports (display HDR types and modes, sound passthrough) and what its
  * Dolby Vision decoders do with profile 7, and keeps the last reading and the user's own plan in [prefs]. The automatic
  * plan follows the last reading; a reading from before profile 7 was read is read again once. IMAX first: always and
- * HDR10+ reaches this TV are the viewer's settings ([settings], [Prefs.IMAX_FIRST_KEY], [Prefs.HDR10_PLUS_KEY]). Main
+ * HDR10+ (Auto or Off) are the viewer's settings ([settings], [Prefs.IMAX_FIRST_KEY], [Prefs.HDR10_PLUS_KEY]). Main
  * thread.
  */
 class ThisTvReader(

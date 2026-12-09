@@ -48,7 +48,7 @@ object ThisTvSettings {
         }
         message(TvPlanRules.IMAX_NOTE)
         if (caps?.hdr?.contains(Hdr.HDR10_PLUS) == true) {
-            row("HDR10+ reaches this TV", SettingsPanels.onOff(tv.hdr10PlusReaches())) {
+            row("HDR10+", if (tv.hdr10PlusReaches()) "Auto" else "Off") {
                 tv.setHdr10PlusReaches(!tv.hdr10PlusReaches())
                 refresh()
             }

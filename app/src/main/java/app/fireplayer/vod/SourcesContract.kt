@@ -956,7 +956,7 @@ interface ThisTv {
 
     fun setImaxAlways(on: Boolean) = Unit
 
-    /** Settings › This TV › HDR10+ reaches this TV: On unless the viewer turned it off ([app.fireplayer.data.Prefs.DEFAULT_HDR10_PLUS]). */
+    /** Settings › This TV › HDR10+: Auto unless the viewer turned it off ([app.fireplayer.data.Prefs.DEFAULT_HDR10_PLUS]). */
     fun hdr10PlusReaches(): Boolean = false
 
     fun setHdr10PlusReaches(on: Boolean) = Unit

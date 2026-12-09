@@ -1281,7 +1281,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             backdrop?.suspended = false
         }
         val vsync = VsyncFix(this)
-        val hdr10Plus = Hdr10PlusGate(this) { prefs.hdr10PlusReaches }
+        // What a play of a copy found of its HDR10+ (not on every frame, broken) starts the next one masked: read with
+        // the copy's kept facts, once a stream, as its frame rate is for the TV's switch ([switchEarly]).
+        val hdr10Plus = Hdr10PlusGate(this, { prefs.hdr10PlusReaches }) { measuredQuality(it)?.hdr10PlusHeld ?: 0 }
         // "Faster downloads", as set when this film or source starts; null is one request, as ever.
         val twoRanges = if (prefs.fasterDownloads) TwoRanges() else null
         filmRanges = twoRanges
@@ -6673,7 +6675,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // open redraws with it, and the same file from the other add-on joins its row (SourceMerge), so Next source and
         // Sources don't offer it again as another copy. Only this title's list: the figures are its file's.
         val s = source
-        val rank = s != null && keptRanks.kept(sized = spec.sizeBytes > 0L)
+        val rank = s != null && keptRanks.kept(sized = spec.sizeBytes > 0L, held = spec.hdr10PlusHeld)
         // Said as a play first keeps its figures, and at each rank they ask for: the record's key as a fingerprint only.
         if (rank || keptSaid != playKey) {
             keptSaid = playKey

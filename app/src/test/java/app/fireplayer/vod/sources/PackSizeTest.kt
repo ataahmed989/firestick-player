@@ -418,6 +418,22 @@ class PackSizeTest {
         assertFalse(r.kept(sized = true))
     }
 
+    @Test
+    fun aPlayFindingItsHdr10PlusWantingRanksTheListOnceMore() {
+        // Avatar's 64.5 GB copy: its HDR10+ went to the TV until a frame came without it, minutes in. The list, ranked as
+        // the play's figures were first kept, ranks again with the copy as HDR10, once.
+        val r = MeasuredRerank()
+        r.newPlay()
+        assertTrue(r.kept(sized = true))
+        assertFalse(r.kept(sized = true, held = 0))
+        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertFalse(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        // Played again, held from its first frame: one ranking, as for any play.
+        r.newPlay()
+        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertFalse(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+    }
+
     // ---- (B) What MediaFusion's one size is ----
 
     @Test

@@ -1,11 +1,24 @@
 # Dolby Vision 8.1 + HDR10+ hybrids: HDR10+ with Dolby Vision hidden (experiment)
 
-**Status, 9 Dec (evening): Stage 1 done on the TV, with the owner watching. Recommendation: limited Auto, Off by
-default, without hiding the RPU (see "Stage 1 results").**
-- Test build 1.0.437 (`5e3e2c1`): the audited commit plus a test-only switch, `debug.fireplayer.dvhybrid`
-  (`HybridSwitch`; unset or 0 is today's path exactly; 1: HDR10+ passed, RPU kept; 2: HDR10+ passed, RPU hidden).
-  Set from adb only; a debug property is gone at the next restart. Left at 0. Not for release.
-- Nothing here goes into the pending release (the audit, `claude/gallant-faraday-cpdxff`).
+**Status, 9 Dec (night): built as Settings › This TV › HDR10+: Auto, on by default, on `claude/blissful-mayer-2nf8z9`
+(not released). The owner's rules, and what does each:**
+- **A TV with Dolby Vision plays Dolby Vision.** Unchanged: a Dolby Vision decoder gets the track; nothing below runs.
+- **A TV with HDR10+ and no Dolby Vision:** a copy's HDR10+ goes to the TV, a Dolby Vision 8.1 hybrid's too
+  (`Hdr10PlusWatch.addedToDv`: profile 8 with an HDR10 base layer; 8.2, 8.4 or an unread base layer stay masked as
+  HYBRID). The RPU is left as it is: Stage 1 showed hiding it changes nothing on the TV.
+- **Fallback at the first frame without HDR10+** (or a broken message): masked from that frame to the film's end, never
+  back (`GAPS`, `MALFORMED`, as before). A first HDR10+ after frames without any is never sent. The TV may switch once,
+  on that first play only.
+- **Saved with the copy, used at the next launch:** the finding is kept with the copy's measured facts
+  (`MediaSpec.hdr10PlusHeld`), like the frame rate the TV switches to early (`switchEarly`). The next play reads it once
+  per stream (`Hdr10PlusGate.heldBefore`, by the stream's own link from the player's timeline) and masks from the first
+  frame: the TV never switches.
+- **Labels and ranking follow:** a copy found with gaps reads and ranks as HDR10 (`SourceRank.asPlayedHere`), and the
+  open list ranks again once when a play finds it (`MeasuredRerank`), so another copy can become Best. A record kept by
+  1.0.437 and earlier as HYBRID for an 8.1 copy no longer holds (`MediaSpec.heldRead`): HDR10+ until a play says
+  otherwise.
+- **No extra work per frame:** the same few bytes before the picture are read as before; once masked for the film the
+  message's numbers are no longer read, only counted. The test switch (`HybridSwitch`) is gone.
 
 ## What happens today (audited build)
 - **Setup:**

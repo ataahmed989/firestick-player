@@ -70,8 +70,8 @@ data class MediaSpec(
     val dvSignal: Int = 0,
     /**
      * Why the HDR10+ in the file ([hdr10Plus]) isn't given to this TV, for a reason of the file's own that its play here
-     * found ([PlayFacts.hdr10PlusHeld]): [Hdr10PlusWatch.HYBRID] (added to a Dolby Vision file the HEVC decoder plays),
-     * [Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]. The TV gets the steady HDR10 inside, so the copy is ranked and
+     * found ([PlayFacts.hdr10PlusHeld]): [Hdr10PlusWatch.HYBRID] (added to a Dolby Vision file the HEVC decoder plays,
+     * not 8.1), [Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]. The TV gets the steady HDR10 inside, so the copy is ranked and
      * named as HDR10 here ([app.fireplayer.vod.sources.SourceRank.asPlayedHere]). 0 when its HDR10+ is used wherever the
      * TV takes it. The numbers are kept between plays: they never change.
      */
@@ -201,7 +201,7 @@ data class MediaSpec(
                 },
                 playedAt = f.getOrNull(26)?.toLongOrNull() ?: 0L,
                 dvSignal = f.getOrNull(27)?.toIntOrNull() ?: 0,
-                hdr10PlusHeld = f.getOrNull(28)?.toIntOrNull()?.takeIf { it in HELD } ?: 0,
+                hdr10PlusHeld = heldRead(f.getOrNull(28)?.toIntOrNull(), f.getOrNull(27)?.toIntOrNull() ?: 0),
             )
         }
 
@@ -244,6 +244,17 @@ data class MediaSpec(
 
         /** The reasons a record may hold ([hdr10PlusHeld]): the film's own, never the TV's or the setting's. */
         private val HELD = setOf(Hdr10PlusWatch.HYBRID, Hdr10PlusWatch.MALFORMED, Hdr10PlusWatch.GAPS)
+
+        /**
+         * A record's [hdr10PlusHeld] ([why]) as it holds now: added to a Dolby Vision file ([Hdr10PlusWatch.HYBRID]),
+         * kept by 1.0.437 and earlier for a profile 8.1 copy too ([signal] [DvBaseLayer.SIGNAL_HDR10]), holds no longer
+         * there: that HDR10+ goes to the TV now, until a play finds it wanting. A number this version doesn't know: 0.
+         */
+        private fun heldRead(why: Int?, signal: Int): Int = when {
+            why == null || why !in HELD -> 0
+            why == Hdr10PlusWatch.HYBRID && signal == DvBaseLayer.SIGNAL_HDR10 -> 0
+            else -> why
+        }
 
         /** [hdr10PlusHeld] in a few words, for a source's Details. */
         fun heldWords(why: Int): String = when (why) {
