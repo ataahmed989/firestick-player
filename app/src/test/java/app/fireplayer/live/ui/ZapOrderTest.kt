@@ -60,4 +60,31 @@ class ZapOrderTest {
         assertEquals(listOf(GuideScope.Group("p", "news"), GuideScope.Group("p", "g"), GuideScope.AllChannels("p")),
             ZapOrder.candidates(GuideScope.Group("p", "news"), all, "p", "g"))
     }
+
+    @Test fun rememberedGroupsThatAreGoneAreForgottenEveryOtherKept() {
+        val stored = mapOf(
+            "zap_group:p/1" to "g|p|news",
+            "zap_group:p/2" to "g|p|gone",
+            "zap_group:p/3" to "g|p|hidden",
+            "zap_group:p/4" to "p|p",
+            "zap_group:p/5" to "f|p",
+            "zap_group:q/1" to "p|q",
+            "zap_group:q/2" to "all",
+            "zap_group:p/6" to "all",
+            "zap_group:p/7" to "fav",
+            "zap_group:p/8" to "g|q|x",
+            "zap_group:p/9" to "zz|unknown",
+            "focus" to "q/2",
+            "last_channel" to "q/2",
+            "tried:p:q" to 5L,
+        )
+        // Playlist q was deleted; p has its groups, a hidden one too (still there, only hidden).
+        val groups = mapOf("p" to setOf("news", "hidden"))
+        val gone = setOf("zap_group:p/2", "zap_group:q/1", "zap_group:q/2", "zap_group:p/8")
+        assertEquals(gone, ZapOrder.gone(stored, groups).toSet())
+        // Nothing else gone: nothing to forget.
+        assertEquals(emptyList<String>(), ZapOrder.gone(stored - gone, groups))
+        // A playlist without groups still has its own lists.
+        assertEquals(emptyList<String>(), ZapOrder.gone(mapOf("zap_group:m/1" to "p|m", "zap_group:m/2" to "f|m"), mapOf("m" to emptySet())))
+    }
 }

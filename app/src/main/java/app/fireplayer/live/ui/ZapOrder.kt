@@ -36,4 +36,24 @@ object ZapOrder {
             groupId?.let { GuideScope.Group(playlistId, it) },
             GuideScope.AllChannels(playlistId),
         ).distinct()
+
+    /** Where [LivePrefs] keeps the list each channel was last played from: this, then the channel's [ChannelKey]. */
+    const val ZAP_GROUP = "zap_group:"
+
+    /**
+     * The keys in [stored] (a preferences file's) of remembered lists that are gone: any of a channel whose playlist
+     * isn't there any more, else one of a group, or a playlist's list, that isn't. [groups]: every playlist's group ids,
+     * hidden ones too (a hidden group is still there). All playlists' lists stay, and so does one that can't be read.
+     */
+    fun gone(stored: Map<String, *>, groups: Map<String, Set<String>>): List<String> = stored.mapNotNull { (k, v) ->
+        if (!k.startsWith(ZAP_GROUP)) return@mapNotNull null
+        val channel = ChannelKey.parse(k.substring(ZAP_GROUP.length)) ?: return@mapNotNull null
+        val there = channel.playlistId in groups && when (val s = GuideScope.decode(v as? String)) {
+            is GuideScope.Group -> groups[s.playlistId]?.contains(s.groupId) == true
+            is GuideScope.AllChannels -> s.playlistId in groups
+            is GuideScope.Favorites -> s.playlistId in groups
+            GuideScope.AllPlaylists, GuideScope.AllFavorites, null -> true
+        }
+        k.takeUnless { there }
+    }
 }
