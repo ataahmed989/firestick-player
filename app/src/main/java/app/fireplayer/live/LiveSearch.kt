@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 
 /**
  * Live TV search: every playlist's channels by name and the guide's programmes (on now or later) by title. Channels of
- * hidden groups, blocked channels and channels of blocked groups are left out (as the guide leaves them out). Runs on
+ * hidden groups and blocked channels are left out (as the guide leaves them out). Runs on
  * [worker], never on the main thread; [find] stops early when [CancellationSignal] is cancelled (the words changed).
  *
  * Reads only, on the database's read connections (write-ahead log): the guide's own reads and the EPG import never wait
@@ -184,11 +184,14 @@ class LiveSearch(private val db: LiveDb) {
                 "JOIN playlist p ON p.id = c.playlist_id " +
                 "LEFT JOIN favorite f ON f.playlist_id = c.playlist_id AND f.channel_id = c.id "
 
-        /** Not blocked, nor in a hidden or blocked group (parental rules; Manage groups). */
-        private const val VISIBLE =
-            "c.blocked = 0 AND (c.group_id IS NULL OR (" +
-                "NOT EXISTS (SELECT 1 FROM group_pref gp WHERE gp.playlist_id = c.playlist_id AND gp.group_id = c.group_id AND gp.hidden = 1) " +
-                "AND NOT EXISTS (SELECT 1 FROM channel_group g WHERE g.playlist_id = c.playlist_id AND g.id = c.group_id AND g.blocked = 1)))"
+        /**
+         * Not blocked, nor in a hidden group: hidden as Manage groups last set it, the group's group_pref row (what the
+         * guide's lists read). Never channel_group.blocked: version 6 moved that to group_pref and left it set, so a
+         * group hidden before then and shown since would stay out of search.
+         */
+        internal const val VISIBLE =
+            "c.blocked = 0 AND (c.group_id IS NULL OR " +
+                "NOT EXISTS (SELECT 1 FROM group_pref gp WHERE gp.playlist_id = c.playlist_id AND gp.group_id = c.group_id AND gp.hidden = 1))"
 
         /** One thread for every Live TV search (a new one waits for the cancelled one to stop). Never shut down. */
         val worker: ExecutorService by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerLiveSearch") } }

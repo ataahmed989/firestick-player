@@ -180,11 +180,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean(IMAX_FIRST_KEY, v).apply()
 
     /**
-     * Settings › This TV › HDR10+ reaches this TV: On (the default) follows what the TV reports: where it reports HDR10+,
-     * a film's own HDR10+ goes to it, Best prefers HDR10+ copies and Picture & sound says HDR10+. Off only when the viewer
-     * turns it off: HDR10+ is then kept from the decoder ([app.fireplayer.player.Hdr10PlusGate]) and the TV gets the
-     * HDR10 inside. HDR10+ added to a Dolby Vision file, broken, or not on every frame is kept from it either way
-     * ([app.fireplayer.player.Hdr10PlusWatch]).
+     * Settings › This TV › HDR10+: Auto (the default) follows what the TV reports: where it reports HDR10+, a copy's
+     * HDR10+ goes to it (a Dolby Vision 8.1 copy's too), Best prefers HDR10+ copies and Picture & sound says HDR10+. Off
+     * only when the viewer turns it off: HDR10+ is then kept from the decoder ([app.fireplayer.player.Hdr10PlusGate]) and
+     * the TV gets the HDR10 inside. HDR10+ broken, not on every frame, or added to another Dolby Vision file is kept from
+     * it either way, from the frame that shows it ([app.fireplayer.player.Hdr10PlusWatch]).
      */
     val hdr10PlusReaches: Boolean
         get() = hdr10PlusReachesIn(sp)

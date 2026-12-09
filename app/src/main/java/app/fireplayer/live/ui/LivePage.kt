@@ -20,6 +20,7 @@ import app.fireplayer.live.Channel
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.GuideScope
+import app.fireplayer.live.GuardedExecutor
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSearch
@@ -349,7 +350,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (loaded) overlay?.logosChanged()
         logLogos()
     }.also { LogoCache.useDisk(ctx) }
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerGuide").apply { priority = Thread.NORM_PRIORITY - 1 } }
+    // A read or write that fails (a full disk, say) is logged and dropped, never the app with it.
+    private val io = GuardedExecutor(Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerGuide").apply { priority = Thread.NORM_PRIORITY - 1 } }, "FirePlayerLive")
     /**
      * The viewer's own changes (favorites, groups) are stored here, not queued behind the guide's reads: the queue the
      * settings windows' stars go through too, so Assign favorites opened from here sees a star set a moment before.
@@ -742,6 +744,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         override fun onLiveStatus(status: PlayerHost.Status) {
             guide.playingKey = ChannelKey.parse(status.key)
             controls.setStatus(status)
+            more.statusChanged(status)
             status.error?.let { showNotice(it) }
             val pausedNow = status.paused
             if (pausedNow != wasPaused) {
@@ -951,6 +954,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /** The tab is hidden or the activity stopped: the stream is released, the channel remembered. */
     fun stop(keepPlaying: Boolean = false) {
+        // The guide's focus, held while it moved, is written now.
+        prefs.saveFocus()
         if (!started) return
         started = false
         keeping = keepPlaying
@@ -1070,8 +1075,23 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 invalidateZap()
                 // The first load: focus wasn't placed yet (the page had nothing to focus).
                 if (focusPending || (first && !fullScreen && root.isShown && activity.currentFocus.let { it == null || !isInPage(it) && !host.railHasFocus() })) takeFocus()
+                pruneZapGroups()
             }
         }
+    }
+
+    /** [LiveDb.listChanges] when Channel ▲ / ▼'s remembered lists were last checked. The guide's thread only. */
+    private var zapChecked = -1
+
+    /**
+     * Channel ▲ / ▼'s remembered lists of groups and playlists that are gone are forgotten, once per change to the
+     * lists: queued behind the guide's own reads, so it shows no later.
+     */
+    private fun pruneZapGroups() = bg {
+        val written = db.listChanges.get()
+        if (written == zapChecked) return@bg
+        zapChecked = written
+        prefs.pruneZapGroups(db.playlists().associate { p -> p.id to db.allGroups(p.id).mapTo(HashSet()) { it.id } })
     }
 
     private fun scopeValid(s: GuideScope, pls: List<Playlist>, groups: Map<String, List<ChannelGroup>>): Boolean = when (s) {
@@ -1348,6 +1368,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun showDetails(channel: Channel, cell: Cell?) {
         detailChannelObj = channel
         detailCell = cell
+        // Held, written when the page stops (not at every row).
         prefs.focus = channel.key
         val p = cell?.programme
         // Channel (its logo first), then its title; under it where the channel is: "Playlist • Group" (the concepts).
@@ -2799,10 +2820,40 @@ class ProgressLine(context: Context, private val t: Tokens) : View(context) {
     }
 }
 
+/**
+ * A preference that changes at every move (the guide's focused channel), held here and written only when [save]d:
+ * each write rewrites the whole preferences file. Read back as held while its key (each profile has its own) is the
+ * one asked for; one held under another key is written first. [read] and [write]: the stored value by key, null for
+ * none. Main thread.
+ */
+internal class HeldPref(private val read: (String) -> String?, private val write: (String, String?) -> Unit) {
+    private var key: String? = null
+    private var value: String? = null
+
+    fun get(key: String): String? = if (key == this.key) value else read(key)
+
+    fun set(key: String, value: String?) {
+        if (key != this.key) save()
+        this.key = key
+        this.value = value
+    }
+
+    /** Writes the held value when the stored one differs; nothing is held after. */
+    fun save() {
+        val k = key ?: return
+        if (read(k) != value) write(k, value)
+        key = null
+        value = null
+    }
+}
+
 /** The Live TV tab's own remembered state and its provisional settings (separate file: nothing existing changes). */
 class LivePrefs(context: Context) {
     private val sp = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
+    private val heldFocus = HeldPref({ sp.getString(it, null) }, { k, v -> sp.edit().putString(k, v).apply() })
+    /** [setZapGroupOf] and [pruneZapGroups] one at a time (the guide's thread prunes). */
+    private val zapLock = Any()
 
     /**
      * [lastChannel] and [focus] are each profile's own (the first profile keeps today's keys, [ProfileRules.key]): a
@@ -2831,9 +2882,16 @@ class LivePrefs(context: Context) {
     /** The guide scope's key: every profile shares "scope", except a kids profile, which has its own ([SCOPE_KIDS]). */
     private fun scopeKey(): String = Profiles.of(appContext).current().let { p -> if (p.kids) ProfileRules.key(SCOPE_KIDS, p.id) else "scope" }
 
+    /**
+     * The channel the guide focused last (it opens on it again). Held while the guide moves, not written at every row:
+     * written when the page stops ([saveFocus]).
+     */
     var focus: ChannelKey?
-        get() = ChannelKey.parse(sp.getString(own("focus"), null))
-        set(v) = sp.edit().putString(own("focus"), v?.toString()).apply()
+        get() = ChannelKey.parse(heldFocus.get(own("focus")))
+        set(v) = heldFocus.set(own("focus"), v?.toString())
+
+    /** Writes [focus] when it changed: the tab left, the screen stopping. */
+    fun saveFocus() = heldFocus.save()
 
     var lastChannel: ChannelKey?
         get() = ChannelKey.parse(sp.getString(own("last_channel"), null))
@@ -2851,11 +2909,20 @@ class LivePrefs(context: Context) {
      * The list (group) [key] was last played from, for Channel ▲ / ▼: kept per channel, so the last channel's group
      * holds after a restart and a channel started from Home's Recent channels goes on in the group it was played from.
      */
-    fun zapGroupOf(key: ChannelKey): GuideScope? = GuideScope.decode(sp.getString("zap_group:$key", null))
+    fun zapGroupOf(key: ChannelKey): GuideScope? = GuideScope.decode(sp.getString("${ZapOrder.ZAP_GROUP}$key", null))
 
-    fun setZapGroupOf(key: ChannelKey, scope: GuideScope) {
+    fun setZapGroupOf(key: ChannelKey, scope: GuideScope) = synchronized(zapLock) {
         val v = scope.encode()
-        if (sp.getString("zap_group:$key", null) != v) sp.edit().putString("zap_group:$key", v).apply()
+        if (sp.getString("${ZapOrder.ZAP_GROUP}$key", null) != v) sp.edit().putString("${ZapOrder.ZAP_GROUP}$key", v).apply()
+    }
+
+    /**
+     * Forgets the lists [zapGroupOf] remembers that are gone ([ZapOrder.gone]; [groups]: every playlist's group ids,
+     * hidden ones too), so they don't pile up as playlists change. Any thread.
+     */
+    fun pruneZapGroups(groups: Map<String, Set<String>>) = synchronized(zapLock) {
+        val gone = ZapOrder.gone(sp.all, groups)
+        if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
     }
 
     /** Right on the single-view fullscreen picture recalls the previous channel. */

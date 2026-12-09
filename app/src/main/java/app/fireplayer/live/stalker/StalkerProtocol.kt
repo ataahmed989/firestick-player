@@ -307,9 +307,12 @@ object StalkerProtocol {
         val u = stripSolution(cmd)
         if (!isHttp(u)) return true
         if (hostOf(u) == "localhost") return true
-        if (Regex("^/ch/\\d+").containsMatchIn(pathOf(u))) return true
+        if (CH_PATH.containsMatchIn(pathOf(u))) return true
         return false
     }
+
+    // Made once: needsLink runs for every channel of a portal.
+    private val CH_PATH = Regex("^/ch/\\d+")
 
     /** "1", "true" or a non-zero number. */
     fun truthy(v: String?): Boolean {

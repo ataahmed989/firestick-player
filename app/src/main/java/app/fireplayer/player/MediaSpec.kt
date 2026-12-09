@@ -53,7 +53,7 @@ data class MediaSpec(
     val dvProfile: Int = 0,
     /** Which kind of decoder played the picture ([Decoder.PLAIN]: a Dolby Vision file on the HEVC decoder). */
     val decoder: Decoder = Decoder.UNKNOWN,
-    /** HDR10+ dynamic metadata was seen in the picture ([PlayFacts.hdr10PlusSeen]). */
+    /** HDR10+ dynamic metadata was seen in the picture ([PlayFacts.Stream.hdr10PlusSeen]). */
     val hdr10Plus: Boolean = false,
     /**
      * Whether HDR10's static brightness data (mastering display, MaxCLL) went to the TV with an HDR picture, the file's
@@ -70,8 +70,8 @@ data class MediaSpec(
     val dvSignal: Int = 0,
     /**
      * Why the HDR10+ in the file ([hdr10Plus]) isn't given to this TV, for a reason of the file's own that its play here
-     * found ([PlayFacts.hdr10PlusHeld]): [Hdr10PlusWatch.HYBRID] (added to a Dolby Vision file the HEVC decoder plays),
-     * [Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]. The TV gets the steady HDR10 inside, so the copy is ranked and
+     * found ([PlayFacts.Stream.hdr10PlusHeld]): [Hdr10PlusWatch.HYBRID] (added to a Dolby Vision file the HEVC decoder plays,
+     * not 8.1), [Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]. The TV gets the steady HDR10 inside, so the copy is ranked and
      * named as HDR10 here ([app.fireplayer.vod.sources.SourceRank.asPlayedHere]). 0 when its HDR10+ is used wherever the
      * TV takes it. The numbers are kept between plays: they never change.
      */
@@ -201,24 +201,72 @@ data class MediaSpec(
                 },
                 playedAt = f.getOrNull(26)?.toLongOrNull() ?: 0L,
                 dvSignal = f.getOrNull(27)?.toIntOrNull() ?: 0,
-                hdr10PlusHeld = f.getOrNull(28)?.toIntOrNull()?.takeIf { it in HELD } ?: 0,
+                hdr10PlusHeld = heldRead(f.getOrNull(28)?.toIntOrNull(), f.getOrNull(27)?.toIntOrNull() ?: 0),
             )
         }
 
         /**
          * What was measured of a copy before ([kept]) and in this play ([now]), as one: each rate weighted by how much
          * film it was counted over, so a copy's figure firms up every time it's played instead of following one scene.
+         * A record whose rates were counted over no film yet ([measuredSecs] 0: a finding kept the moment it's made, a
+         * save in a play's first seconds) leaves the other's rates as they are, and what either one knows that the other
+         * doesn't (a field of [now]'s left unknown) is kept, so a partial record never wipes out a whole one.
          */
         fun merged(kept: MediaSpec?, now: MediaSpec): MediaSpec {
-            if (kept == null || kept.measuredSecs <= 0 || now.measuredSecs <= 0) return now
-            val a = kept.measuredSecs
-            val b = now.measuredSecs
+            if (kept == null) return now
+            val a = kept.measuredSecs.coerceAtLeast(0L)
+            val b = now.measuredSecs.coerceAtLeast(0L)
             fun mix(x: Long, y: Long) = if (x > 0 && y > 0) (x * a + y * b) / (a + b) else maxOf(x, y)
-            return now.copy(
-                videoBps = mix(kept.videoBps, now.videoBps),
-                audioBps = mix(kept.audioBps, now.audioBps),
+            // The rates: both plays' weighted together; else those of the one counted over film; else whichever says.
+            val videoBps: Long
+            val audioBps: Long
+            val videoHow: How
+            val audioHow: How
+            when {
+                a > 0 && b > 0 -> {
+                    videoBps = mix(kept.videoBps, now.videoBps)
+                    audioBps = mix(kept.audioBps, now.audioBps)
+                    videoHow = if (now.videoBps > 0) now.videoHow else kept.videoHow
+                    audioHow = if (now.audioBps > 0) now.audioHow else kept.audioHow
+                }
+                a > 0 -> {
+                    videoBps = kept.videoBps.takeIf { it > 0 } ?: now.videoBps
+                    audioBps = kept.audioBps.takeIf { it > 0 } ?: now.audioBps
+                    videoHow = if (kept.videoBps > 0) kept.videoHow else now.videoHow
+                    audioHow = if (kept.audioBps > 0) kept.audioHow else now.audioHow
+                }
+                else -> {
+                    videoBps = now.videoBps.takeIf { it > 0 } ?: kept.videoBps
+                    audioBps = now.audioBps.takeIf { it > 0 } ?: kept.audioBps
+                    videoHow = if (now.videoBps > 0) now.videoHow else kept.videoHow
+                    audioHow = if (now.audioBps > 0) now.audioHow else kept.audioHow
+                }
+            }
+            // What the file is: the newest that says; HDR10+ once seen.
+            val video = now.videoCodec != null
+            val audio = now.audioCodec != null
+            return MediaSpec(
+                videoCodec = now.videoCodec ?: kept.videoCodec,
+                profile = now.profile ?: kept.profile,
+                width = now.width.takeIf { it > 0 } ?: kept.width,
+                height = now.height.takeIf { it > 0 } ?: kept.height,
+                fps = now.fps.takeIf { it > 0f } ?: kept.fps,
+                bitDepth = now.bitDepth.takeIf { it > 0 } ?: kept.bitDepth,
+                hdr = now.hdr ?: kept.hdr,
+                videoBps = videoBps,
+                videoHow = videoHow,
+                audioCodec = now.audioCodec ?: kept.audioCodec,
+                atmos = if (audio) now.atmos else kept.atmos,
+                channels = now.channels.takeIf { it > 0 } ?: kept.channels,
+                sampleRate = now.sampleRate.takeIf { it > 0 } ?: kept.sampleRate,
+                audioBps = audioBps,
+                audioHow = audioHow,
+                overallBps = now.overallBps.takeIf { it > 0 } ?: kept.overallBps,
+                sizeBytes = now.sizeBytes.takeIf { it > 0 } ?: kept.sizeBytes,
                 measuredSecs = (a + b).coerceAtMost(MAX_MEASURED_SECS),
-                // What one play saw and another may not have: the newest that says; HDR10+ once seen.
+                audioLangs = now.audioLangs.ifEmpty { kept.audioLangs },
+                subLangs = now.subLangs.ifEmpty { kept.subLangs },
+                dvBaseLayer = if (video) now.dvBaseLayer else kept.dvBaseLayer,
                 dvProfile = now.dvProfile.takeIf { it > 0 } ?: kept.dvProfile,
                 decoder = now.decoder.takeIf { it != Decoder.UNKNOWN } ?: kept.decoder,
                 hdr10Plus = now.hdr10Plus || kept.hdr10Plus,
@@ -231,19 +279,30 @@ data class MediaSpec(
 
         /**
          * Why a copy's HDR10+ isn't used ([hdr10PlusHeld]) after a play ([now]) of one whose earlier plays said [kept]:
-         * what this play found; else nothing once a Dolby Vision decoder played it (the TV shows its Dolby Vision), or
-         * once a play that saw its HDR10+ no longer held it for being added to a Dolby Vision file; else what was found
-         * before, which a short play, or one on a TV that takes no HDR10+ at all, doesn't look for again.
+         * what this play found; else nothing once a play on the HEVC decoder that saw its HDR10+ no longer held it for
+         * being added to a Dolby Vision file; else what was found before, which a short play, one on a TV that takes no
+         * HDR10+ at all, or one on a Dolby Vision decoder (which shows the file's Dolby Vision, its HDR10+ unused:
+         * [app.fireplayer.vod.sources.SourceRank.asPlayedHere] doesn't count the finding then) doesn't look for again.
          */
         private fun heldAfter(kept: MediaSpec, now: MediaSpec): Int = when {
             now.hdr10PlusHeld != 0 -> now.hdr10PlusHeld
-            now.decoder == Decoder.DOLBY_VISION -> 0
-            kept.hdr10PlusHeld == Hdr10PlusWatch.HYBRID && now.hdr10Plus -> 0
+            kept.hdr10PlusHeld == Hdr10PlusWatch.HYBRID && now.hdr10Plus && now.decoder != Decoder.DOLBY_VISION -> 0
             else -> kept.hdr10PlusHeld
         }
 
         /** The reasons a record may hold ([hdr10PlusHeld]): the film's own, never the TV's or the setting's. */
         private val HELD = setOf(Hdr10PlusWatch.HYBRID, Hdr10PlusWatch.MALFORMED, Hdr10PlusWatch.GAPS)
+
+        /**
+         * A record's [hdr10PlusHeld] ([why]) as it holds now: added to a Dolby Vision file ([Hdr10PlusWatch.HYBRID]),
+         * kept by 1.0.437 and earlier for a profile 8.1 copy too ([signal] [DvBaseLayer.SIGNAL_HDR10]), holds no longer
+         * there: that HDR10+ goes to the TV now, until a play finds it wanting. A number this version doesn't know: 0.
+         */
+        private fun heldRead(why: Int?, signal: Int): Int = when {
+            why == null || why !in HELD -> 0
+            why == Hdr10PlusWatch.HYBRID && signal == DvBaseLayer.SIGNAL_HDR10 -> 0
+            else -> why
+        }
 
         /** [hdr10PlusHeld] in a few words, for a source's Details. */
         fun heldWords(why: Int): String = when (why) {
@@ -284,9 +343,9 @@ data class MediaSpec(
         /**
          * The picture and sound tracks playing, as the file declares them (no bitrates: those are measured). [baseLayer]:
          * the video is Dolby Vision played as its HDR10 base layer ([DvBaseLayer.playedAsBase]), so HDR10 is what's seen.
-         * [decoderMime]: the video decoder's MIME type ([PlayFacts.decoderMime]); [hdr10Plus]: HDR10+ seen in the
-         * picture ([PlayFacts.hdr10PlusSeen]); [hdr10PlusHeld]: why it isn't given to the TV, for a reason of the file's
-         * own ([PlayFacts.hdr10PlusHeld]), counted only with HDR10+ seen.
+         * [decoderMime]: the video decoder's MIME type ([PlayFacts.Stream.decoderMime]); [hdr10Plus]: HDR10+ seen in the
+         * picture ([PlayFacts.Stream.hdr10PlusSeen]); [hdr10PlusHeld]: why it isn't given to the TV, for a reason of the file's
+         * own ([PlayFacts.Stream.hdr10PlusHeld]), counted only with HDR10+ seen.
          */
         @OptIn(UnstableApi::class)
         fun of(

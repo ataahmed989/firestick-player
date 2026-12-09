@@ -19,6 +19,7 @@ import java.security.PrivateKey
 import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.FutureTask
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -29,9 +30,12 @@ import javax.security.auth.x500.X500Principal
 /**
  * The add-ons' links (Settings › Add-ons), stored encrypted ([Sealer]) in a file of their own that holds ciphertext
  * only. Read once into memory as [SecretUrl]s; never logged, never shown in full ([summary]: host and last 4
- * characters). Any change calls [changed] (the engine drops what it kept). Main thread.
+ * characters). Any change calls [changed] (the engine drops what it kept). Main thread, except [warm]'s read.
  */
-class AddonVault(private val store: Store, private val sealer: Sealer, private val changed: () -> Unit) : AddonSettings {
+class AddonVault(private val store: Store, private val sealer: Sealer, changed: () -> Unit = {}) : AddonSettings {
+
+    /** Called on any change; the engine sets it when it's made ([of] makes the vault before the engine). */
+    var changed: () -> Unit = changed
 
     /** Text by name: the vault's own preference file. */
     interface Store {
@@ -47,6 +51,8 @@ class AddonVault(private val store: Store, private val sealer: Sealer, private v
 
     private val links = HashMap<Addon, SecretUrl>()
     private var loaded = false
+    /** The links decrypted ahead in the background ([warm]). */
+    private val ahead = FutureTask { readAll() }
 
     /** The saved base link of [addon]: memory only, for the engine. Null when none (or it can't be read). */
     fun link(addon: Addon): SecretUrl? {
@@ -78,14 +84,30 @@ class AddonVault(private val store: Store, private val sealer: Sealer, private v
         if (had) changed()
     }
 
+    /**
+     * Decrypts the links ahead with [background] (soon after the app starts), so the first title page finds them in
+     * memory. One asking before that's done decrypts them itself, as before (a read not begun then never runs).
+     */
+    fun warm(background: (Runnable) -> Unit) = background(ahead)
+
     private fun load() {
         if (loaded) return
         loaded = true
+        // Decrypted ahead: those. Not yet (or that failed): here, as before.
+        val read = if (ahead.isDone) runCatching { ahead.get() }.getOrNull() else null
+        ahead.cancel(false)
+        links.putAll(read ?: readAll())
+    }
+
+    /** Each add-on's saved link, decrypted; one that can't be read is left out. Any thread. */
+    private fun readAll(): Map<Addon, SecretUrl> {
+        val read = HashMap<Addon, SecretUrl>()
         for (addon in Addon.entries) {
             val text = store.get(key(addon)) ?: continue
             val plain = unhex(text)?.let { sealer.open(it) } ?: continue
-            SecretUrl.of(String(plain, Charsets.UTF_8))?.let { links[addon] = it }
+            SecretUrl.of(String(plain, Charsets.UTF_8))?.let { read[addon] = it }
         }
+        return read
     }
 
     private fun key(addon: Addon) = "link_${addon.name.lowercase(Locale.ROOT)}"
@@ -160,9 +182,15 @@ class AddonVault(private val store: Store, private val sealer: Sealer, private v
 
         private val HEX = "0123456789abcdef".toCharArray()
 
-        fun of(context: Context, changed: () -> Unit): AddonVault {
-            val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            return AddonVault(PrefsStore(prefs), KeystoreSealer(context.applicationContext, prefs), changed)
+        @Volatile private var made: AddonVault? = null
+
+        /** The app's vault, made the first time it's asked for: Home [warm]s it, the engine reads it. Any thread. */
+        fun of(context: Context): AddonVault = made ?: synchronized(this) {
+            made ?: run {
+                val app = context.applicationContext
+                val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                AddonVault(PrefsStore(prefs), KeystoreSealer(app, prefs)).also { made = it }
+            }
         }
     }
 }
@@ -198,6 +226,11 @@ private class KeystoreSealer(private val app: Context, private val prefs: Shared
 
     private fun keystore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
 
+    /**
+     * One thread at a time: a page's read can run beside the warm-up's ([AddonVault.warm]), and two finding no key would
+     * each make one.
+     */
+    @Synchronized
     private fun aesKey(): SecretKey =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) keystoreAes() else wrappedAes()
 

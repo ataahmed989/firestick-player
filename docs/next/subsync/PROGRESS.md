@@ -636,5 +636,46 @@ the film's own English subtitles matching the downloaded files word for word.
   with the same group or uploader. And Check sync's row kept saying "Adjusted now" for a change made before it was
   pressed when its own check kept the delay; it now says "In sync now".
 
+## Resource audit (9 Dec, 1.0.436): what auto sync runs and keeps
+
+Stable commit: `fada86f` on `claude/gallant-faraday-cpdxff` (TV test build 1.0.436, run 48194402636; 2766 unit tests
+pass). Baseline: 1.0.435 (main `34279b3`). Both on the same Max and TV, The Odyssey (2026): 4K Dolby Vision 8 with
+HDR10+, DTS 5.1, 45 embedded subtitle tracks, 97.9 GB, about 74 Mb/s. Log: `logs/2026-12-09-odyssey-audit-1.0.436.log`.
+- **No downloaded subtitles (the film's own or none on):** nothing is read, copied or kept now. The film's subtitles
+  aren't read as it loads (`EmbeddedCues.collect`), its sound isn't copied ahead, and the listening thread waits till
+  woken (`IdleWait`) instead of waking every 500 ms. When a downloaded file goes off, everything is let go: the cues,
+  the words, what was heard (`SpeechTimeline.release`) and the trackers.
+  - Measured: embedded English on from the start, there's no listening thread at all. After switching off a synced
+    file, "let go of 5414 cues" and "let go of all heard of the film (5 min)" were logged within 2 s. Over 86 s the
+    thread then used 0.00% of a core with 0 wake-ups. 1.0.435: 0.03% with 1.86 wake-ups a second, and it kept the
+    sound copied ahead (up to 4 MB) plus every track's cues and words.
+  - The film's subtitles are still read while a downloaded file may come on (`AutoSync.expectFile`, up to 2 min):
+    like last episode's looking, Find subtitles open, or a download running. So those files still line up at once.
+- **Downloaded file on:** words are kept only for the film's text tracks in the file's language (the only ones ever
+  matched word for word). The cue timings are kept in two sorted arrays, not a tree map. For a full film (45 tracks ×
+  2100 cues) the store is 3.7 MB instead of 20.9 MB (JVM measure).
+  - The words follow now looks again only when its own track has new lines.
+- **Light once synced:** lined up by the words, borne out by the talking, with nothing to fine-tune. The talking then
+  checks the delay every 5 min as the film plays, instead of decoding the sound a second time ahead, all along
+  (`checkAheadAllAlong`). The words keep following the delay; nothing else changes.
+- **The Odyssey, downloaded English picked mid-film from the Subtitles window:**
+  - Lined up by the words, sure, 24 s after the pick (target 30–60 s). 1.0.435 did it at once, because it had kept
+    the cues from the start.
+  - The talking agreed 3 min 51 s after the pick; light from then.
+  - The 5 min check agreed (−0.1 s against 0.0 s in use).
+- **Cost:**
+  - Listening thread over 5 min once light: 4.31% of a core, no sound decoded ahead. 1.0.435 synced: 7.34–7.56%,
+    of it 6.7–6.8% decoding DTS ahead.
+  - Whole player: 70.7% against 65.8–70.3%.
+  - Memory once synced (the app's own 10 s lines): Java 180–184 MB against 177–189 MB, PSS 258–261 MB against
+    248–260 MB. The film buffer is 112 MiB in both.
+- **Dropped frames:** none in either build except in the five 10 s windows where I ran `dumpsys meminfo`. That forces
+  an explicit collection in the app (about 0.2 s) and dropped 1–2 frames each time. A controlled run at 19:47:37
+  showed it. Read memory from the app's own diag line instead.
+- Trade-off: a file picked mid-film for the first time from the Subtitles window (not through Find subtitles) lines
+  up from the film's subtitles loaded after the pick (24 s here), not at once. A file with a saved or hand-set delay
+  starts with it, as before.
+
 ## Next exact step
-Nothing open from the TV. The two fixes after 1.0.432 are unit-tested (`SyncFlowTest`); they go with the next build.
+Nothing open from the TV for auto sync. The two fixes after 1.0.432 (`SyncFlowTest`) and the resource audit
+(`fada86f`) go with the next release, when the owner says.

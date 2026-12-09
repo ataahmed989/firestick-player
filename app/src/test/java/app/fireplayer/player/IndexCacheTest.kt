@@ -63,6 +63,37 @@ class IndexCacheTest {
         assertEquals(false, IndexCache.wanted(10L * 1024 * 1024, 9L * 1024 * 1024))
     }
 
+    @Test fun aReadCutOffNearTheEndLeavesAFullerIndexKept() {
+        // The film's index, read to the end of the file as it opened.
+        val index = size - 1_000_000
+        keep(index, ByteArray(1_000_000))
+        // A jump into its last minute, left before the read got as far as the index: 2 MB of film, cut off.
+        keep(size - 10_000_000, ByteArray(2_000_000))
+        // The next open still has its index from the box.
+        assertNotNull(IndexCache.open(link, size, index))
+    }
+
+    @Test fun aStretchThatEndsSoonerGivesWayToAnIndexThatReachesFurther() {
+        // Kept before: 2 MB of the film's last minute, cut off well before its end. The index read as it next opens is
+        // shorter, but reaches the end of the file: it's kept, or every open after would fetch it again.
+        keep(size - 10_000_000, ByteArray(2_000_000))
+        val index = size - 1_000_000
+        keep(index, ByteArray(1_000_000))
+        assertNotNull(IndexCache.open(link, size, index))
+    }
+
+    @Test fun anIndexKeptFromPartOfTheWayInGivesWayToAllOfIt() {
+        val index = size - 1_000_000
+        // A reconnect while it came: kept from half way in. The whole of it, to the same end, takes its place.
+        keep(index + 500_000, ByteArray(500_000))
+        assertNull(IndexCache.open(link, size, index))
+        keep(index, ByteArray(1_000_000))
+        assertNotNull(IndexCache.open(link, size, index))
+        // Not the other way round: from half way in again, the whole of it stays kept.
+        keep(index + 500_000, ByteArray(500_000))
+        assertNotNull(IndexCache.open(link, size, index))
+    }
+
     @Test fun tooMuchOrTooLittleIsNotKept() {
         val start = size - 10_000_000
         keep(start, ByteArray(1_000))

@@ -20,6 +20,7 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
+import app.fireplayer.player.CopyLanguage
 import app.fireplayer.player.PlaybackDiag
 
 /**
@@ -28,6 +29,10 @@ import app.fireplayer.player.PlaybackDiag
  * subtitle track in the file as it loads it, so [wrap] taps what its extractors put out and keeps only when each cue
  * starts and ends (and, for text, whether anyone is talking in it). Also kept: which stretches of the film have
  * loaded ([Source.covered]), as no cue there means no line there.
+ *
+ * Only while auto sync may want them ([collect]: a downloaded file on, or one being looked for): with the film's own
+ * subtitles or none on, nothing is read or kept (each sample costs a look at [collecting]), and what was kept goes.
+ * Words are only kept for text tracks in the downloaded file's language, the only ones they're ever matched in.
  *
  * Kept per film (the address the player was given, [Source.uri]), the latest few, so the next episode loading ahead
  * doesn't take the place of the one playing. Written on the loading thread, read on auto sync's: all under the
@@ -41,7 +46,11 @@ import app.fireplayer.player.PlaybackDiag
 class EmbeddedCues {
 
     /** One film's subtitle tracks, as loaded so far. */
-    class Source internal constructor(val uri: String) {
+    class Source internal constructor(
+        val uri: String,
+        // Whether a text track in this language keeps its words (see [EmbeddedCues.collect]).
+        private val keepsWordsOf: (String?) -> Boolean = { true },
+    ) {
         /** Each picture and sound track's data rate, counted as the film loads (for its quality details). */
         val rates = app.fireplayer.player.TrackRates()
         // By the file's track number, so a new extractor for the same film (the player rebuilt) carries on the same.
@@ -90,9 +99,29 @@ class EmbeddedCues {
 
         internal fun cue(id: Int, startMs: Long, durationMs: Long?, cueCount: Int, texts: List<String>) = synchronized(this) {
             val t = tracks[id] ?: return@synchronized
-            t.add(startMs, durationMs, cueCount, texts)
+            t.add(startMs, durationMs, cueCount, texts, keepWords = !t.info.picture && keepsWordsOf(t.info.language))
             cuesLoaded++
         }
+
+        /** All that was kept of the film's own subtitles goes (cues, words, the stretches loaded); its tracks stay known. */
+        internal fun forget() = synchronized(this) {
+            for (k in tracks.keys.toList()) tracks[k] = ReferenceCues(tracks.getValue(k).info)
+            runs.clear()
+            runFrom = -1
+            runTo = -1
+            cuesLoaded++
+        }
+
+        /** How many cues are kept, all tracks together. */
+        internal fun kept(): Int = synchronized(this) { tracks.values.sumOf { it.count } }
+
+        /** The words of tracks no longer in the downloaded file's language go; their timing stays. */
+        internal fun forgetWords() = synchronized(this) {
+            for (t in tracks.values) if (!keepsWordsOf(t.info.language)) t.forgetWords()
+        }
+
+        /** Goes up with every cue kept of track [key] ([ReferenceCues.Info.key]): something new of that track. */
+        fun versionOf(key: String): Int = synchronized(this) { tracks.values.firstOrNull { it.info.key == key }?.version ?: 0 }
 
         /** A sample of the sound or picture at [ms] was loaded: the film up to about there has loaded. */
         internal fun loaded(ms: Long) = synchronized(this) {
@@ -224,6 +253,44 @@ class EmbeddedCues {
 
     private val sources = LinkedHashMap<String, Source>()
 
+    /** Whether the film's own subtitles are read as it loads (and how far it has): only while [collect]ed. */
+    @Volatile var collecting = false
+        private set
+    // The language whose text tracks keep their words ([CopyLanguage.code]); null for every text track's.
+    @Volatile private var wordsLanguage: String? = null
+
+    /**
+     * Reads the film's own subtitles as it loads ([on]: a downloaded file is on, or being looked for), keeping words only
+     * for text tracks in [language] (every one's when null). Off, all that was kept goes: nothing is read or kept again
+     * until it's on, and then only from there. Another language: the words of the last one's tracks go.
+     */
+    fun collect(on: Boolean, language: String?) {
+        val lang = CopyLanguage.code(language)
+        val wasOn = collecting
+        val langBefore = wordsLanguage
+        wordsLanguage = lang
+        collecting = on
+        val all = synchronized(sources) { sources.values.toList() }
+        if (!on) {
+            if (wasOn) {
+                Log.i(TAG, "not read any more: let go of ${all.sumOf { it.kept() }} cues")
+                all.forEach { it.forget() }
+            }
+        } else if (!wasOn) {
+            Log.i(TAG, "read as the film loads (words in ${lang ?: "every language"})")
+        } else if (lang != null && lang != langBefore) {
+            all.forEach { it.forgetWords() }
+        }
+    }
+
+    private fun keepsWords(language: String?): Boolean {
+        val want = wordsLanguage ?: return true
+        return CopyLanguage.code(language) == want
+    }
+
+    // How far the film has loaded matters while its subtitles are read, or its sound copied ([aheadUri]).
+    private fun reading() = collecting || aheadUri != null
+
     /**
      * The film whose sound is copied as it loads ([ahead]), or null for none: set while auto sync listens ahead. Read
      * on the loading thread.
@@ -238,7 +305,7 @@ class EmbeddedCues {
     fun source(uri: String?): Source? = if (uri == null) null else synchronized(sources) { sources[uri] }
 
     private fun sourceFor(uri: String): Source = synchronized(sources) {
-        sources[uri] ?: Source(uri).also {
+        sources[uri] ?: Source(uri) { keepsWords(it) }.also {
             sources[uri] = it
             while (sources.size > MAX_SOURCES) sources.remove(sources.keys.first())
         }
@@ -293,9 +360,9 @@ class EmbeddedCues {
         override fun track(id: Int, type: Int): TrackOutput {
             val track = inner.track(id, type)
             return when (type) {
-                C.TRACK_TYPE_TEXT -> TextTap(track, source, id)
+                C.TRACK_TYPE_TEXT -> TextTap(track, source, id, owner)
                 C.TRACK_TYPE_AUDIO -> AudioTap(track, source, id, owner)
-                C.TRACK_TYPE_VIDEO -> LoadedTap(track, source, id)
+                C.TRACK_TYPE_VIDEO -> LoadedTap(track, source, id, owner)
                 else -> track
             }
         }
@@ -308,8 +375,8 @@ class EmbeddedCues {
         override fun seekMap(seekMap: SeekMap) = inner.seekMap(seekMap)
     }
 
-    /** Passes everything on; notes how far the film has loaded. */
-    private class LoadedTap(private val inner: TrackOutput, private val source: Source, id: Int) : TrackOutput {
+    /** Passes everything on; notes how far the film has loaded (while that's wanted) and the picture's data rate. */
+    private class LoadedTap(private val inner: TrackOutput, private val source: Source, id: Int, private val owner: EmbeddedCues) : TrackOutput {
         // Its rate is kept under the id the player knows the track by (the format's), else the extractor's.
         private var key = id.toString()
         override fun format(format: Format) {
@@ -321,7 +388,7 @@ class EmbeddedCues {
             inner.sampleData(input, length, allowEndOfInput, sampleDataPart)
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) = inner.sampleData(data, length, sampleDataPart)
         override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
-            if (timeUs >= 0) source.loaded(timeUs / 1000)
+            if (timeUs >= 0 && owner.reading()) source.loaded(timeUs / 1000)
             source.rates.add(key, timeUs, size)
             inner.sampleMetadata(timeUs, flags, size, offset, cryptoData)
         }
@@ -383,7 +450,7 @@ class EmbeddedCues {
         }
 
         override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
-            if (timeUs >= 0) source.loaded(timeUs / 1000)
+            if (timeUs >= 0 && owner.reading()) source.loaded(timeUs / 1000)
             source.rates.add(key, timeUs, size)
             if (copying) {
                 try { take(timeUs, flags, size, offset, cryptoData) } catch (t: Throwable) { fail(t) }
@@ -473,7 +540,7 @@ class EmbeddedCues {
      * parsed ([MimeTypes.APPLICATION_MEDIA3_CUES]: each sample a cue list and how long it shows), which is all that's
      * read here: the words of text cues, and for pictures only that there is one (the picture itself isn't touched).
      */
-    private class TextTap(private val inner: TrackOutput, private val source: Source, private val id: Int) : TrackOutput {
+    private class TextTap(private val inner: TrackOutput, private val source: Source, private val id: Int, private val owner: EmbeddedCues) : TrackOutput {
         private var parsed = false
         private val bytes = ParsableByteArray()
         private var size = 0
@@ -503,7 +570,8 @@ class EmbeddedCues {
             inner.sampleData(input, length, allowEndOfInput, sampleDataPart)
 
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
-            if (parsed && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
+            // Not read at all unless auto sync may want it: nothing copied or kept.
+            if (parsed && owner.collecting && sampleDataPart == TrackOutput.SAMPLE_DATA_PART_MAIN && length > 0) {
                 if (bytes.capacity() < size + length) bytes.ensureCapacity(size + length)
                 System.arraycopy(data.data, data.position, bytes.data, size, length)
                 size += length
@@ -512,7 +580,7 @@ class EmbeddedCues {
         }
 
         override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
-            if (parsed && this.size >= size && size > 0) {
+            if (parsed && owner.collecting && this.size >= size && size > 0) {
                 read(timeUs, this.size - offset - size, size)
             }
             this.size = 0

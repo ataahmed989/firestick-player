@@ -216,6 +216,7 @@ object PlayerFactory {
      * shows the nearest keyframe, and never plays sound or subtitles. It loads only while [allowLoading] says so.
      */
     fun buildPreview(context: Context, headers: Map<String, String>, allowLoading: () -> Boolean): ExoPlayer {
+        SafeLog.installForMedia3()
         // The film's own player tells the log how its file is laid out; the preview, opening the same file, doesn't.
         val extractors = SeekableMkvExtractorsFactory(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true), logs = false)
         // Where the provider sent the film is the film's to change: the preview being turned away says nothing about it.
@@ -278,8 +279,8 @@ object PlayerFactory {
      * A player for live channels (Live TV guide miniature and full screen share this one player). Same decoders and
      * sound handling as films (hardware first, FFmpeg for sound the TV can't decode, passthrough as set), but a short
      * live buffer so a channel starts in a second or two, and plain HTTP: live links are often tokenised, so a
-     * remembered redirect ([RedirectMemoryDataSource]) could replay an expired token. No libass, no frame-rate or
-     * vsync machinery here: those belong to the full-screen film player.
+     * remembered redirect ([RedirectMemoryDataSource]) could replay an expired token. No libass or frame-rate switching
+     * here: those belong to the full-screen film player.
      *
      * [delays]: the audio delay (Audio delay in full screen) works as the film player's does, by giving the video
      * renderer a shifted clock ([OffsetRenderer]); subtitle delays don't apply to live captions. [buffer]: how much is
@@ -299,7 +300,14 @@ object PlayerFactory {
          * so Multiview holds it once for all of them and only the selected picture is heard.
          */
         audioFocus: Boolean = true,
+        /**
+         * The one live player's frames go out each on its own refresh of the TV ([LivePacedRenderer]), the TV left at
+         * its own rate; started by the caller once the player is made. Multiview's pictures keep Media3's timing.
+         */
+        vsync: VsyncFix? = null,
     ): ExoPlayer {
+        // Media3's own lines name no server or address (its usual logger prints whole causes).
+        SafeLog.installForMedia3()
         val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent ?: "FirePlayer/2.0 (Linux; Android) ExoPlayer")
@@ -318,7 +326,7 @@ object PlayerFactory {
             .setBufferDurationsMs(buffer.minMs, buffer.maxMs, buffer.startMs, buffer.afterStallMs)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val renderers = LiveRenderersFactory(context, passthrough)
+        val renderers = LiveRenderersFactory(context, passthrough, vsync)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(context)
@@ -404,6 +412,7 @@ object PlayerFactory {
         rateMbps: Double = 0.0,
         lineMbps: Double = 0.0,
     ): Built {
+        SafeLog.installForMedia3()
         IndexCache.dir = context.cacheDir
         val serverSwitch = ServerSwitch()
         val dataSourceFactory = dataSourceFactory(
@@ -1161,8 +1170,47 @@ class ServerSwitch {
 
 /** Lets the user turn surround passthrough off, so FFmpeg decodes to stereo/PCM instead. */
 @OptIn(UnstableApi::class)
-/** Renderers for live channels: the film's decoders and sound choice, without its pacing and speech taps. */
-private class LiveRenderersFactory(context: Context, private val passthrough: Boolean) : DefaultRenderersFactory(context) {
+/**
+ * Renderers for live channels: the film's decoders and sound choice, without its speech taps. With [vsync] (the one
+ * live player), Media3's video renderer, with the same settings, as [LivePacedRenderer].
+ */
+private class LiveRenderersFactory(
+    context: Context,
+    private val passthrough: Boolean,
+    private val vsync: VsyncFix?,
+) : DefaultRenderersFactory(context) {
+    override fun buildVideoRenderers(
+        context: Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: Handler,
+        eventListener: VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: java.util.ArrayList<Renderer>,
+    ) {
+        val start = out.size
+        super.buildVideoRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+            allowedVideoJoiningTimeMs, out,
+        )
+        val vsync = vsync ?: return
+        val i = (start until out.size).firstOrNull { out[it] is MediaCodecVideoRenderer } ?: return
+        val paced = LivePacedRenderer(
+            MediaCodecVideoRenderer.Builder(context)
+                .setCodecAdapterFactory(codecAdapterFactory)
+                .setMediaCodecSelector(mediaCodecSelector)
+                .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                .setEnableDecoderFallback(enableDecoderFallback)
+                .setEventHandler(eventHandler)
+                .setEventListener(eventListener)
+                .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+            vsync,
+        )
+        vsync.add(paced)
+        out[i] = paced
+    }
+
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? {
         if (passthrough) return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
         @Suppress("DEPRECATION")

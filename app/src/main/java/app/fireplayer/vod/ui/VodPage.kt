@@ -982,6 +982,7 @@ class VodPage(
             anchorRow = null
             anchorTop = -1
             if (!myList) pageSpring.glideTo(0f)
+            readAhead(header.shownCard)
             return
         }
         headerPress.cancel()
@@ -1003,7 +1004,10 @@ class VodPage(
     override fun onHeaderKey(button: VodHeader.Button, keyCode: Int, event: KeyEvent): Boolean {
         if (isOk(keyCode)) {
             when (event.action) {
-                KeyEvent.ACTION_DOWN -> headerPress.down(button, header.shownCard, event.repeatCount)
+                KeyEvent.ACTION_DOWN -> {
+                    if (button == VodHeader.Button.WATCH && event.repeatCount == 0) readAhead(header.shownCard)
+                    headerPress.down(button, header.shownCard, event.repeatCount)
+                }
                 KeyEvent.ACTION_UP -> headerPress.up(button, event.isCanceled)?.let { onHeaderPick(button, it) }
             }
             return true
@@ -1039,6 +1043,16 @@ class VodPage(
     private fun onHeaderPick(button: VodHeader.Button, card: Card) {
         val from = Origin.InHeader(button, card.title.id)
         if (button == VodHeader.Button.WATCH) playContinue(card, from) else openTitle(card, from)
+    }
+
+    /**
+     * Watch now may soon play [card]'s show as its Continue card would ([onHeaderPick]): what working out its episode
+     * reads from storage is read now, in the background ([VodRepository.readAhead]), as focus comes to the buttons and
+     * as OK goes down. Nothing for a film, or a card naming its episode.
+     */
+    private fun readAhead(card: Card?) {
+        if (card == null || card.episode != null || card.title.kind != Kind.SERIES) return
+        repo?.readAhead(card.title)
     }
 
     private fun isOk(keyCode: Int) =

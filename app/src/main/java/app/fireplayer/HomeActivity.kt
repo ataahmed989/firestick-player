@@ -143,6 +143,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private val busyCheck = Runnable { showBusy(player.status()) }
 
     private val player by lazy { PlayerHost.get(this) }
+    /** A second Home that closed in onCreate ([app.fireplayer.shell.SecondHome]): nothing was set up to undo. */
+    private var closedAtOnce = false
     /** Film mode memory and background release (§6.6). */
     private lateinit var filmMode: FilmMode
     /** Display size (shared with the VOD player) and the screen dimmer's customs, read as the live picture is laid out. */
@@ -151,6 +153,13 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Opened again from a launcher while this app's Home is open: that one comes forward instead ([SecondHome]).
+        if (app.fireplayer.shell.SecondHome.closes(homesOpen, isTaskRoot, intent?.action, intent?.categories)) {
+            closedAtOnce = true
+            finish()
+            return
+        }
+        homesOpen++
         // The bench build's isolation flags, before any view reads them (and again at each start).
         Perf.readFlags(this)
         // Whether anything plays: the one place that says so, from the start.
@@ -320,11 +329,15 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (updater.offered) updater.check { release -> release?.let { updater.offer(it) } }
         // Normally running since the TV started; the first time after installing, from here.
         TitleService.start(this, prefs.tivimateTitles)
+        // The add-ons' links, decrypted in the background now: the first title page needn't on the main thread.
+        app.fireplayer.vod.sources.AddonVault.of(this).warm(app.fireplayer.vod.sources.AddonChecks.THREAD)
     }
 
     override fun onStart() {
         super.onStart()
         shellStarted = true
+        // An update downloaded while a film was open (it would have opened over the film): installed now.
+        app.fireplayer.update.Updater.installWaiting(this)
         // Back from a film (or a while away): the snapshot shows at once while the page fills again.
         filmMode.onStart(root)
         behind?.start()
@@ -394,6 +407,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (closedAtOnce) return
         // Spare time ends first, so the pictures' cache is back to its usual size before any trim below.
         SpareRoom.trimmed(level)
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::vodPages.isInitialized) {
@@ -460,6 +474,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     override fun onDestroy() {
+        if (closedAtOnce) {
+            super.onDestroy()
+            return
+        }
+        homesOpen--
         Profiles.of(this).removeListener(profileListener)
         picker?.release()
         root.viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatcher)
@@ -2034,6 +2053,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     companion object {
+        /** Homes created and not yet destroyed (main thread): a launcher's second one closes ([app.fireplayer.shell.SecondHome]). */
+        private var homesOpen = 0
+
         /** The rail's circle: the saved 320 px picture at a quarter, about 80 px. */
         private const val RAIL_PICTURE_SAMPLE = 4
 

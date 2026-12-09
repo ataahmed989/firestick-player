@@ -9,6 +9,7 @@ import android.view.View
 import app.fireplayer.PlayerActivity
 import app.fireplayer.data.Dimmer
 import app.fireplayer.data.Prefs
+import app.fireplayer.playback.CaptionLook
 import app.fireplayer.playback.PlayerHost
 import app.fireplayer.ui.DimmerWindow
 import app.fireplayer.ui.SidePanel
@@ -68,8 +69,8 @@ class LiveMore(
         }
     }
 
-    private fun window(title: String, from: View, render: SidePanel.() -> Unit) {
-        panel.open(title, onClose = { callbacks.windowClosed(from) }, render = render)
+    private fun window(title: String, from: View, closed: (() -> Unit)? = null, render: SidePanel.() -> Unit) {
+        panel.open(title, onClose = { closed?.invoke(); callbacks.windowClosed(from) }, render = render)
     }
 
     /** The values under the extra row's buttons (Audio follows the tracks, in [LiveControls.setStatus]). */
@@ -101,22 +102,62 @@ class LiveMore(
 
     /**
      * Captions: the channel's caption tracks, the one on ticked, then Off, as the VOD player's Subtitles window lists
-     * its own. Only opened for a channel that has some.
+     * its own; but only once caption text has come on the channel (most channels offer a CC1 with nothing in it). Until
+     * then the window looks for it ([PlayerHost.lookForCaptions]) and says so, then lists them or says there are none.
+     * Only opened for a channel with caption tracks.
      */
-    fun openCaptions(from: View) = window("Captions", from) {
-        val tracks = player.status().captions
-        header("On this channel")
-        tracks.forEach { track ->
-            row(track.label, checked = track.selected) {
-                player.selectCaption(track)
-                // The player takes a moment to switch; then the tick moves.
+    fun openCaptions(from: View) {
+        window("Captions", from, closed = ::captionsClosed) {
+            val s = player.status()
+            captionsShown = s.captionsFound
+            header("On this channel")
+            when (s.captionsFound) {
+                CaptionLook.Found.YES -> s.captions.forEach { track ->
+                    row(track.label, checked = track.selected) {
+                        player.selectCaption(track)
+                        // The player takes a moment to switch; then the tick moves.
+                        main.postDelayed({ refresh() }, 150)
+                    }
+                }
+                CaptionLook.Found.NO -> message("No captions on this channel right now.")
+                else -> message("Looking for captions…")
+            }
+            row("Off", checked = s.captions.none { it.selected }) {
+                player.selectCaption(null)
                 main.postDelayed({ refresh() }, 150)
             }
         }
-        row("Off", checked = tracks.none { it.selected }) {
-            player.selectCaption(null)
-            main.postDelayed({ refresh() }, 150)
+        captionsSession = panel.session
+        player.lookForCaptions()
+    }
+
+    /** The Captions window's [SidePanel.session] while it's open, 0 otherwise. */
+    private var captionsSession = 0
+    /** What the open Captions window shows of what's been found. */
+    private var captionsShown: CaptionLook.Found? = null
+
+    /** Another channel (or the same one opened again) under the open Captions window: it's looked for there too. */
+    private val lookAgain = Runnable { if (captionsSession != 0) player.lookForCaptions() }
+
+    private fun captionsClosed() {
+        captionsSession = 0
+        captionsShown = null
+        main.removeCallbacks(lookAgain)
+        player.stopLookingForCaptions()
+    }
+
+    /** The player's news: an open Captions window follows what's found; one gone (another window over it) stops looking. */
+    fun statusChanged(status: PlayerHost.Status) {
+        if (captionsSession == 0) return
+        if (!panel.isOpen || panel.session != captionsSession) {
+            captionsClosed()
+            return
         }
+        if (status.captionsFound == CaptionLook.Found.UNKNOWN) {
+            main.removeCallbacks(lookAgain)
+            main.post(lookAgain)
+        }
+        if (status.captionsFound != captionsShown) panel.refresh()
     }
 
     private fun openAudioDelay(from: View) = window("Audio delay", from) {

@@ -4,8 +4,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import app.fireplayer.player.SafeLog
 import app.fireplayer.profiles.Profile
 import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Episode
 import app.fireplayer.vod.Kind
@@ -233,6 +235,28 @@ object VodContinue {
         }
         // As OK on the Continue card; no page to bring back, so no film mode (the player is alone in its task).
         return VodLaunch.fromContinueCard(Card(title = entry.title, episode = episode), repo, library)
+    }
+
+    /**
+     * Glass Home's play of library row [id] is coming ([request], once the player's screen is made): what working it
+     * out reads from storage (its show's stored episodes) is read now, in the background, in the library of [profile]
+     * (the intent's, as [request] will have it), so [request] finds it in memory. Only when the repository is made
+     * already: at a cold start, [request] reads it as before. Main thread.
+     */
+    fun readAhead(context: Context, id: String?, profile: String?) {
+        if (!LibraryContinue.isLibraryId(id)) return
+        val repo = VodRepositories.existing() ?: return
+        try {
+            readAhead(repo, id, ProfileRules.resolve(profile, Profiles.of(context).list()))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Glass Home's play not read ahead: ${SafeLog.kinds(e)}")
+        }
+    }
+
+    /** [readAhead] in [repo], [profile] being the row's own. */
+    internal fun readAhead(repo: DefaultVodRepository, id: String?, profile: String) {
+        val (kind, titleId) = LibraryContinue.parse(id) ?: return
+        repo.readAhead(kind, titleId, profile)
     }
 
     /**

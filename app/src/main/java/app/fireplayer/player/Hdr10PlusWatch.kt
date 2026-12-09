@@ -9,13 +9,16 @@ import java.nio.ByteBuffer
  * A Samsung TV on a Fire TV Stick 4K Max went black for a moment, again and again, the sound playing on, through a
  * Dolby Vision profile 8 copy with HDR10+ added to it, played by the HEVC decoder (the TV has no Dolby Vision): every
  * frame reached the screen on time and nothing changed on HDMI, while copies of the same film without HDR10+ played
- * steadily. So the HDR10+ itself is what the TV answered. It is hidden from the decoder ([Hdr10PlusMask]) for a whole
- * film, decided before its first frame is decoded, when:
- *  - the TV doesn't report HDR10+, or Settings › This TV › HDR10+ reaches this TV is off ([Hdr10PlusGate]);
- *  - the film is a Dolby Vision track Media3 gives the HEVC decoder as it is ([HYBRID]: profile 8 on a TV without
- *    Dolby Vision): its HDR10+ was added to a Dolby Vision copy by someone other than the studio, often from another
- *    release, and is the kind that misbehaves. A profile 7 remux played as its base layer ([DvBaseLayer]) isn't one:
- *    that picture is the disc's own HDR10, and HDR10+ in it the disc's too.
+ * steadily: that copy has HDR10+ on a frame or two in a hundred, and the TV switched between HDR10+ and HDR10 at each.
+ * A copy with HDR10+ on every frame plays on that TV without a flash, a Dolby Vision 8.1 one (The Odyssey's) too. So
+ * HDR10+ goes to the decoder where it is on every frame, and is hidden from it ([Hdr10PlusMask]) for a whole film,
+ * decided before its first frame is decoded, when:
+ *  - the TV doesn't report HDR10+, or Settings › This TV › HDR10+ is Off ([Hdr10PlusGate]);
+ *  - the film is a Dolby Vision track Media3 gives the HEVC decoder as it is (profile 8 on a TV without Dolby Vision)
+ *    whose base layer isn't the HDR10 picture its HDR10+ goes with, or isn't known ([HYBRID], [addedToDv]): 8.4's HLG,
+ *    8.2's SDR. An 8.1 track's base layer is HDR10, and its HDR10+ goes to the TV as a film's own does;
+ *  - a play of this copy found it [MALFORMED] or with [GAPS] before ([newStream]): masked from its first frame, so the
+ *    TV never switches.
  * And from the frame it shows, for the rest of the film, never going back, when:
  *  - a message breaks HDR10+'s own rules ([MALFORMED], [Hdr10PlusValues.bad]);
  *  - a frame comes without HDR10+ after frames with it, or the film's first HDR10+ comes after frames without any
@@ -25,23 +28,26 @@ import java.nio.ByteBuffer
  * A film's own, well-formed HDR10+ on every frame goes to the decoder as it is.
  *
  * Each sample's few bytes before its picture data are read, as they always were to mask them (a film without HDR10+
- * has a dozen or so there), and a message's numbers with them; nothing is made per frame. Playback thread only.
+ * has a dozen or so there), and a message's numbers with them while it goes to the decoder (once masked for the film,
+ * only counted); nothing is made per frame, and a Dolby Vision unit is never touched. Playback thread only.
  */
 class Hdr10PlusWatch {
 
-    /** This film has HDR10+ ([PlayFacts.hdr10PlusSeen]). */
+    /** This film has HDR10+ ([PlayFacts.Stream.hdr10PlusSeen]). */
     var found = false
         private set
     /** Why this film's HDR10+ is hidden whatever the TV takes ([HYBRID], [MALFORMED], [GAPS]); 0 when it isn't. */
     var kept = 0
         private set
-    /** HDR10+ is hidden from the decoder now, the film having it ([PlayFacts.hdr10PlusKept]). */
+    /** HDR10+ is hidden from the decoder now, the film having it ([PlayFacts.Stream.hdr10PlusKept]). */
     var masking = false
         private set
 
     private val values = Hdr10PlusValues()
     /** A frame of this film came without HDR10+ before any came with it. */
     private var bare = false
+    /** [kept] is what a play of this copy found before ([newStream]). */
+    private var before = false
     private var told = -1
 
     // Since the last summary.
@@ -63,10 +69,15 @@ class Hdr10PlusWatch {
     private var maxAnchors = 0
     private var ranged = false
 
-    /** The next film or episode: looked at afresh. */
-    fun newStream() {
+    /**
+     * The next film or episode: looked at afresh, but for what a play of the same copy found before ([held], kept with
+     * it: [MediaSpec.hdr10PlusHeld]): [MALFORMED] or [GAPS] masks it from its first frame. Nothing else is carried over:
+     * [HYBRID] is the track's to say again ([addedToDv]), and the TV's and the setting's reasons are never a copy's.
+     */
+    fun newStream(held: Int = 0) {
         found = false
-        kept = 0
+        kept = if (held == MALFORMED || held == GAPS) held else 0
+        before = kept != 0
         masking = false
         bare = false
         told = -1
@@ -76,15 +87,16 @@ class Hdr10PlusWatch {
 
     /**
      * One sample ([buffer], an HEVC access unit, from its position to its limit) on its way to the decoder. [gate]:
-     * [PASS], or why HDR10+ is hidden for this TV ([TV], [SETTING]); [hybrid]: the film is a Dolby Vision track the
-     * HEVC decoder is given as it is. Masks the sample's HDR10+ in place when it's hidden. Returns a line for the log
+     * [PASS], or why HDR10+ is hidden for this TV ([TV], [SETTING]); [hybrid]: the film's HDR10+ was added to a Dolby
+     * Vision file ([addedToDv]). Masks the sample's HDR10+ in place when it's hidden. Returns a line for the log
      * when what is done with the film's HDR10+ is first known or changes, else null.
      */
     fun sample(buffer: ByteBuffer, gate: Int, hybrid: Boolean): String? {
         if (hybrid && kept == 0) kept = HYBRID
         var why = if (gate != PASS) gate else kept
-        // The numbers are read too, for the log, unless the TV has no HDR10+ at all: there, as ever, only masked.
-        val read = if (gate == TV) null else values
+        // The numbers are read too while HDR10+ goes to the decoder, to find a broken message: once it is masked for the
+        // film (the TV's, the setting's or the film's reason) only counted, nothing more to learn from them.
+        val read = if (why != PASS) null else values
         read?.clear()
         val n = Hdr10PlusMask.frame(buffer, write = why != PASS, read)
         // Not a frame as it's read here: it says nothing of the film's HDR10+.
@@ -130,10 +142,14 @@ class Hdr10PlusWatch {
             SETTING -> "HDR10+ metadata in this video is masked before the decoder (Settings > This TV: HDR10+ reaches " +
                 "this TV is off): the TV gets steady HDR10"
             HYBRID -> "HDR10+ metadata in this video is masked before the decoder for the whole film (HDR10+ added to a " +
-                "Dolby Vision file, on the HEVC decoder): the TV gets steady HDR10"
-            MALFORMED -> "HDR10+ metadata in this video is malformed (${Hdr10PlusValues.words(values.bad)}): masked " +
+                "Dolby Vision file whose base layer isn't HDR10, on the HEVC decoder): the TV gets steady HDR10"
+            MALFORMED -> if (before) "HDR10+ metadata in this video was malformed when it played before: masked for the " +
+                "whole film, the TV gets steady HDR10"
+            else "HDR10+ metadata in this video is malformed (${Hdr10PlusValues.words(values.bad)}): masked " +
                 "from here to the film's end, the TV gets steady HDR10"
-            else -> "HDR10+ metadata in this video isn't on every frame: masked from here to the film's end, the TV " +
+            else -> if (before) "HDR10+ metadata in this video wasn't on every frame when it played before: masked for " +
+                "the whole film, the TV gets steady HDR10"
+            else "HDR10+ metadata in this video isn't on every frame: masked from here to the film's end, the TV " +
                 "gets steady HDR10"
         }
     }
@@ -210,11 +226,14 @@ class Hdr10PlusWatch {
         const val PASS = 0
         /** Hidden: the TV doesn't report HDR10+. */
         const val TV = 1
-        /** Hidden: Settings › This TV › HDR10+ reaches this TV is off. */
+        /** Hidden: Settings › This TV › HDR10+ is Off. */
         const val SETTING = 2
         // The three below are kept with a copy's measured facts ([MediaSpec.hdr10PlusHeld]): their numbers never
         // change.
-        /** Hidden for the film: HDR10+ in a Dolby Vision track the HEVC decoder is given as it is. */
+        /**
+         * Hidden for the film: HDR10+ in a Dolby Vision track the HEVC decoder is given as it is, whose base layer isn't
+         * HDR10 ([addedToDv]). Before 1.0.438 said of profile 8.1 too: such a record no longer holds ([MediaSpec.decode]).
+         */
         const val HYBRID = 3
         /** Hidden for the rest of the film: a message broke HDR10+'s rules. */
         const val MALFORMED = 4
@@ -222,5 +241,13 @@ class Hdr10PlusWatch {
         const val GAPS = 5
 
         private const val MINUTE_MS = 60_000L
+
+        /**
+         * Whether a track's HDR10+ is hidden from its first frame as added to a Dolby Vision file ([HYBRID]): a Dolby
+         * Vision track the HEVC decoder is given as it is ([dvOnHevc]) unless it is profile 8.1, [profile] 8 with an HDR10
+         * base layer ([signal] [DvBaseLayer.SIGNAL_HDR10]), whose HDR10+ goes with that same picture. Asked once a decoder.
+         */
+        fun addedToDv(dvOnHevc: Boolean, profile: Int?, signal: Int): Boolean =
+            dvOnHevc && !(profile == DvBaseLayer.SINGLE_LAYER_PROFILE && signal == DvBaseLayer.SIGNAL_HDR10)
     }
 }

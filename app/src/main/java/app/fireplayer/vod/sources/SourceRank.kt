@@ -519,8 +519,10 @@ object SourceRank {
             }
         }
         f = when {
-            // HDR10+ this TV isn't given for a reason of the file's own: the HDR10 inside is what plays here.
-            spec.hdr10PlusHeld != 0 -> if (Hdr.HDR10_PLUS in f.hdr) f.copy(hdr = f.hdr - Hdr.HDR10_PLUS + Hdr.HDR10) else f
+            // HDR10+ this TV isn't given for a reason of the file's own: the HDR10 inside is what plays here. Not on a
+            // Dolby Vision decoder, which shows the file's Dolby Vision: the finding stays kept for a play on HEVC.
+            spec.hdr10PlusHeld != 0 && spec.decoder != MediaSpec.Decoder.DOLBY_VISION ->
+                if (Hdr.HDR10_PLUS in f.hdr) f.copy(hdr = f.hdr - Hdr.HDR10_PLUS + Hdr.HDR10) else f
             spec.hdr10Plus && Hdr.HDR10_PLUS !in f.hdr -> f.copy(hdr = f.hdr + Hdr.HDR10_PLUS)
             else -> f
         }

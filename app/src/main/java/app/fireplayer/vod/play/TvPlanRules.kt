@@ -69,9 +69,10 @@ object TvPlanRules {
     const val IMAX_NOTE = "Off: an IMAX copy goes first when it is as good as the best in picture, HDR and source. " +
         "On: a 4K IMAX copy this TV plays is always Best."
 
-    /** Settings › This TV › HDR10+ reaches this TV ([app.fireplayer.vod.ThisTv.hdr10PlusReaches]). */
-    const val HDR10_PLUS_NOTE = "On: HDR10+ copies send their HDR10+ to this TV and are preferred. Off: the TV gets " +
-        "their steady HDR10 (turn it off if the picture flashes or pumps). HDR10+ added to a Dolby Vision copy is never sent."
+    /** Settings › This TV › HDR10+: Auto or Off ([app.fireplayer.vod.ThisTv.hdr10PlusReaches]). */
+    const val HDR10_PLUS_NOTE = "Auto: HDR10+ copies send their HDR10+ to this TV (Dolby Vision 8.1 copies too) and are " +
+        "preferred. A copy whose HDR10+ misses a frame gets steady HDR10 from there, and is HDR10 in Sources from then on. " +
+        "Off: always steady HDR10."
 
     /**
      * What Automatic does with Dolby Vision on this TV ([TvPlan.dv7AsHdr10]): on a TV without Dolby Vision a file counts

@@ -216,6 +216,13 @@ class AutoSync(
     @Volatile private var backOffUntil = 0L
     @Volatile private var backOffs = 0
     private var worker: Thread? = null
+    // Where the listening thread waits with nothing to do, until woken ([IdleWait]).
+    private val idle = IdleWait()
+    // No downloaded subtitles on: the listening thread lets go of all it heard of the film once it idles.
+    @Volatile private var forgetFilm = false
+    // A downloaded file may be put on before this ([expectFile]): the film's own subtitles are read meanwhile.
+    private var expectUntil = 0L
+    private val expectLapse = Runnable { if (file == null) embedded?.collect(false, null) }
     // Off for these subtitles, but the sound loading is copied all the same, for when it's turned on ([standbyAhead]).
     @Volatile private var aheadStandby = false
 
@@ -406,11 +413,18 @@ class AutoSync(
         subtitleLanguage = language
         if (subtitle == null || filmKey == null) {
             setState(State.OFF, null)
-            // No downloaded subtitles (yet): the sound loading is kept ready all the same, so subtitles picked later are
-            // synced in seconds.
-            if (filmKey != null) standbyAhead() else endStandby()
+            // No downloaded subtitles: nothing is listened to, copied or read, and nothing is kept (the film's own subtitles
+            // read so far, the sound copied, what was heard), unless a downloaded file is being looked for ([expectFile]).
+            endStandby()
+            if (worker?.isAlive != true) embedded?.ahead?.release()
+            if (SystemClock.elapsedRealtime() >= expectUntil) embedded?.collect(false, null)
+            forgetFilm = true
+            idle.wake()
             return
         }
+        // Downloaded subtitles on: the film's own subtitles are read as it loads (words in the file's language).
+        forgetFilm = false
+        embedded?.collect(true, language)
         // Set by hand the last time these subtitles were on: that delay again, without listening.
         val hand = prefs.handDelayMs(savedKey())
         if (hand != null) {
@@ -477,6 +491,18 @@ class AutoSync(
      * down and the talking decides. Meanwhile the delay stays as it is.
      */
     fun resync() = resync(asked = true)
+
+    /**
+     * A downloaded file may be put on soon (subtitles like last episode's being looked for, Find subtitles open, one
+     * downloading): the film's own subtitles are read meanwhile (words in [language], if known), so it lines up as soon
+     * as it's on. Lapses after [EXPECT_MS] with none on.
+     */
+    fun expectFile(language: String?) {
+        expectUntil = SystemClock.elapsedRealtime() + EXPECT_MS
+        if (file == null) embedded?.collect(true, language)
+        main.removeCallbacks(expectLapse)
+        main.postDelayed(expectLapse, EXPECT_MS)
+    }
 
     /**
      * Auto sync turned on for these subtitles (from the Subtitle delay window, or in Settings): found afresh around where
@@ -713,6 +739,7 @@ class AutoSync(
             // The listening thread lets go of what was copied once it idles; with none, it's done here.
             if (worker?.isAlive != true) it.ahead.release()
         }
+        idle.wake()
     }
 
     /** The player is back for the same subtitles and film: carries on from what was found, as before it went. */
@@ -774,6 +801,7 @@ class AutoSync(
         aheadStandby = false
         embedded?.ahead?.keepNewest = false
         embedded?.ahead?.release()
+        embedded?.collect(false, null)
         main.removeCallbacksAndMessages(null)
         worker?.interrupt()
         worker = null
@@ -913,6 +941,7 @@ class AutoSync(
             setState(State.LISTENING, if (uri != null && !speechOnly) "Lining up… (looking for the film's own subtitles, listening meanwhile)" else LISTENING_TEXT)
         }
         ensureWorker()
+        idle.wake()
         tap.listening = true
     }
 
@@ -952,13 +981,13 @@ class AutoSync(
      * on: the sound loading is copied all the same, not decoded, the newest kept (about the two minutes loaded ahead,
      * at most 4 MB). Turned on (or Resync), that's heard at once, rather than only what loads from then on as the film
      * plays: seconds, not a minute or more; with the film's own subtitles to line up against, it checks them against the
-     * talking at once. Also with no downloaded subtitles yet, and with auto sync off (in Settings too): it's only copied,
-     * so picking subtitles or turning auto sync on is as quick. On-demand films only ([armAhead]).
+     * talking at once. Also with auto sync off (in Settings too): it's only copied, so turning it on is as quick. Never
+     * with no downloaded subtitles on ([follow]). On-demand films only ([armAhead]).
      */
     private fun standbyAhead() {
         val l = lines
         // Too few lines to line up: nothing copied would ever be heard.
-        if (key == null || (file != null && l != null && l.lines.size < 20) || !armAhead()) {
+        if (key == null || file == null || (l != null && l.lines.size < 20) || !armAhead()) {
             endStandby()
             return
         }
@@ -974,6 +1003,8 @@ class AutoSync(
         e.ahead.keepNewest = false
         if (job == null) e.aheadUri = null
         if (worker?.isAlive != true) e.ahead.release()
+        // The listening thread lets go of it as it wakes.
+        idle.wake()
     }
 
     private fun ensureWorker() {
@@ -1459,7 +1490,7 @@ class AutoSync(
             wordsSeen = loaded
             // A track chosen for the show only where this episode has it (else ranking falls back to the best: so do these).
             val chosen = current.trackChosen && current.trackKey.let { k -> k != null && (!source.tracksKnown || source.hasTrack(k)) }
-            val keys = source.textKeys().filter { !chosen || it == current.trackKey }
+            val keys = wordKeys(source.textKeys(), current.language).filter { !chosen || it == current.trackKey }
             if (keys.isEmpty() || current.lines.words.size == 0) {
                 val now = SystemClock.elapsedRealtime()
                 if (now >= wordsLogAt) {
@@ -1950,26 +1981,47 @@ class AutoSync(
             while (!Thread.currentThread().isInterrupted) {
                 val current = job
                 if (current == null) {
-                    // Nothing to do: the decoders are let go, and the thread waits. The sound copied as it loads is let
-                    // go too, unless it's copied for listening about to start (for long, it isn't).
+                    // Nothing to do: the decoders are let go, and the thread waits till woken (a job, or something to let
+                    // go). The sound copied as it loads is let go too, unless it's copied for listening about to start
+                    // (for long, it isn't).
                     letDecoderGo()
                     letAheadDecoderGo()
                     if (aheadState == Ahead.ON) aheadWasOn = true
                     aheadState = Ahead.OFF
                     val now = SystemClock.elapsedRealtime()
                     if (idleSince == 0L) idleSince = now
+                    // How long before looking again: 0 for not till woken.
+                    var waitMs = 0L
                     // Kept while standing by for auto sync to be turned on for these subtitles ([standbyAhead]).
                     if (aheadStandby) {
                         // Nothing.
                     } else if (job != null) {
                         // A job just came out (its listening takes the copying over).
-                    } else if (embedded?.aheadUri == null && now - idleSince > IDLE_RELEASE_MS) {
+                        continue
+                    } else if (embedded?.aheadUri == null) {
                         // Not copied any more (for a moment, it's only one job giving way to the next).
-                        ring?.release()
+                        if (now - idleSince > IDLE_RELEASE_MS) ring?.release() else waitMs = IDLE_RELEASE_MS - (now - idleSince) + 1
                     } else if (now - idleSince > IDLE_ARMED_MS) {
                         aheadDisarm()
+                    } else {
+                        waitMs = IDLE_ARMED_MS - (now - idleSince) + 1
                     }
-                    try { Thread.sleep(500) } catch (_: InterruptedException) { break }
+                    // No downloaded subtitles on: all that was heard of the film goes too (another file starts afresh).
+                    if (waitMs == 0L && forgetFilm && job == null) {
+                        forgetFilm = false
+                        Log.i(TAG, "no downloaded subtitles: let go of all heard of the film (${timeline.heard.cardinality() / 6000} min)")
+                        timeline.release()
+                        speechAhead.reset()
+                        filmKey = null
+                        tracker = null
+                        reference = null
+                        jumpTracker = null
+                        aheadTracker = null
+                        sampler = null
+                        others.clear()
+                        othersFrom = null
+                    }
+                    try { idle.await(waitMs) { job != null } } catch (_: InterruptedException) { break }
                     continue
                 }
                 idleSince = 0L
@@ -2192,7 +2244,8 @@ class AutoSync(
                         // right there, the check ends at once.
                         if (wordsTrack != null && wordsTrack == trackKey && !wordsOff && now >= wordsFollowAt) {
                             wordsFollowAt = now + REFERENCE_CHECK_MS
-                            val loaded = source.cuesLoaded
+                            // Only once that track has new lines (not each line of the film's other tracks).
+                            val loaded = source.versionOf(wordsTrack!!)
                             if (loaded != wordsFollowSeen) {
                                 wordsFollowSeen = loaded
                                 val (film, from, _) = source.loadedLines(wordsTrack!!, OffsetTracker.WORDS_FOLLOW_WINDOW_MS)
@@ -2302,6 +2355,15 @@ class AutoSync(
                                         verdict != CrossCheck.Verdict.UNSURE -> crossAheadFrom = to
                                         to - from >= 2 * CROSS_MAX_FILM_MS -> crossAheadFrom = to - CROSS_MAX_FILM_MS
                                         else -> {}
+                                    }
+                                    // Lined up by the words and borne out by the talking: the words keep the delay from here
+                                    // on (and the talking can't let the track go), so the talking checks it now and then as
+                                    // the film plays, not all along as it loads: the sound isn't decoded twice all through it.
+                                    val byTheWords = wordsTrack != null && wordsTrack == trackKey && !wordsOff
+                                    if (job === current && mode == Mode.TRACK && crossAhead && !checkAheadAllAlong(byTheWords, verdict, trimCandidate != null)) {
+                                        Log.i(TAG, "lined up by the words and borne out by the talking: checked against the speech as the film plays from now, " +
+                                            "every ${CROSS_EVERY_MS / 60_000} min")
+                                        endCrossAhead()
                                     }
                                 }
                                 continue
@@ -3038,6 +3100,27 @@ class AutoSync(
 
         /** [sourceOf] when the name says none: nothing to tell how it's timed. */
         const val NO_SOURCE = "any"
+
+        /**
+         * The film's own text tracks the file's lines are looked for in, word for word: those in its [language] when it's
+         * known (no other ever has them, and only theirs keep their words, [EmbeddedCues.collect]), else all of them.
+         */
+        fun wordKeys(textKeys: List<String>, language: String?): List<String> {
+            val lang = CopyLanguage.code(language) ?: return textKeys
+            return textKeys.filter { CopyLanguage.code(it.substringBefore('|')) == lang }
+        }
+
+        /**
+         * Whether the talking heard ahead goes on checking the film's own subtitles all along as the film loads (the sound
+         * decoded a second time all through it): not once they're lined up by the words ([byTheWords]: those keep the
+         * delay, and the talking can't let the track go) and the talking agrees with nothing to fine-tune. It then checks
+         * them now and then as the film plays, as for a sound that can't be heard ahead.
+         */
+        fun checkAheadAllAlong(byTheWords: Boolean, verdict: CrossCheck.Verdict, fineTuning: Boolean): Boolean =
+            !byTheWords || verdict != CrossCheck.Verdict.AGREES || fineTuning
+
+        /** How long a downloaded file being looked for keeps the film's own subtitles read ([expectFile]). */
+        const val EXPECT_MS = 2 * 60_000L
 
         /**
          * What a new episode's file shares the show's start delay by ([sourceOf]); null when its name says nothing of

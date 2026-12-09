@@ -68,7 +68,7 @@ class XtreamAccount(private val headers: Map<String, String>) {
             } finally {
                 conn.disconnect()
             }
-        }.onFailure { Log.i(TAG, "Couldn't ask the provider (${action ?: "account"}): $it") }.getOrNull()
+        }.onFailure { Log.i(TAG, "Couldn't ask the provider (${action ?: "account"}): ${SafeLog.kinds(it)}") }.getOrNull()
     }
 
     companion object {

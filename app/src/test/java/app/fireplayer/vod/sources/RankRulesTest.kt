@@ -301,7 +301,7 @@ class RankRulesTest {
         fun after(m: Measured, native: Measured? = null) = input(measured = { k ->
             if (k.contains(SourceFixtures.H1)) m else if (k.contains(SourceFixtures.H2)) native else null
         })
-        for (why in listOf(Hdr10PlusWatch.HYBRID, Hdr10PlusWatch.MALFORMED, Hdr10PlusWatch.GAPS)) {
+        for (why in listOf(Hdr10PlusWatch.MALFORMED, Hdr10PlusWatch.GAPS)) {
             val held = after(onHevc(why))
             val ranked = SourceRank.rank(rows, held)
             val row = ranked.first { it.key == "hybrid" }
@@ -315,7 +315,7 @@ class RankRulesTest {
             assertEquals(RankStep.DYNAMIC_HDR, SourceRank.why(ranked, held)?.step)
         }
         // A film's own HDR10+ copy that played with it stays HDR10+, and first.
-        val both = after(onHevc(Hdr10PlusWatch.HYBRID), played(MediaSpec(hdr = "HDR10", decoder = MediaSpec.Decoder.PLAIN, hdr10Plus = true, hdrInfo = true)))
+        val both = after(onHevc(Hdr10PlusWatch.GAPS), played(MediaSpec(hdr = "HDR10", decoder = MediaSpec.Decoder.PLAIN, hdr10Plus = true, hdrInfo = true)))
         val ranked = SourceRank.rank(rows, both)
         assertEquals("native", ranked.first().key)
         assertEquals("4K · HDR10+ · Encode · 50.0 GB", PlayRules.mainLine(ranked.first(), plan = both.plan))
@@ -323,12 +323,56 @@ class RankRulesTest {
         assertEquals("4K · HDR10+ · Encode · 50.0 GB",
             PlayRules.mainLine(SourceRank.rank(rows, after(onHevc(0))).first { it.key == "hybrid" }, plan = q60r.copy(hdr10PlusReaches = true)))
         // Where HDR10+ doesn't reach the TV anyway, the word says what was done with it, and nothing is ranked on it.
-        val off = input(measured = { k -> if (k.contains(SourceFixtures.H1)) onHevc(Hdr10PlusWatch.HYBRID) else null }, plus = false)
+        val off = input(measured = { k -> if (k.contains(SourceFixtures.H1)) onHevc(Hdr10PlusWatch.GAPS) else null }, plus = false)
         val offRow = SourceRank.rank(rows, off).first { it.key == "hybrid" }
-        assertEquals("HDR10 (HDR10+ in the file, not used: added to a Dolby Vision file)",
+        assertEquals("HDR10 (HDR10+ in the file, not used: not on every frame)",
             SourcesModel.details(offRow, off.plan) { "" }.toMap()["This TV shows"])
         assertEquals("HDR10 (HDR10+ in the file)",
             SourcesModel.details(SourceRank.rank(rows, off).first { it.key == "native" }, off.plan) { "" }.toMap()["This TV shows"])
+    }
+
+    @Test
+    fun aProfile81HybridIsHdr10PlusUntilAPlayFindsAFrameWithoutIt() {
+        val hybrid = src("hybrid", hdr = setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), dvProfile = 8, origin = "BluRay", hash = SourceFixtures.H1)
+        val native = src("native", hdr = setOf(Hdr.HDR10_PLUS), origin = "BluRay", hash = SourceFixtures.H2)
+        val hdr10 = src("hdr10", origin = "BluRay")
+        val rows = listOf(hybrid, hdr10, native)
+        // As a play keeps it, read back as the next ranking reads it.
+        fun kept(held: Int) = played(MediaSpec.decode(MediaSpec.encode(MediaSpec(hdr = "Dolby Vision", dvProfile = 8,
+            decoder = MediaSpec.Decoder.PLAIN, dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10Plus = true, hdrInfo = true,
+            hdr10PlusHeld = held, measuredSecs = 100)))!!)
+        fun with(held: Int) = input(measured = { k -> if (k.contains(SourceFixtures.H1)) kept(held) else null })
+        // Played with its HDR10+ on every frame, or kept by 1.0.437 and earlier as added to a Dolby Vision file (its
+        // HDR10+ goes to the TV now): HDR10+, and Best.
+        for (held in listOf(0, Hdr10PlusWatch.HYBRID)) {
+            val ranked = SourceRank.rank(rows, with(held))
+            assertEquals("hybrid", ranked.first().key)
+            assertEquals("4K · HDR10+ · Encode · 50.0 GB", PlayRules.mainLine(ranked.first(), plan = with(held).plan))
+            assertEquals("HDR10+", SourcesModel.details(ranked.first(), with(held).plan) { "" }.toMap()["This TV shows"])
+        }
+        // A play found a frame without it: HDR10 from then on, and the film's own HDR10+ copy is Best.
+        val gaps = with(Hdr10PlusWatch.GAPS)
+        val after = SourceRank.rank(rows, gaps)
+        assertEquals(listOf("native", "hybrid", "hdr10"), after.map { it.key })
+        assertEquals("4K · HDR10 · Encode · 50.0 GB", PlayRules.mainLine(after.first { it.key == "hybrid" }, plan = gaps.plan))
+    }
+
+    @Test
+    fun aCopyPlayedOnADolbyVisionDecoderShowsItsDolbyVisionWhateverItsHdr10PlusWasFound() {
+        val hybrid = src("hybrid", hdr = setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), dvProfile = 8, origin = "BluRay", hash = SourceFixtures.H1)
+        // Its HDR10+ was found not on every frame by a play on the HEVC decoder: HDR10 there.
+        val onHevc = played(MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.PLAIN,
+            dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10Plus = true, hdr10PlusHeld = Hdr10PlusWatch.GAPS, measuredSecs = 100))
+        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(hybrid.facts, onHevc).hdr)
+        // A Dolby Vision decoder shows the Dolby Vision and needs nothing of its HDR10+: named as the file has it, the
+        // finding kept with the copy all the same.
+        val dv = MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.DOLBY_VISION, hdr10Plus = true,
+            measuredSecs = 100)
+        val kept = MediaSpec.merged(onHevc.spec, dv)
+        assertEquals(Hdr10PlusWatch.GAPS, kept.hdr10PlusHeld)
+        val onDv = played(kept)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), SourceRank.asPlayedHere(hybrid.facts, onDv).hdr)
+        assertTrue(Hdr.DOLBY_VISION in SourceRank.shownHdr(SourceRank.asPlayedHere(hybrid.facts, onDv), dvTv))
     }
 
     @Test

@@ -129,7 +129,7 @@ internal class TextOffsetRenderer(
         if (made != null && file != null) {
             Thread({
                 val lines = runCatching { SubtitleFileLines.read(file.first, file.second) }
-                    .onFailure { Log.w("TextReplay", "file's lines not read", it) }.getOrNull()
+                    .onFailure { Log.w("TextReplay", "file's lines not read (${SafeLog.kinds(it)})") }.getOrNull()
                 Log.i("TextReplay", "file's lines read: ${lines?.size}")
                 if (!lines.isNullOrEmpty()) loaded.set(made to lines)
             }, "FirePlayerSubLines").apply { priority = Thread.MIN_PRIORITY }.start()

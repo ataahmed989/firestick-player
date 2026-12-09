@@ -35,7 +35,15 @@ import kotlin.math.abs
  * timing for the new mode, until it has been measured afresh.
  */
 @OptIn(UnstableApi::class)
-class VsyncFix(private val activity: Activity) {
+class VsyncFix(
+    /** The film player's screen, or for Live TV the app (its player outlives any one screen). */
+    private val context: Context,
+    /**
+     * Live TV ([LivePacedRenderer]): frames are lined up here whatever the frame callbacks' rate, as the TV is left at
+     * the screen's own rate, where Media3's lining up loses frames ([TvRefresh.paces]).
+     */
+    private val paceAlways: Boolean = false,
+) {
 
     private val handler = Handler(Looper.getMainLooper())
     // Media3's frame timing for each video renderer of the player.
@@ -100,6 +108,12 @@ class VsyncFix(private val activity: Activity) {
     /** One of the player's renderers, as it's made: video renderers have their frame timing looked after. */
     fun add(renderer: Renderer) {
         if (renderer !is MediaCodecVideoRenderer) return
+        if (!media3Found()) {
+            // A Media3 that moved these: frames are paced as before this fix (judder may come back), and the log says so.
+            if (!warned) Log.w(TAG, "Media3's frame timing isn't where expected; left as it is")
+            warned = true
+            return
+        }
         try {
             val control = CONTROL?.get(renderer) ?: return
             val helper = HELPER?.get(control) ?: return
@@ -130,7 +144,7 @@ class VsyncFix(private val activity: Activity) {
     }
 
     // By name: looking it up by class needs Android 6.
-    private fun displays() = activity.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    private fun displays() = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
 
     private fun measure() {
         if (!running) return
@@ -149,7 +163,7 @@ class VsyncFix(private val activity: Activity) {
         // back); should Fire OS report a switch late, the check above measures again when it does.
         val rate = showing()?.second ?: return
         val tvNs = TvRefresh.periodNs(rate)
-        val now = TvRefresh.unaligned(callbackNs, tvNs)
+        val now = TvRefresh.paces(paceAlways, callbackNs, tvNs)
         if (now != unaligned || tvNs != tvPeriodNs) {
             Log.i(TAG, "Frame callbacks every ${callbackNs / 1000} us, the TV refreshes every ${tvNs / 1000} us " +
                 "(mode $measuredModeId): " + if (now) "frames are lined up with the TV's refreshes here" else "Media3 lines them up")
@@ -168,7 +182,8 @@ class VsyncFix(private val activity: Activity) {
     /** The mode showing and its rate (no mode before Android 6, where only the rate is known). */
     private fun showing(): Pair<Int, Float>? {
         @Suppress("DEPRECATION")
-        val display = activity.windowManager.defaultDisplay ?: return null
+        val display = (context as? Activity)?.windowManager?.defaultDisplay
+            ?: displays()?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return -1 to display.refreshRate
         val mode = display.mode
         return mode.modeId to mode.refreshRate
@@ -231,7 +246,7 @@ class VsyncFix(private val activity: Activity) {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "FirePlayer"
         const val SAMPLES = 31
         const val CHECK_MS = 250L
@@ -258,6 +273,11 @@ class VsyncFix(private val activity: Activity) {
         }
         val DURATION: Field? = HELPER_CLASS?.let { field(it, "vsyncDurationNs") }
         val OFFSET: Field? = HELPER_CLASS?.let { field(it, "vsyncOffsetNs") }
+
+        /** Whether Media3's frame timing is where this looks for it (each field this reads and sets is there). */
+        fun media3Found(): Boolean = CONTROL != null && HELPER != null && DURATION != null && OFFSET != null
+
+        @Volatile private var warned = false
     }
 }
 
@@ -268,6 +288,20 @@ object TvRefresh {
 
     /** Whether frame callbacks every [callbackNs] miss the TV's refreshes every [tvNs] (more than 1% apart). */
     fun unaligned(callbackNs: Long, tvNs: Long): Boolean = abs(callbackNs - tvNs) > tvNs / 100
+
+    /**
+     * Whether frames are lined up with the TV's refreshes here rather than by Media3: always for Live TV ([always]: on a
+     * TV at the screen's own rate Media3's lining up loses frames, [LivePacer]); for a film when the frame callbacks
+     * miss the TV's refreshes ([unaligned]).
+     */
+    fun paces(always: Boolean, callbackNs: Long, tvNs: Long): Boolean = always || unaligned(callbackNs, tvNs)
+
+    /** Whether a frame [frameNs] long lasts a whole number of the TV's refreshes, [tvNs] long (within 1%). */
+    fun whole(frameNs: Long, tvNs: Long): Boolean {
+        if (frameNs <= 0L || tvNs <= 0L) return false
+        val k = Math.round(frameNs.toDouble() / tvNs)
+        return k >= 1 && abs(frameNs - k * tvNs) <= k * tvNs / 100
+    }
 
     /** Media3's own refresh length and offset for a TV at [rate], as it works them out from the display. */
     fun media3Vsync(rate: Float): Pair<Long, Long> {

@@ -31,7 +31,12 @@ import kotlin.math.roundToLong
  *
  * All on the playback thread.
  */
-class FramePacer {
+class FramePacer(
+    /** How far, in refreshes, the frames' average must stray from their refresh before they're moved by one. */
+    private val slack: Double = SLACK,
+    /** A single frame this far off, in refreshes, is followed at once, without waiting for the average. */
+    private val follow: Double = FOLLOW,
+) {
 
     private var refreshNs = 0L   // when a frame last reached the screen: one of the TV's refreshes
     private var lastTargetNs = 0L
@@ -53,7 +58,8 @@ class FramePacer {
         private set
     private var offGridMode = 0
 
-    private fun offGrid(periodNs: Long, mode: Int) = periodNs == offGridPeriodNs && mode == offGridMode
+    /** Whether frames go out on Media3's times on a TV at [periodNs] in [mode]: the screen disagreed with it. */
+    internal fun offGrid(periodNs: Long, mode: Int) = periodNs == offGridPeriodNs && mode == offGridMode
 
     /** A new decoder: nothing known of the screen yet. */
     fun reset() {
@@ -146,7 +152,7 @@ class FramePacer {
             var behind = (releaseTimeNs - target).toDouble()
             // How far this frame is from where the latest frames have been: a wobble is a fraction of a refresh.
             val jump = behind - behindNs
-            val followed = abs(jump) >= FOLLOW * periodNs
+            val followed = abs(jump) >= follow * periodNs
             if (followed) {
                 // A whole refresh or more off: a frame before this one was dropped or never decoded (or Media3's clock
                 // moved). Followed at once, by the whole refreshes it jumped (judged against the average, so a wobble on
@@ -159,10 +165,10 @@ class FramePacer {
             if (!followed) {
                 // Moved a refresh only when the frames have been that far off for a while, not for one frame's wobble;
                 // the move is taken off the average, which is measured from the new refreshes from then on.
-                if (behindNs > SLACK * periodNs) {
+                if (behindNs > slack * periodNs) {
                     target += periodNs
                     behindNs -= periodNs
-                } else if (behindNs < -SLACK * periodNs) {
+                } else if (behindNs < -slack * periodNs) {
                     target -= periodNs
                     behindNs += periodNs
                 }

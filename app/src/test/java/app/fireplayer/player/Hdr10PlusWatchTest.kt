@@ -1,6 +1,9 @@
 package app.fireplayer.player
 
-import java.io.ByteArrayOutputStream
+import app.fireplayer.player.Hdr10PlusFrames.escape
+import app.fireplayer.player.Hdr10PlusFrames.frame
+import app.fireplayer.player.Hdr10PlusFrames.nal
+import app.fireplayer.player.Hdr10PlusFrames.payload
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,80 +14,9 @@ import org.junit.Test
 
 /**
  * What a film's HDR10+ is done with ([Hdr10PlusWatch]) and how its messages are read ([Hdr10PlusValues]), on HEVC
- * access units built here bit by bit as ST 2094-40 lays them out.
+ * access units built bit by bit as ST 2094-40 lays them out ([Hdr10PlusFrames]).
  */
 class Hdr10PlusWatchTest {
-
-    private class Bits {
-        val out = ByteArrayOutputStream()
-        private var cur = 0
-        private var n = 0
-        fun put(value: Int, count: Int): Bits {
-            for (i in count - 1 downTo 0) {
-                cur = (cur shl 1) or ((value shr i) and 1)
-                if (++n == 8) { out.write(cur); cur = 0; n = 0 }
-            }
-            return this
-        }
-        fun bytes(): ByteArray {
-            while (n != 0) put(0, 1)
-            return out.toByteArray()
-        }
-    }
-
-    /** An HDR10+ message's T.35 payload. */
-    private fun payload(
-        version: Int = 1,
-        windows: Int = 1,
-        target: Int = 400,
-        peakTable: Boolean = false,
-        maxscl: IntArray = intArrayOf(8123, 7000, 6500),
-        average: Int = 951,
-        percentiles: Int = 9,
-        percentage: Int = 50,
-        anchors: IntArray? = intArrayOf(102, 205, 307, 410, 512, 614, 717, 819, 922),
-        saturation: Boolean = false,
-        cut: Int = 0,
-    ): ByteArray {
-        val b = Bits()
-        for (v in intArrayOf(0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04)) b.put(v, 8)
-        b.put(version, 8).put(windows, 2).put(target, 27).put(if (peakTable) 1 else 0, 1)
-        for (v in maxscl) b.put(v, 17)
-        b.put(average, 17).put(percentiles, 4)
-        for (i in 0 until percentiles) b.put(percentage, 7).put(100 * (i + 1), 17)
-        b.put(12, 10).put(0, 1)
-        if (anchors == null) b.put(0, 1) else {
-            b.put(1, 1).put(700, 12).put(900, 12).put(anchors.size, 4)
-            for (a in anchors) b.put(a, 10)
-        }
-        b.put(if (saturation) 1 else 0, 1)
-        if (saturation) b.put(20, 6)
-        val all = b.bytes()
-        return all.copyOf(all.size - cut)
-    }
-
-    private fun escape(rbsp: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        var zeros = 0
-        for (b in rbsp) {
-            val v = b.toInt() and 0xFF
-            if (zeros >= 2 && v <= 3) { out.write(3); zeros = 0 }
-            out.write(v)
-            zeros = if (v == 0) zeros + 1 else 0
-        }
-        return out.toByteArray()
-    }
-
-    private fun nal(type: Int, body: ByteArray) = byteArrayOf(0, 0, 0, 1, (type shl 1).toByte(), 1) + body
-
-    /** A frame: an HDR10+ prefix SEI when [plus] is given, picture data, then a Dolby Vision RPU (type 62) when [rpu]. */
-    private fun frame(plus: ByteArray?, rpu: Boolean = false): ByteBuffer {
-        var au = nal(35, byteArrayOf(0x50))
-        if (plus != null) au += nal(39, escape(byteArrayOf(4, plus.size.toByte()) + plus + byteArrayOf(0x80.toByte())))
-        au += nal(1, byteArrayOf(0x42, 0x17, 0x55, 0x66))
-        if (rpu) au += nal(62, byteArrayOf(0x19, 0x08, 0x09, 0x55))
-        return ByteBuffer.wrap(au)
-    }
 
     private fun masked(b: ByteBuffer) = Hdr10PlusMask.count(b) == 0
     private fun values(p: ByteArray) = Hdr10PlusValues().also { it.take(p) }
@@ -159,7 +91,49 @@ class Hdr10PlusWatchTest {
     }
 
     @Test
-    fun `HDR10+ added to a Dolby Vision file is masked from the first frame to the last`() {
+    fun `HDR10+ in a Dolby Vision 8_1 file goes to the decoder as a film's own, until a frame comes without`() {
+        // The Odyssey's 90.5 GB copy: profile 8.1 (its base layer the HDR10 picture) with HDR10+ on every frame, on the
+        // HEVC decoder of a TV without Dolby Vision. Its HDR10+ goes to the decoder as it is, the RPU untouched.
+        assertFalse(Hdr10PlusWatch.addedToDv(dvOnHevc = true, profile = 8, signal = DvBaseLayer.SIGNAL_HDR10))
+        val w = Hdr10PlusWatch()
+        val first = frame(payload(), rpu = true)
+        val before = first.array().clone()
+        assertEquals("HDR10+ metadata in this video goes to the decoder as it is (the TV reports HDR10+)",
+            w.sample(first, Hdr10PlusWatch.PASS, hybrid = false))
+        assertTrue(before.contentEquals(first.array()))
+        repeat(500) {
+            val f = frame(payload(average = 900 + it), rpu = true)
+            val was = f.array().clone()
+            assertNull(w.sample(f, Hdr10PlusWatch.PASS, hybrid = false))
+            assertTrue(was.contentEquals(f.array()))
+        }
+        assertEquals(0, w.kept)
+        assertFalse(w.masking)
+        // Avatar's 64.5 GB copy, HDR10+ on a few frames in a hundred: the first frame without it masks the rest.
+        assertTrue(w.sample(frame(null, rpu = true), Hdr10PlusWatch.PASS, hybrid = false)!!.contains("isn't on every frame"))
+        repeat(200) {
+            val f = frame(payload(), rpu = true)
+            assertNull(w.sample(f, Hdr10PlusWatch.PASS, hybrid = false))
+            assertTrue(masked(f))
+        }
+        assertEquals(Hdr10PlusWatch.GAPS, w.kept)
+    }
+
+    @Test
+    fun `only a Dolby Vision track whose base layer is HDR10 gives its HDR10+ to the TV`() {
+        // Any other base layer, or one not read, and any other or unknown profile: held from the first frame.
+        for (signal in intArrayOf(DvBaseLayer.SIGNAL_HLG, DvBaseLayer.SIGNAL_SDR, DvBaseLayer.SIGNAL_BLU_RAY, 0)) {
+            assertTrue(Hdr10PlusWatch.addedToDv(dvOnHevc = true, profile = 8, signal = signal))
+        }
+        for (profile in listOf(5, 7, 9, null)) {
+            assertTrue(Hdr10PlusWatch.addedToDv(dvOnHevc = true, profile = profile, signal = DvBaseLayer.SIGNAL_HDR10))
+        }
+        // Not a Dolby Vision track on the HEVC decoder (a Dolby Vision TV's decoder, profile 7 as its base layer): never.
+        assertFalse(Hdr10PlusWatch.addedToDv(dvOnHevc = false, profile = 8, signal = DvBaseLayer.SIGNAL_HLG))
+    }
+
+    @Test
+    fun `HDR10+ added to a Dolby Vision file whose base layer isn't HDR10 is masked from the first frame to the last`() {
         val w = Hdr10PlusWatch()
         val first = frame(payload(), rpu = true)
         val line = w.sample(first, Hdr10PlusWatch.PASS, hybrid = true)
@@ -172,6 +146,44 @@ class Hdr10PlusWatchTest {
             assertTrue(masked(f))
         }
         assertEquals(Hdr10PlusWatch.HYBRID, w.kept)
+    }
+
+    @Test
+    fun `a copy a play found wanting is masked from its first frame the next time`() {
+        for (before in intArrayOf(Hdr10PlusWatch.GAPS, Hdr10PlusWatch.MALFORMED)) {
+            val w = Hdr10PlusWatch()
+            w.newStream(before)
+            val first = frame(payload(), rpu = true)
+            assertTrue(w.sample(first, Hdr10PlusWatch.PASS, hybrid = false)!!.contains("when it played before"))
+            assertTrue(masked(first))
+            repeat(200) {
+                val f = frame(payload(), rpu = true)
+                assertNull(w.sample(f, Hdr10PlusWatch.PASS, hybrid = false))
+                assertTrue(masked(f))
+            }
+            assertEquals(before, w.kept)
+        }
+        // Not the file's own finding, or one the track decides afresh (added to a Dolby Vision file): not carried over.
+        for (other in intArrayOf(Hdr10PlusWatch.HYBRID, Hdr10PlusWatch.TV, Hdr10PlusWatch.SETTING, 9)) {
+            val w = Hdr10PlusWatch()
+            w.newStream(other)
+            val f = frame(payload())
+            w.sample(f, Hdr10PlusWatch.PASS, hybrid = false)
+            assertFalse(masked(f))
+            assertEquals(0, w.kept)
+        }
+    }
+
+    @Test
+    fun `a masked film's messages are counted, not read`() {
+        val w = Hdr10PlusWatch()
+        w.newStream(Hdr10PlusWatch.GAPS)
+        w.sample(frame(payload()), Hdr10PlusWatch.PASS, hybrid = false)
+        assertNull(w.summary(10_000))
+        // Broken values go unread: nothing more is learned from them once the film is masked.
+        repeat(99) { w.sample(frame(payload(maxscl = intArrayOf(131_000, 5, 5))), Hdr10PlusWatch.PASS, hybrid = false) }
+        assertEquals(Hdr10PlusWatch.GAPS, w.kept)
+        assertEquals("HDR10+ this minute: 100 frames with it, 0 without; masked (not on every frame)", w.summary(70_000))
     }
 
     @Test
@@ -345,18 +357,18 @@ class Hdr10PlusWatchTest {
     @Test
     fun `each minute is summed up once, with no more than numbers`() {
         val w = Hdr10PlusWatch()
-        w.sample(frame(payload()), Hdr10PlusWatch.PASS, hybrid = true)
+        w.sample(frame(payload()), Hdr10PlusWatch.PASS, hybrid = false)
         assertNull(w.summary(10_000))
-        repeat(99) { w.sample(frame(payload(average = 500 + it * 10, anchors = if (it < 50) null else intArrayOf(1, 2, 3))), Hdr10PlusWatch.PASS, hybrid = true) }
+        repeat(99) { w.sample(frame(payload(average = 500 + it * 10, anchors = if (it < 50) null else intArrayOf(1, 2, 3))), Hdr10PlusWatch.PASS, hybrid = false) }
         assertNull(w.summary(40_000))
         assertEquals(
-            "HDR10+ this minute: 100 frames with it, 0 without; masked (added to a Dolby Vision file); target 400-400 nits, " +
+            "HDR10+ this minute: 100 frames with it, 0 without; sent to the decoder; target 400-400 nits, " +
                 "peak 812-812 nits, average 50-148 nits, curve on 50 frames (0-9 anchors), values changed 100 times, " +
                 "malformed 0, unusual 0",
             w.summary(70_000))
         assertNull(w.summary(80_000))
-        w.sample(frame(payload()), Hdr10PlusWatch.PASS, hybrid = true)
-        w.sample(frame(null), Hdr10PlusWatch.PASS, hybrid = true)
+        w.sample(frame(payload()), Hdr10PlusWatch.PASS, hybrid = false)
+        w.sample(frame(null), Hdr10PlusWatch.PASS, hybrid = false)
         assertTrue(w.summary(130_000)!!.startsWith("HDR10+ this minute: 1 frames with it, 1 without; masked"))
     }
 }

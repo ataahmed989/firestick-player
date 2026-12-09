@@ -302,7 +302,7 @@ internal class DefaultSourceSession(
             runCatching { library.recordRelease(target.title, target.episode, last) }
         }
         // A copy found not to be the whole film is no Last used, as it isn't kept above ([notWhole]).
-        repo.usedNow(target, source.key, releaseOf(source, offer), copyOf(source, offer)?.takeIf { source.key !in notWholeKeys })
+        repo.usedNow(target, source.key, releaseOf(source, offer), copyOf(source, offer)?.takeIf { source.key !in notWholeKeys }, profile)
         val now = repo.elapsed()
         watch.reset()
         watch.playing(now)

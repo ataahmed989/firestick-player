@@ -11,16 +11,22 @@ import android.view.Display
 
 /**
  * Whether the TV is to get HDR10+, for the film's video renderer ([PacedVideoRenderer]): when it can't show it, or
- * Settings › This TV › HDR10+ reaches this TV is off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]).
+ * Settings › This TV › HDR10+ is Off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]); and what plays
+ * of a copy found of its own HDR10+ before ([copies]: kept with the copy, and held for this screen), so it starts masked.
  * Read from the display as each player starts and again whenever the display changes (HDR turned on at the TV, the TV
  * switched or reconnected), so a TV that gains or loses HDR10+ in the middle of a film is followed from its next frame.
  * What a film's own HDR10+ adds to that is [Hdr10PlusWatch]'s. One per player, like [VsyncFix].
  */
-class Hdr10PlusGate(private val activity: Activity, private val reaches: () -> Boolean = { true }) {
+class Hdr10PlusGate(
+    private val activity: Activity,
+    private val reaches: () -> Boolean = { true },
+    /** What is known of each copy's HDR10+, and where a finding goes ([Hdr10PlusLatch]). */
+    val copies: Hdr10PlusStreams.Copies = Hdr10PlusStreams.Copies.NONE,
+) {
 
     /**
-     * HDR10+ is hidden from the decoder: the TV doesn't report it, or Settings › This TV › HDR10+ reaches this TV is
-     * off ([reaches], read as the player starts and whenever the display changes), where the TV is promised the steady
+     * HDR10+ is hidden from the decoder: the TV doesn't report it, or Settings › This TV › HDR10+ is Off ([reaches],
+     * read as the player starts and whenever the display changes), where the TV is promised the steady
      * HDR10 inside. Read on the playback thread.
      */
     @Volatile var mask = false
@@ -67,7 +73,7 @@ class Hdr10PlusGate(private val activity: Activity, private val reaches: () -> B
             told = true
             Log.i(TAG, when (now) {
                 Hdr10PlusWatch.TV -> "The TV doesn't report HDR10+: HDR10+ metadata is kept from the decoder"
-                Hdr10PlusWatch.SETTING -> "The TV reports HDR10+, and Settings > This TV says it doesn't reach it: HDR10+ " +
+                Hdr10PlusWatch.SETTING -> "The TV reports HDR10+, and Settings > This TV > HDR10+ is Off: HDR10+ " +
                     "metadata is kept from the decoder"
                 else -> "The TV reports HDR10+: HDR10+ metadata goes to the decoder"
             })

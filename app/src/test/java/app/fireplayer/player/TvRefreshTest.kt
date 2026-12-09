@@ -22,11 +22,9 @@ class TvRefreshTest {
         assertTrue(TvRefresh.unaligned(callbackNs, TvRefresh.periodNs(50f)))
     }
 
+    /** A Media3 upgrade that renames what VsyncFix reads and sets would bring judder back with nothing failing. */
     @Test
-    fun media3sOwnTimingIsWorkedOutAsMedia3Does() {
-        for (rate in listOf(59.94f, 23.976f, 50f, 60f)) {
-            val duration = (1e9 / rate.toDouble()).toLong()
-            assertEquals(duration to duration * 80 / 100, TvRefresh.media3Vsync(rate))
-        }
+    fun media3sFrameTimingIsWhereVsyncFixLooksForIt() {
+        assertTrue(VsyncFix.media3Found())
     }
 }

@@ -207,13 +207,13 @@ class ShowGuide(
                             searchName = details.name
                         } else tmdbId = 0
                     }
-                }.onFailure { Log.i(TAG, "TMDB didn't answer about the show: $it"); tmdbId = 0 }
+                }.onFailure { Log.i(TAG, "TMDB didn't answer about the show: ${SafeLog.kinds(it)}"); tmdbId = 0 }
             }
             val showNames = listOf(found.showName, show, searchName, series.name.orEmpty()).map { simple(TitleInfo.parse(it, null).searchQuery) }
                 .filter { it.isNotEmpty() }.toSet()
             val episodes = if (tmdbId > 0) {
                 runCatching { paired(context, tmdb, tmdbId, series.episodes, fix, showNames) { lengthOf(context, key, it) } }
-                    .onFailure { Log.i(TAG, "TMDB didn't answer about the episodes: $it") }
+                    .onFailure { Log.i(TAG, "TMDB didn't answer about the episodes: ${SafeLog.kinds(it)}") }
                     .getOrNull()
             } else null
             val guide = ShowGuide(
@@ -258,7 +258,7 @@ class ShowGuide(
             } else null
             val joined = if (straight == null) {
                 runCatching { joinedSeasons(context, tmdb, tmdbId, provider, seasons, showNames, played) }
-                    .onFailure { Log.i(TAG, "Couldn't pair joined episodes: $it") }.getOrNull().orEmpty()
+                    .onFailure { Log.i(TAG, "Couldn't pair joined episodes: ${SafeLog.kinds(it)}") }.getOrNull().orEmpty()
             } else emptyMap()
             val all = seasons.values.flatten()
             val byName = all.groupBy { simple(it.name) }.filterKeys { it.length >= 3 }
@@ -430,7 +430,7 @@ class ShowGuide(
             }
             val imdb = runCatching { tmdb.ids(id, true)?.imdb }.getOrNull() ?: return emptyList()
             val fresh = runCatching { JoinedEpisodes.tvmazeStories(imdb) }
-                .onFailure { Log.i(TAG, "TVmaze didn't answer: $it") }.getOrElse { return emptyList() }
+                .onFailure { Log.i(TAG, "TVmaze didn't answer: ${SafeLog.kinds(it)}") }.getOrElse { return emptyList() }
             runCatching {
                 file.writeText(JSONArray().apply {
                     fresh.forEach { put(JSONObject().put("s", it.season).put("n", it.number).put("name", it.name).put("rt", it.minutes)) }

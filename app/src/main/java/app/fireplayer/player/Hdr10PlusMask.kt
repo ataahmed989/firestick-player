@@ -73,7 +73,7 @@ object Hdr10PlusMask {
 
     /**
      * How many HDR10+ messages the prefix SEI of the access unit in [buffer] carries, read as [mask] reads it, with
-     * nothing changed: whether the film has HDR10+ ([PlayFacts.hdr10PlusSeen]) on a TV it isn't masked for. Both read
+     * nothing changed: whether the film has HDR10+ ([PlayFacts.Stream.hdr10PlusSeen]) on a TV it isn't masked for. Both read
      * the last such message's numbers into [values] when given ([Hdr10PlusValues]).
      */
     fun count(buffer: ByteBuffer, values: Hdr10PlusValues? = null): Int = scan(buffer, write = false, values).coerceAtLeast(0)

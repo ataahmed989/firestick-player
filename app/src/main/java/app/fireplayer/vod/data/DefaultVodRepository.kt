@@ -93,8 +93,8 @@ class DefaultVodRepository(
     /** [libraryVersion]: one up per library change. */
     private val libraryVersion = AtomicLong()
 
-    /** Shows whose meta Continue Watching has asked for while the app runs ([showEpisodes]): once each. */
-    private val metaAsked: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Shows whose meta Continue Watching has asked for while the app runs ([showEpisodes]): once each, unless it failed. */
+    private val metaAsked = AskedOnce(META_RETRY_MS)
 
     /**
      * The library; also for later steps (playback records where it stopped with [VodLibrary.recordProgress]). A show's
@@ -882,6 +882,22 @@ class DefaultVodRepository(
 
     override fun upNext(title: Title): EpisodeRef? = library.upNext(title)
 
+    override fun readAhead(title: Title) = readAhead(title.kind, title.id)
+
+    /**
+     * Reads now, on [io], what working out where [kind]/[id]'s show goes on reads from storage in [profile]'s library:
+     * its stored episodes, once the episode it was left in is over ([showEpisodes], kept in memory a while). A play about
+     * to start (Watch now's [upNext], a Glass Home resume's [VodLibrary.continueEntry]) then finds them there instead of
+     * reading them on the main thread; one asking before this is done reads them itself, as before. Nothing for a film.
+     * Main thread.
+     */
+    fun readAhead(kind: Kind, id: String, profile: String = this.profile) {
+        if (kind != Kind.SERIES) return
+        // Had here, not on io: a library first made in an io task would wait there for its own first read, queued after.
+        val library = libraryOf(profile)
+        io.execute { runCatching { library.progressOf(kind, id)?.let { library.upNext(it.title) } } }
+    }
+
     override fun positionOf(episode: Episode): Position? = library.positionOf(episode)
 
     override fun recordProgress(title: Title, episode: EpisodeRef?, positionMs: Long, durationMs: Long) =
@@ -898,13 +914,18 @@ class DefaultVodRepository(
     /**
      * A show's episodes for the library's Continue Watching: from its stored meta (in memory, else on disk), as the title
      * page stored it. None stored (never opened here, or trimmed away): null for now, and the meta is fetched once in
-     * the background (once per show while the app runs), the library's listeners then called so the rows work out where
-     * the show goes on. Any thread.
+     * the background (once per show while the app runs, again [META_RETRY_MS] after a fetch that failed), the library's
+     * listeners then called so the rows work out where the show goes on. Any thread.
      */
     private fun showEpisodes(title: Title): List<Episode>? {
         storedMeta(Kind.SERIES, title.id)?.let { return it.value.episodes }
-        if (title.hasImdbId && metaAsked.add(title.id)) {
-            net.execute { if (fetchMeta(Kind.SERIES, title.id) != null) sharedChanged() }
+        if (title.hasImdbId && metaAsked.ask(title.id, clock())) {
+            net.execute {
+                if (fetchMeta(Kind.SERIES, title.id) != null) sharedChanged()
+                // Not answered (asked at the TV's start before the network was up, say): asked again a while later, so
+                // the row doesn't stay on the episode that ended till the app restarts.
+                else metaAsked.failed(title.id, clock())
+            }
         }
         return null
     }
@@ -1661,6 +1682,8 @@ class DefaultVodRepository(
 
     companion object {
         private const val TAG = "FirePlayerVod"
+        /** How long after a failed fetch Continue Watching may ask for a show's episodes again ([showEpisodes]). */
+        private const val META_RETRY_MS = 5 * 60_000L
         private const val PAGES_KEPT = 24
         private const val TITLES_KEPT = 1500
         /** Search answers kept in memory (both kinds of the last few queries). */

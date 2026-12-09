@@ -1,8 +1,10 @@
 package app.fireplayer.live
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.Reader
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -112,7 +114,10 @@ object M3uParser {
         return ParsedPlaylist(groups.values.toList(), channels, parsed.epgUrl)
     }
 
-    private fun norm(s: String) = s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private fun norm(s: String) = s.trim().lowercase(Locale.ROOT).replace(SPACES, " ")
+
+    // Made once: norm runs for every channel of a playlist.
+    private val SPACES = Regex("\\s+")
 
     private fun firstUnquotedComma(s: String): Int {
         var quoted = false
@@ -157,19 +162,21 @@ object XtreamParser {
         )
     }
 
-    /** get_live_categories and get_live_streams, in the provider's order, as one playlist's groups and channels. */
     /**
-     * Null when either answer isn't a JSON list (an error page, a login problem): that's a failed update, never
-     * "the provider has no channels", which would remove every channel and group.
+     * get_live_categories and get_live_streams, in the provider's order, as one playlist's groups and channels. The
+     * channel list is read from [streams] as it arrives, a channel at a time ([JsonListReader]): never held whole.
+     *
+     * Null when either answer isn't a JSON list (an error page, a login problem), or the channel list is cut off or
+     * garbled: that's a failed update, never "the provider has no channels", which would remove every channel and
+     * group. A failed read of [streams] goes on to the caller, as the download's failure.
      */
     fun live(
         playlistId: String,
         categoriesJson: String,
-        streamsJson: String,
+        streams: Reader,
         streamUrl: (streamId: String, extension: String?) -> String,
     ): ParsedPlaylist? {
-        val categories = runCatching { JSONArray(categoriesJson.trim()) }.getOrNull() ?: return null
-        val streamsArr = runCatching { JSONArray(streamsJson.trim()) }.getOrNull() ?: return null
+        val categories = try { JSONArray(categoriesJson.trim()) } catch (e: JSONException) { return null }
         val groups = ArrayList<ChannelGroup>()
         val known = HashSet<String>()
         categories.let { arr ->
@@ -181,12 +188,11 @@ object XtreamParser {
         }
         val channels = ArrayList<Channel>()
         val seen = HashSet<String>()
-        streamsArr.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.opt("stream_id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: continue
-                if (!seen.add(id)) continue
-                val cat = o.opt("category_id")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+        try {
+            JsonListReader(streams, STREAM_FIELDS).forEach { o ->
+                val id = o.opt("stream_id")?.takeIf { it.isNotBlank() && it != "null" } ?: return@forEach
+                if (!seen.add(id)) return@forEach
+                val cat = o.opt("category_id")?.takeIf { it.isNotBlank() && it != "null" }
                 val epg = o.optString("epg_channel_id", "").takeIf { it.isNotBlank() && it != "null" }
                 channels += Channel(
                     playlistId = playlistId,
@@ -201,9 +207,22 @@ object XtreamParser {
                     position = channels.size,
                 )
             }
+        } catch (e: JsonListReader.Malformed) {
+            return null
         }
         return ParsedPlaylist(groups, channels)
     }
+
+    /** The members of a get_live_streams channel that [live] reads. */
+    private val STREAM_FIELDS = setOf(
+        "stream_id", "category_id", "epg_channel_id", "num", "name", "stream_icon", "container_extension", "tv_archive", "tv_archive_duration",
+    )
+
+    /** A member as org.json's opt(name)?.toString() gave it: null when it isn't there, "null" for a JSON null. */
+    private fun Map<String, String?>.opt(name: String): String? = if (containsKey(name)) get(name) ?: "null" else null
+
+    /** A member as Android's org.json optString(name, fallback) gave it: "null" for a JSON null. */
+    private fun Map<String, String?>.optString(name: String, fallback: String): String = opt(name) ?: fallback
 }
 
 /**

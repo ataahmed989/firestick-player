@@ -10,8 +10,10 @@ import kotlin.math.sqrt
  * talking. A two-hour film is 720,000 marks, about 90 KB for each.
  */
 class SpeechTimeline {
-    val speech = BitSet()
-    val heard = BitSet()
+    var speech = BitSet()
+        private set
+    var heard = BitSet()
+        private set
 
     /** Marks one 10 ms; true if it hadn't been heard before. */
     @Synchronized
@@ -27,6 +29,13 @@ class SpeechTimeline {
     fun clear() {
         speech.clear()
         heard.clear()
+    }
+
+    /** Lets go of all that was heard, its memory too (a bit for every 10 ms of film heard): as new. */
+    @Synchronized
+    fun release() {
+        speech = BitSet()
+        heard = BitSet()
     }
 
     /** A copy to work on without holding up the listening, limited to frames from [fromFrame] on. */

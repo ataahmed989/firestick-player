@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,6 +41,7 @@ class HttpHeadersTest {
         "/same" -> Reply(302, listOf("Location" to "/landed-same"))
         "/gz" -> Reply(200, listOf("Content-Encoding" to "gzip"), gz("hello gzip"))
         "/gzfile" -> Reply(200, emptyList(), gz("hello file"))
+        "/missing" -> Reply(404)
         else -> Reply(200, emptyList(), "ok $path".toByteArray())
     }
 
@@ -144,5 +146,27 @@ class HttpHeadersTest {
         assertEquals("hello gzip", Http.text(url("/gz"), 1_000))
         assertEquals("hello file", Http.text(url("/gzfile"), 1_000))
         assertEquals("hello gzip", Http.text(url("/gz"), 1_000, headers = mapOf("Cookie" to "mac=1")))
+    }
+
+    @Test fun `read hands the answer over as it arrives, as text gives it whole`() {
+        assertEquals("ok /r", Http.read(url("/r"), 1_000) { it.readText() })
+        assertNull(Http.failure())
+        assertEquals("hello gzip", Http.read(url("/gz"), 1_000) { it.readText() })
+        assertEquals(5L, Http.read(url("/c"), 1_000) { r -> r.readText(); r.chars })
+        // As text: past the limit a failure, never a cut-off answer.
+        assertNull(Http.read(url("/long"), 3) { it.readText() })
+        assertTrue(Http.failure() is SyncPlan.TooLarge)
+        assertNull(Http.read(url("/missing"), 1_000) { it.readText() })
+        assertEquals(404, (Http.failure() as SyncPlan.HttpStatus).code)
+        // A stop at a safe point goes on to the caller.
+        assertThrows(SyncPlan.PutOff::class.java) { Http.read(url("/p"), 1_000, { throw SyncPlan.PutOff() }) { it.readText() } }
+        // The reader's own answer comes back as it is: null for a garbled one is no failed download.
+        assertNull(Http.read(url("/g"), 1_000) { null })
+        assertNull(Http.failure())
+        // Sent as Xtream requests always were.
+        val h = seen.getValue("/r")
+        assertEquals("FirePlayer/2.0 (Linux; Android)", h.getFirst("User-Agent"))
+        assertEquals("gzip", h.getFirst("Accept-Encoding"))
+        assertFalse(h.containsKey("Cookie"))
     }
 }

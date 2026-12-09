@@ -90,7 +90,8 @@ object IndexCache {
             if (full || bytes.size() < MIN_ONE) return
             val target = fileFor(link) ?: return
             try {
-                // A kept index that already reaches as far is left alone.
+                // A kept index that already reaches as far is left alone: a read cut off on its way (a jump near the end,
+                // left before it got there) never takes the place of one that reaches further, however long it is.
                 if (target.exists() && covers(target)) return
                 val temp = File(target.parentFile, target.name + ".part")
                 DataOutputStream(temp.outputStream().buffered()).use {
@@ -104,9 +105,14 @@ object IndexCache {
             }
         }
 
+        /** Whether the index kept in [file] ends later in the film than this, or ends there too and starts no later. */
         private fun covers(file: File): Boolean = try {
             DataInputStream(FileInputStream(file)).use { input ->
-                input.readLong() == size && input.readLong() <= start && file.length() - HEADER >= bytes.size()
+                val keptSize = input.readLong()
+                val keptStart = input.readLong()
+                val keptEnd = keptStart + file.length() - HEADER
+                val end = start + bytes.size()
+                keptSize == size && (keptEnd > end || keptEnd == end && keptStart <= start)
             }
         } catch (_: Exception) {
             false

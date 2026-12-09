@@ -74,54 +74,88 @@ class ReferenceCues(val info: Info) {
         }
     }
 
-    // Cues by start (ms) to end (ms); an end of OPEN until the next cue or a clear says when it went.
-    private val cues = TreeMap<Long, Long>()
+    // Cues by start (ms), in order, with their ends (ms; OPEN until the next cue or a clear says when it went): two plain
+    // arrays, 16 bytes a cue (a map of boxed numbers took about 90: 8 MB for a full film with 45 tracks).
+    private var starts = LongArray(INITIAL)
+    private var ends = LongArray(INITIAL)
+    private var size = 0
     // Where a cue with no end of its own waits for one (pictures are shown until the next one, or a clear).
     private var openFrom = -1L
-    // Text cues' words ([LineWords.words]) by start, for the cues kept.
+    // Text cues' words ([LineWords.words]) by start, for the cues kept: only for a track whose words are wanted.
     private val words = TreeMap<Long, String>()
 
     /** Cues with words (or pictures) said so far. */
-    val count: Int get() = cues.size
+    val count: Int get() = size
+
+    /** Goes up with every cue kept, so a reader can tell this track has something new ([EmbeddedCues.Source.versionOf]). */
+    var version = 0
+        private set
 
     /**
      * One sample of the track at [startMs]: [cueCount] cues (none: everything is cleared from here), shown for
-     * [durationMs] (null: until the next sample), with [texts] the words of the text cues among them.
+     * [durationMs] (null: until the next sample), with [texts] the words of the text cues among them. Their words are
+     * kept only if [keepWords] (the track is in the downloaded file's language, or that isn't known).
      */
-    fun add(startMs: Long, durationMs: Long?, cueCount: Int, texts: List<String>) {
+    fun add(startMs: Long, durationMs: Long?, cueCount: Int, texts: List<String>, keepWords: Boolean = true) {
         if (startMs < 0) return
         // Whatever was shown with no end of its own ends here.
         closeOpen(startMs)
         if (cueCount == 0) return
         // Only sound notes or song lyrics: nobody talking, as for downloaded subtitles (SubtitleTimes).
         if (texts.size == cueCount && texts.none { talks(it) }) return
+        val i = java.util.Arrays.binarySearch(starts, 0, size, startMs)
         if (durationMs != null && durationMs > 0) {
             val end = startMs + minOf(durationMs, MAX_CUE_MS)
             // A cue loaded again (playing that part again) is the same cue.
-            cues[startMs] = maxOf(end, cues[startMs]?.takeIf { it != OPEN } ?: end)
+            if (i >= 0) ends[i] = maxOf(end, ends[i].takeIf { it != OPEN } ?: end) else insert(-i - 1, startMs, end)
         } else {
-            if (cues[startMs].let { it == null || it == OPEN }) cues[startMs] = OPEN
+            if (i < 0) insert(-i - 1, startMs, OPEN)
             openFrom = startMs
         }
-        texts.joinToString(" ") { LineWords.words(it) }.trim().replace(SPACES, " ").takeIf { it.isNotEmpty() }?.let { words[startMs] = it }
-        while (cues.size > MAX_CUES) cues.pollFirstEntry()
-        cues.firstKey().let { first -> if (words.isNotEmpty() && words.firstKey() < first) words.headMap(first).clear() }
+        version++
+        if (keepWords) texts.joinToString(" ") { LineWords.words(it) }.trim().replace(SPACES, " ").takeIf { it.isNotEmpty() }?.let { words[startMs] = it }
+        if (size > MAX_CUES) {
+            val drop = size - MAX_CUES
+            System.arraycopy(starts, drop, starts, 0, size - drop)
+            System.arraycopy(ends, drop, ends, 0, size - drop)
+            size -= drop
+        }
+        starts[0].let { first -> if (words.isNotEmpty() && words.firstKey() < first) words.headMap(first).clear() }
     }
+
+    private fun insert(at: Int, start: Long, end: Long) {
+        if (size == starts.size) {
+            starts = starts.copyOf(size * 2)
+            ends = ends.copyOf(size * 2)
+        }
+        if (at < size) {
+            System.arraycopy(starts, at, starts, at + 1, size - at)
+            System.arraycopy(ends, at, ends, at + 1, size - at)
+        }
+        starts[at] = start
+        ends[at] = end
+        size++
+    }
+
+    /** The words kept go (the track isn't in the downloaded file's language any more); its timing stays. */
+    fun forgetWords() = words.clear()
 
     /** The text cues starting from [fromMs] to [toMs] (film time) with their words, by start. */
     fun lines(fromMs: Long, toMs: Long): List<LineWords.Line> =
         if (fromMs > toMs) emptyList() else words.subMap(fromMs, true, toMs, true).map { (s, w) -> LineWords.Line(s, w) }
 
-
     private fun closeOpen(atMs: Long) {
         val from = openFrom
         if (from < 0) return
         openFrom = -1
-        if (cues[from] == OPEN && atMs > from) cues[from] = from + minOf(atMs - from, MAX_CUE_MS)
+        val i = java.util.Arrays.binarySearch(starts, 0, size, from)
+        if (i >= 0 && ends[i] == OPEN && atMs > from) ends[i] = from + minOf(atMs - from, MAX_CUE_MS)
     }
 
     /** The cues as (start, end) pairs, film time in ms; a cue still showing ends at [untilMs] at the latest. */
-    fun intervals(untilMs: Long): List<LongArray> = cues.entries.map { (s, e) ->
+    fun intervals(untilMs: Long): List<LongArray> = List(size) { i ->
+        val s = starts[i]
+        val e = ends[i]
         longArrayOf(s, if (e == OPEN) minOf(s + MAX_CUE_MS, maxOf(untilMs, s + 1)) else e)
     }
 
@@ -135,6 +169,7 @@ class ReferenceCues(val info: Info) {
         private const val MAX_CUE_MS = 10_000L
         // About two films' worth of lines, so memory stays small (16 bytes a cue) whatever the file does.
         private const val MAX_CUES = 6_000
+        private const val INITIAL = 64
         /** Fewer cues than this per minute of film loaded (over a few minutes): only some lines, as forced tracks have. */
         const val MIN_PER_MINUTE = 2.0
 
