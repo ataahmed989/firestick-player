@@ -33,16 +33,30 @@ import java.util.concurrent.TimeUnit
  * the one that was loaded, so the two are matched by their pixels. Only languages written in the Latin alphabet
  * are read; others stay pictures.
  *
- * Nothing of text recognition runs until a picture is first read: ML Kit is started then, on the reading thread
- * ([startMlKit]), not at every app start (its own start-up provider is left out of the manifest), and the reading
- * thread itself starts with the first picture to read.
+ * Nothing of text recognition runs while no picture track is read as text: the reading thread starts, and loads the
+ * reader ([Reader]: ML Kit, started then on that thread ([startMlKit]), not at every app start; its own start-up
+ * provider is left out of the manifest), when one is ([showTrack]), and ends with the reader when none is ([stop]).
  */
 @OptIn(UnstableApi::class)
-class PictureText(context: Context, private val onRead: () -> Unit) {
+class PictureText internal constructor(
+    context: Context,
+    private val onRead: () -> Unit,
+    private val newReader: () -> Reader,
+) {
+    constructor(context: Context, onRead: () -> Unit) : this(context, onRead, { MlKitReader(context.applicationContext) })
 
-    private val app = context.applicationContext
+    /** Reads a picture's text. Made by the reading thread when it first needs it, closed as that thread ends. */
+    internal interface Reader {
+        /** Loads what reading needs (its models), so the first line isn't kept waiting for that. */
+        fun warm()
 
-    private class Job(
+        /** Text in the picture, "" for none, or null when reading failed and should be tried again later. */
+        fun read(job: Job): String?
+
+        fun close()
+    }
+
+    internal class Job(
         val key: Long,
         val nv21: ByteArray,
         val width: Int,
@@ -62,8 +76,10 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
     }
     private val pending = HashSet<Long>()
     private val jobs = LinkedBlockingDeque<Job>()
-    // Not a picture: asks the reading thread to close the reader ([trimIdle]).
-    private val letGo = Job(Long.MIN_VALUE, ByteArray(0), 0, 0, "", false)
+    // Not pictures: ask the reading thread to end ([stop]), or to load the reader now ([showTrack]). Due, so only [stop]
+    // or the thread itself takes them out of the queue.
+    private val letGo = Job(Long.MIN_VALUE, ByteArray(0), 0, 0, "", false).apply { due = true }
+    private val warmUp = Job(Long.MIN_VALUE + 1, ByteArray(0), 0, 0, "", false).apply { due = true }
     private val keys = WeakHashMap<Bitmap, Long>()
     @Volatile private var broken = false
     // The picture track being shown as text: the only one read ahead. Null: none.
@@ -71,18 +87,16 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
     @Volatile private var released = false
     // Reading waits till then (elapsedRealtime): see [holdFor].
     @Volatile private var heldUntil = 0L
-    private var recognizer: TextRecognizer? = null
-    // Recognition itself runs here. Playback runs at a far higher priority, so it still comes first, but a
-    // background priority could starve this behind the film's audio decoding and make subtitles late.
-    private val recognition = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "FirePlayerOcrRun").apply { isDaemon = true }
-    }
 
-    // Started with the first picture to read ([startWorker]): a film without picture subtitles never has it.
+    // Started when a track is read as text, or with a picture to read ([startWorker]); gone when none is ([stop]):
+    // a film without picture subtitles, or with subtitles off, never has it.
     private var worker: Thread? = null
 
     private fun startWorker() = synchronized(this) {
-        if (worker == null && !released) worker = Thread(::readLoop, "FirePlayerOcr").apply {
+        if (worker != null || released) return@synchronized
+        // A stop meant for a thread that has ended since: this one is started for something to read.
+        jobs.remove(letGo)
+        worker = Thread(::readLoop, "FirePlayerOcr").apply {
             isDaemon = true
             start()
         }
@@ -90,36 +104,69 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
 
     private fun readLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-        while (!released) {
-            val job = try {
-                jobs.take()
-            } catch (_: InterruptedException) {
-                break
-            }
-            if (job === letGo) {
-                // Nothing came to be read since it was asked: the reader and its models go; the next picture loads them again.
-                if (jobs.isEmpty()) {
-                    recognizer?.close()
-                    recognizer = null
+        // Text recognition, its models and threads: made here when first needed, closed as this thread ends.
+        var reader: Reader? = null
+        try {
+            while (!released) {
+                val job = try {
+                    jobs.take()
+                } catch (_: InterruptedException) {
+                    break
                 }
-                continue
+                if (job === letGo) {
+                    // No track read as text now: the reader and this thread end, unless pictures came to be read meanwhile.
+                    if (ending()) break
+                    continue
+                }
+                try {
+                    while (!released && SystemClock.elapsedRealtime() < heldUntil) Thread.sleep(HOLD_STEP_MS)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                val started = SystemClock.elapsedRealtime()
+                val r = reader ?: newReader().also { reader = it }
+                if (job === warmUp) {
+                    guarded {
+                        r.warm()
+                        null
+                    }
+                    Log.i(TAG, "Reader loaded in ${SystemClock.elapsedRealtime() - started} ms")
+                    continue
+                }
+                val text = guarded { r.read(job) }
+                Log.d(TAG, "Read a picture in ${SystemClock.elapsedRealtime() - started} ms, ${jobs.size} waiting")
+                synchronized(this) {
+                    pending.remove(job.key)
+                    if (text != null) results[job.key] = text
+                }
+                if (text != null) onRead()
             }
-            try {
-                while (!released && SystemClock.elapsedRealtime() < heldUntil) Thread.sleep(HOLD_STEP_MS)
-            } catch (_: InterruptedException) {
-                break
-            }
-            val started = SystemClock.elapsedRealtime()
-            val text = read(job)
-            Log.d(TAG, "Read a picture in ${SystemClock.elapsedRealtime() - started} ms, ${jobs.size} waiting")
-            synchronized(this) {
-                pending.remove(job.key)
-                if (text != null) results[job.key] = text
-            }
-            if (text != null) onRead()
+        } finally {
+            reader?.let { runCatching { it.close() } }
+            synchronized(this) { if (worker === Thread.currentThread()) worker = null }
         }
-        recognizer?.close()
-        recognition.shutdown()
+    }
+
+    /** Asked to end: true when nothing waits to be read, and from then on the thread no longer counts as running. */
+    private fun ending(): Boolean = synchronized(this) {
+        if (!jobs.isEmpty()) return false
+        worker = null
+        true
+    }
+
+    /** What [block] read; null (read again when due) if it was cut short or slow, or failed for good ([broken]). */
+    private fun guarded(block: () -> String?): String? = try {
+        block()
+    } catch (e: InterruptedException) {
+        null
+    } catch (e: java.util.concurrent.TimeoutException) {
+        // Busy (or still loading the models the first time): this one is read again when it's due.
+        null
+    } catch (e: Throwable) {
+        // No recogniser on this device (or it failed to load): pictures stay pictures.
+        Log.w(TAG, "Text recognition unavailable", e)
+        broken = true
+        null
     }
 
     /**
@@ -141,11 +188,22 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
 
     /**
      * Sets the picture track (its format id) being shown as text, or null for none. Other tracks in the file are
-     * loaded too, but only this one is read ahead; what was waiting from another track is dropped.
+     * loaded too, but only this one is read ahead; what was waiting from another track is dropped. With one, the reader
+     * loads at once (once the film has started, [holdFor]), so the first line isn't kept waiting for it; with none, it
+     * ends ([stop]).
      */
     fun showTrack(id: String?) {
         shownTrack = id
+        if (id == null) {
+            stop()
+            return
+        }
         dropQueued { !shows(it.track) }
+        if (broken || released) return
+        // Turned on again before the reader ended: it stays.
+        jobs.remove(letGo)
+        if (synchronized(this) { worker } != null) return
+        enqueue(warmUp, soon = false)
     }
 
     /** Drops what was waiting to be read ahead: after a jump the film loads again from somewhere else. */
@@ -186,15 +244,24 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
                 return
             }
         }
-        val job = toJob(key, bitmap, track, unknown(language))
-        startWorker()
+        enqueue(toJob(key, bitmap, track, unknown(language)), soon)
+    }
+
+    /** [job] waits to be read ([soon]: first, it's due now), and the reading thread starts if it isn't running. */
+    internal fun enqueue(job: Job, soon: Boolean) {
+        if (released) return
         if (soon) {
             job.due = true
             jobs.offerFirst(job)
         } else {
             jobs.offerLast(job)
         }
+        // After the job is queued: a thread ending now either sees it and carries on, or has let go and a new one starts.
+        startWorker()
     }
+
+    /** The text read from the picture [key] stands for: null while it hasn't been read, "" when it holds none. */
+    internal fun resultOf(key: Long): String? = synchronized(this) { results[key] }
 
     /** The text of [bitmap]: null while it hasn't been read, "" when it holds none. */
     fun textOf(bitmap: Bitmap): String? {
@@ -205,20 +272,20 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
     fun release() {
         released = true
         jobs.clear()
-        val reading = synchronized(this) { worker }
-        // The reading thread closes the reader and its own thread on its way out; never started, there's nothing to close.
-        if (reading != null) reading.interrupt() else recognition.shutdown()
+        // The reading thread closes the reader on its way out; never started, there's nothing to close.
+        synchronized(this) { worker }?.interrupt()
     }
 
     /**
-     * No film is loaded: the reader (its models, loaded at the first picture subtitle) is closed if nothing waits to be
-     * read. On the reading thread, after what it's doing; the next picture subtitle loads it again, as the first did.
+     * No picture track is read as text (subtitles off, another track, the file's own style, or no film loaded): what
+     * waits to be read is dropped, and the reading thread ends after the read under way, closing the reader (its models
+     * and threads). Nothing is kept warm: the next track read as text loads it all again.
      */
-    fun trimIdle() {
-        if (released || !jobs.isEmpty()) return
-        // Nothing has been read yet: there's no reader to close.
+    fun stop() {
+        if (released) return
+        dropQueued(alsoDue = true) { true }
         if (synchronized(this) { worker } == null) return
-        jobs.offer(letGo)
+        jobs.offerLast(letGo)
     }
 
     /** Wraps [base] so picture subtitles are sent to be read as soon as they're loaded. */
@@ -258,11 +325,11 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
         return track != null && (shown == track || shown.endsWith(":$track"))
     }
 
-    private fun dropQueued(drop: (Job) -> Boolean) = synchronized(this) {
+    private fun dropQueued(alsoDue: Boolean = false, drop: (Job) -> Boolean) = synchronized(this) {
         val queued = jobs.iterator()
         while (queued.hasNext()) {
             val job = queued.next()
-            if (!job.due && drop(job)) {
+            if ((alsoDue || !job.due) && drop(job)) {
                 queued.remove()
                 pending.remove(job.key)
             }
@@ -349,61 +416,52 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
         return Job(key, nv21, outW, outH, track, strict)
     }
 
-    /** Text read from the job, "" for none, or null when reading failed and should be tried again later. */
-    private fun read(job: Job): String? {
-        if (broken) return null
-        return try {
+    /** Text recognition by ML Kit: its client, and the thread it reads on, made when the reading thread first needs them. */
+    private class MlKitReader(private val app: Context) : Reader {
+        // Recognition itself runs here. Playback runs at a far higher priority, so it still comes first, but a
+        // background priority could starve this behind the film's audio decoding and make subtitles late.
+        private val recognition = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "FirePlayerOcrRun").apply { isDaemon = true }
+        }
+        private var client: TextRecognizer? = null
+
+        private fun client(): TextRecognizer {
             startMlKit(app)
-            val client = recognizer
-                ?: TextRecognition.getClient(TextRecognizerOptions.Builder().setExecutor(recognition).build()).also { recognizer = it }
+            return client ?: TextRecognition.getClient(TextRecognizerOptions.Builder().setExecutor(recognition).build())
+                .also { client = it }
+        }
+
+        /** A blank picture read: the models load now rather than with the first line. */
+        override fun warm() {
+            val w = 64
+            val h = 32
+            val nv21 = ByteArray(w * h * 3 / 2)
+            java.util.Arrays.fill(nv21, 0, w * h, 0xFF.toByte())
+            java.util.Arrays.fill(nv21, w * h, nv21.size, 0x80.toByte())
+            Tasks.await(client().process(InputImage.fromByteArray(nv21, w, h, 0, InputImage.IMAGE_FORMAT_NV21)), 30, TimeUnit.SECONDS)
+        }
+
+        override fun read(job: Job): String {
             val image = InputImage.fromByteArray(job.nv21, job.width, job.height, 0, InputImage.IMAGE_FORMAT_NV21)
             // Generous: a slow read still beats none, and it's kept for when the subtitle comes round again.
-            val result = Tasks.await(client.process(image), 30, TimeUnit.SECONDS)
+            val result = Tasks.await(client().process(image), 30, TimeUnit.SECONDS)
             val found = result.textBlocks.flatMap { it.lines }
             // A track of unknown language may be Cyrillic or Chinese, which this recogniser turns into look-alike
-            // letters: only a confident read replaces the picture.
+            // letters: only a confident read counts.
             if (job.strict && found.any { it.confidence < MIN_CONFIDENCE }) return ""
             val lines = found.mapNotNull { line ->
                 val box = line.boundingBox ?: return@mapNotNull null
                 box to line.text
             }
-            assemble(lines)
-        } catch (e: InterruptedException) {
-            null
-        } catch (e: java.util.concurrent.TimeoutException) {
-            // Busy (or still loading the model the first time): this one is read again when it's due.
-            null
-        } catch (e: Throwable) {
-            // No recogniser on this device (or it failed to load): pictures stay pictures.
-            Log.w(TAG, "Text recognition unavailable", e)
-            broken = true
-            null
+            return assemble(lines)
+        }
+
+        override fun close() {
+            client?.close()
+            client = null
+            recognition.shutdown()
         }
     }
-
-    /** Puts the recognised lines back in reading order: top to bottom, and pieces of one row left to right. */
-    private fun assemble(lines: List<Pair<Rect, String>>): String {
-        if (lines.isEmpty()) return ""
-        val rows = mutableListOf<MutableList<Pair<Rect, String>>>()
-        for (line in lines.sortedBy { it.first.centerY() }) {
-            val row = rows.lastOrNull()
-            val previous = row?.last()?.first
-            if (row != null && previous != null && kotlin.math.abs(line.first.centerY() - previous.centerY()) < previous.height() / 2) {
-                row.add(line)
-            } else {
-                rows.add(mutableListOf(line))
-            }
-        }
-        return rows.joinToString("\n") { row ->
-            row.sortedBy { it.first.left }.joinToString(" ") { clean(it.second) }
-        }.trim()
-    }
-
-    private fun clean(text: String): String = text
-        // A capital I in subtitle fonts often comes back as a bar.
-        .replace('|', 'I')
-        .replace(Regex("\\s+"), " ")
-        .trim()
 
     companion object {
         private const val TAG = "FirePlayerOcr"
@@ -417,6 +475,30 @@ class PictureText(context: Context, private val onRead: () -> Unit) {
 
         private val mlKitLock = Any()
         @Volatile private var mlKitStarted = false
+
+        /** Puts the recognised lines back in reading order: top to bottom, and pieces of one row left to right. */
+        private fun assemble(lines: List<Pair<Rect, String>>): String {
+            if (lines.isEmpty()) return ""
+            val rows = mutableListOf<MutableList<Pair<Rect, String>>>()
+            for (line in lines.sortedBy { it.first.centerY() }) {
+                val row = rows.lastOrNull()
+                val previous = row?.last()?.first
+                if (row != null && previous != null && kotlin.math.abs(line.first.centerY() - previous.centerY()) < previous.height() / 2) {
+                    row.add(line)
+                } else {
+                    rows.add(mutableListOf(line))
+                }
+            }
+            return rows.joinToString("\n") { row ->
+                row.sortedBy { it.first.left }.joinToString(" ") { clean(it.second) }
+            }.trim()
+        }
+
+        private fun clean(text: String): String = text
+            // A capital I in subtitle fonts often comes back as a bar.
+            .replace('|', 'I')
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
         /**
          * Starts ML Kit (once per process), the first time a picture is read, on the reading thread: ML Kit's own

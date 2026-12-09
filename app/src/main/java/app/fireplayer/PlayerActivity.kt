@@ -158,6 +158,7 @@ import app.fireplayer.subs.PictureText
 import app.fireplayer.subs.ReferenceCues
 import app.fireplayer.subs.SubtitlePresets
 import app.fireplayer.subs.SubtitleStyler
+import app.fireplayer.subs.PictureLines
 import app.fireplayer.subs.placedLikePicture
 import app.fireplayer.ui.BarWatch
 import app.fireplayer.ui.CountdownPill
@@ -671,10 +672,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // What's on screen: picture subtitles that were read as text count as text.
     private var shownTextCues: List<Cue> = emptyList()
     private var shownPictureCues: List<Cue> = emptyList()
-    // Pictures being read now that they're due (not read ahead in time), and until when they stay hidden for it.
+    // Pictures being read now that they're due (not read ahead in time), and since when (they show nothing till then).
     private var readingPictures: List<Cue>? = null
-    private var readingUntil = 0L
-    private val readingTimeout = Runnable { showCues() }
+    private var readingSince = 0L
 
     // Time labels keep a fixed width so the bar never changes length
     private var longTimes: Boolean? = null
@@ -1565,7 +1565,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         pausedRoom.moving()
         handler.removeCallbacks(pausedTick)
         app.fireplayer.ui.ImageLoader.trim()
-        pictureText.trimIdle()
+        pictureText.stop()
         if (GlassLoad.smallRam(this)) GraphicsTrim.trim()
         if (!controlsShown && !panel.isOpen && !episodesSheet.isOpen) showControls()
         updatePlayButton()
@@ -1592,7 +1592,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun trimWithoutFilm() {
         app.fireplayer.ui.ImageLoader.trim()
         app.fireplayer.ui.GlassBakes.trim()
-        pictureText.trimIdle()
+        pictureText.stop()
         GraphicsTrim.trim(GRAPHICS_TRIM_GAP_MS)
         FilmRoom.made(this, forFilm = false)
     }
@@ -1649,7 +1649,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         shownTextCues = emptyList()
         shownPictureCues = emptyList()
         readingPictures = null
-        handler.removeCallbacks(readingTimeout)
         screenSubtitles.setCues(emptyList())
         frameSubtitles.setCues(emptyList())
         // The ASS overlay view belongs to the old handler.
@@ -2317,7 +2316,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         showCues()
     }
 
-    /** Shows what changed on screen: a new subtitle, or a picture subtitle that was read (or wasn't, in time). */
+    /** Shows what changed on screen: a new subtitle, or a picture subtitle's words once they're read. */
     private fun showCues() {
         showTextCues()
         // It can have more lines, or (a picture) sit elsewhere: move it clear of the controls at once.
@@ -2368,36 +2367,31 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     /**
      * Picture subtitles (Blu-ray, DVD) are drawn as text in the chosen style when the file's own styling is off,
-     * using their text as read by [PictureText]. Most are read ahead; one that isn't is kept back for a moment
-     * while it's read, then shown as it is if that takes too long. Pictures with no text in them stay pictures.
+     * using their text as read by [PictureText]; the picture itself never shows ([PictureLines]). Most are read ahead.
+     * One that isn't (the reader still loading after subtitles were turned on, or after a jump) shows nothing until
+     * it's read, then its text for the rest of its time. Pictures with no words in them show nothing.
      */
     private fun readPictures() {
         shownTextCues = lastTextCues
         shownPictureCues = lastPictureCues
         val language = selectedFormat(C.TRACK_TYPE_TEXT)?.language
         if (lastPictureCues.isEmpty() || styler.keepEmbedded || !pictureText.canRead(language)) {
-            readingPictures = null
+            readingDone(read = false)
             return
         }
+        shownPictureCues = emptyList()
         val texts = lastPictureCues.map { cue -> cue.bitmap?.let { pictureText.textOf(it) } }
-        if (texts.any { it == null }) {
-            val now = SystemClock.uptimeMillis()
+        if (PictureLines.waiting(texts)) {
             if (readingPictures !== lastPictureCues) {
+                readingDone(read = false)
                 readingPictures = lastPictureCues
-                readingUntil = now + PICTURE_READ_WAIT_MS
+                readingSince = SystemClock.uptimeMillis()
                 for (cue in lastPictureCues) cue.bitmap?.let { pictureText.prepare(it, language, soon = true) }
-                handler.removeCallbacks(readingTimeout)
-                handler.postDelayed(readingTimeout, PICTURE_READ_WAIT_MS)
             }
-            // Kept back while it's read; after that it shows as a picture until (and unless) its text arrives.
-            if (now < readingUntil) shownPictureCues = emptyList()
-            return
+        } else {
+            readingDone(read = true)
         }
-        readingPictures = null
-        handler.removeCallbacks(readingTimeout)
-        // Top to bottom, as they sit on screen.
-        val read = lastPictureCues.indices.filter { texts[it]!!.isNotEmpty() }
-            .sortedBy { lastPictureCues[it].line.takeIf { line -> line != Cue.DIMEN_UNSET } ?: 0f }
+        val read = PictureLines.shown(texts, lastPictureCues.map { cue -> cue.line.takeIf { it != Cue.DIMEN_UNSET } })
         if (read.isEmpty()) return
         shownTextCues = if (styler.filePosition) {
             // "As in the file": each picture's words go where the picture was (bottom ones still stack at the bottom).
@@ -2405,7 +2399,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         } else {
             lastTextCues + Cue.Builder().setText(read.joinToString("\n") { texts[it]!! }).build()
         }
-        shownPictureCues = lastPictureCues.filterIndexed { i, _ -> texts[i]!!.isEmpty() }
+    }
+
+    /** A line that wasn't read when it was due: how long its words took, or that its time ended first (for the log). */
+    private fun readingDone(read: Boolean) {
+        if (readingPictures == null) return
+        val ms = SystemClock.uptimeMillis() - readingSince
+        android.util.Log.i(TAG, if (read) "Picture subtitle read as text $ms ms after it was due" else "Picture subtitle's time ended unread after $ms ms")
+        readingPictures = null
     }
 
     private fun libassShowing(): Boolean = assHandler != null && AssOverlay.isStyled(selectedFormat(C.TRACK_TYPE_TEXT))
@@ -8308,9 +8309,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun updatePictureReading() {
         if (!::pictureText.isInitialized) return
         val track = if (styler.keepEmbedded) null else readablePictureTrack()?.id
+        // One read as text: the reader loads now. None (another track, or subtitles off): the reader and its models go.
         pictureText.showTrack(track)
-        // None read as text now (another track, or subtitles off): the reader and its models go until one is again.
-        if (track == null) pictureText.trimIdle()
     }
 
     /**
@@ -8427,8 +8427,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         const val WATCH_NOTE_EVERY_MS = 60_000L
         /** How long a note about previews stays up. */
         const val NOTE_MS = 4_000L
-        /** How long a picture subtitle that wasn't read ahead is kept back while it's read. */
-        const val PICTURE_READ_WAIT_MS = 700L
         /** The loading ring's fade-in over a film that stopped to load. */
         const val RING_FADE_MS = 150L
         const val MAX_RETRIES = 4
