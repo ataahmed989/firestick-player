@@ -19,6 +19,16 @@ class MeasuredRerank {
     }
 
     /**
+     * This play just found its HDR10+ wanting ([held]), kept with the copy at once, before any figure may have been:
+     * whether the list ranks again now (once a finding).
+     */
+    fun held(held: Int): Boolean {
+        if (held == this.held) return false
+        this.held = held
+        return true
+    }
+
+    /**
      * This play's figures were just kept, the file's size with them or not yet ([sized]), and why its HDR10+ isn't used
      * ([held], [app.fireplayer.player.MediaSpec.hdr10PlusHeld]): whether the list ranks again now.
      */

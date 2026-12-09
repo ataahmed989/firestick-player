@@ -432,6 +432,14 @@ class PackSizeTest {
         r.newPlay()
         assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
         assertFalse(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        // Found wanting before any rate was measured, and kept at once: the list ranks again then, once; the rate,
+        // measured after, still ranks it as a play's first figures do, and nothing more for the same finding.
+        r.newPlay()
+        assertTrue(r.held(app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertFalse(r.held(app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertTrue(r.kept(sized = false, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertFalse(r.kept(sized = false, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
     }
 
     // ---- (B) What MediaFusion's one size is ----

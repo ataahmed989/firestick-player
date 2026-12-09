@@ -127,6 +127,9 @@ import app.fireplayer.player.TitleInfo
 import app.fireplayer.player.TwoRanges
 import app.fireplayer.player.VsyncFix
 import app.fireplayer.player.Hdr10PlusGate
+import app.fireplayer.player.Hdr10PlusLatch
+import app.fireplayer.player.PlayFacts
+import app.fireplayer.player.QualitySeen
 import app.fireplayer.player.XtreamAccount
 import app.fireplayer.player.Copies
 import app.fireplayer.player.CopyRank
@@ -311,6 +314,19 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private var vsyncFix: VsyncFix? = null
     // Whether the TV takes HDR10+, which the film's decoder isn't given when it doesn't (see Hdr10PlusGate).
     private var hdr10PlusGate: Hdr10PlusGate? = null
+    // HDR10+ found wanting in this screen's plays (a frame without it, a broken message): held for the rest of the screen,
+    // whatever player, decoder or track plays the copy again, and kept with each copy as it's found (keepHeld), never
+    // waiting for its rate to be measured. A copy with no lasting key (qualityKey) is held for this screen only.
+    private val hdr10PlusLatch by lazy {
+        Hdr10PlusLatch(
+            key = { link -> qualityKey(Uri.parse(link)) },
+            saved = { s -> s.link?.let { measuredQuality(Uri.parse(it)) }?.hdr10PlusHeld ?: 0 },
+            keep = { key, why -> keepHeld(key, why) },
+            later = { keepLater.post(it) },
+        )
+    }
+    // Where findings are kept from: not [handler], which the screen's closing clears, so a finding is kept even then.
+    private val keepLater = Handler(Looper.getMainLooper())
     // The blurred film the glass look shows (see GlassBackdrop): this player's own, made once the views are.
     private var backdrop: GlassBackdrop? = null
     override val glassBackdrop: GlassBackdrop? get() = backdrop
@@ -626,6 +642,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun launchMark(step: String) = launch.mark(step, SystemClock.elapsedRealtime())
     /** When Back (or the film's end) began closing this screen; 0 when it isn't closing. For the "leave" line in the log. */
     private var leftAt = 0L
+    /** How long each step of closing held the main thread (ms): saving the place, the TV's refresh rate, the player's stop. */
+    private var leftSave = 0L
+    private var leftRate = 0L
+    private var leftStop = 0L
     /** Whether onStop saves the place again after leaving saved it (only when a jump landed since). */
     private val leaveSave = LeaveSave()
     /** The receiver refused this play's sound: decoded on the Stick for the rest of it. */
@@ -981,7 +1001,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // held the app's main thread (the page is on screen by then).
         if (leftAt > 0) {
             val now = SystemClock.elapsedRealtime()
-            android.util.Log.i(PlaybackDiag.TAG, "leave stop +${now - leftAt}ms · player let go in ${now - releaseFrom}ms")
+            android.util.Log.i(PlaybackDiag.TAG, "leave stop +${now - leftAt}ms · player let go in ${now - releaseFrom}ms · " +
+                "back: place saved in ${leftSave}ms, TV's rate in ${leftRate}ms, player stopped in ${leftStop}ms")
             leftAt = 0L
         }
         // Nothing for auto sync to listen to till the player is back (onStart builds it; its tracks start it again).
@@ -1281,9 +1302,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             backdrop?.suspended = false
         }
         val vsync = VsyncFix(this)
-        // What a play of a copy found of its HDR10+ (not on every frame, broken) starts the next one masked: read with
-        // the copy's kept facts, once a stream, as its frame rate is for the TV's switch ([switchEarly]).
-        val hdr10Plus = Hdr10PlusGate(this, { prefs.hdr10PlusReaches }) { measuredQuality(it)?.hdr10PlusHeld ?: 0 }
+        // What a play of a copy found of its HDR10+ (not on every frame, broken) starts the next one masked: held for this
+        // screen, else read with the copy's kept facts, once a stream, as its frame rate is for the TV's switch.
+        val hdr10Plus = Hdr10PlusGate(this, { prefs.hdr10PlusReaches }, hdr10PlusLatch)
         // "Faster downloads", as set when this film or source starts; null is one request, as ever.
         val twoRanges = if (prefs.fasterDownloads) TwoRanges() else null
         filmRanges = twoRanges
@@ -1888,6 +1909,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             duration?.let { result.putExtra("extra_duration", it) }
         }
         savePosition()
+        leftSave = SystemClock.elapsedRealtime() - leftAt
         leaveSave.left()
         // Silence at once, and the film let go of: its decoders and what was loaded ahead are freed now, on the
         // player's own thread, while the TV changes back to its usual refresh rate (the screen blank anyway). Paused
@@ -1897,11 +1919,15 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // The TV back to its usual refresh rate now, while the app behind comes up: left to the window's going (once the
         // app behind had drawn), the switch came 1.4 s after Home on the Fire TV Stick 4K Plus, and everything coming up
         // meanwhile ran at the film's 24 frames a second, then waited for the switch.
+        var stepAt = SystemClock.elapsedRealtime()
         if (shown?.get() === this) frameRateMatcher.reset()
+        leftRate = SystemClock.elapsedRealtime() - stepAt
+        stepAt += leftRate
         p?.let {
             it.removeListener(this)
             it.stop()
         }
+        leftStop = SystemClock.elapsedRealtime() - stepAt
         result.putExtra("end_by", if (completed) "playback_completion" else "user")
         setResult(RESULT_OK, result)
         // Glass Home, if a film had it let go of the GPU, puts its screen back on it while this closes, not in its
@@ -6405,10 +6431,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (video == null && audio == null) return null
         val link = p.currentMediaItem?.localConfiguration?.uri?.toString()
         val rates = embeddedCues.source(link)?.rates
+        // What the renderer found of this film's own stream: never the next one's, read ahead in a playlist.
+        val facts = PlayFacts.of(link)
         // Dolby Vision profile 7 that this TV plays as its HDR10 base layer is described, and kept, as HDR10.
         val base = MediaSpec.of(video, audio, DvBaseLayer.playedAsBase(video?.sampleMimeType, video?.codecs, DvBaseLayer.tvPlaysBase),
-            app.fireplayer.player.PlayFacts.decoderMime, app.fireplayer.player.PlayFacts.hdr10PlusSeen,
-            app.fireplayer.player.PlayFacts.hdr10PlusHeld)
+            facts?.decoderMime, facts?.hdr10PlusSeen == true, facts?.hdr10PlusHeld ?: 0)
         val w = p.videoSize.width.takeIf { it > 0 } ?: base.width
         val h = p.videoSize.height.takeIf { it > 0 } ?: base.height
         val videoBps = rates?.bps(video?.id) ?: 0L
@@ -6469,7 +6496,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // On a TV that reports no HDR the Fire TV turns HDR into SDR, and HDR10+ reaches the TV only where Settings › This
         // TV says so: said, so the row doesn't claim what isn't seen.
         pairs += "Range" to fact(spec.rangeLine(hdrScreen(), prefs.hdr10PlusReaches && hdr10PlusGate?.mask == false &&
-            !app.fireplayer.player.PlayFacts.hdr10PlusKept))
+            PlayFacts.of(link)?.hdr10PlusKept != true))
         // The picture's own rate; while it's measured, the file's average stands in, said as such.
         pairs += "Data" to fact(
             if (spec.videoBps > 0) "${MediaSpec.mbps(spec.videoBps)} · " +
@@ -6593,7 +6620,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     // What was measured of each copy played, kept so copies can be compared later: by provider and id, no login.
-    private val qualitySeen by lazy { getSharedPreferences("quality_seen", MODE_PRIVATE) }
+    private val qualitySeen by lazy { getSharedPreferences(QualitySeen.FILE, MODE_PRIVATE) }
 
     // Copies from elsewhere than a playlist (see Copies.Source), by link: what each is remembered by.
     private val copyKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -6644,7 +6671,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         keepHealth()
         val p = player ?: return
         val uri = p.currentMediaItem?.localConfiguration?.uri ?: return
-        val spec = playingSpec()?.takeIf { it.videoHow == MediaSpec.How.MEASURED } ?: return
+        val measured = playingSpec()?.takeIf { it.videoHow == MediaSpec.How.MEASURED } ?: return
         val key = qualityKey(uri) ?: run {
             // A copy from the add-ons whose file isn't known (its add-on gave no info hash): said once a copy.
             if (source != null && keptUnknown != uri) {
@@ -6653,6 +6680,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             }
             return
         }
+        // What this screen found of its HDR10+, kept already (keepHeld), goes with every save after it.
+        val spec = hdr10PlusLatch.withHeld(measured, key, uri.toString())
         // Added to what earlier plays measured, once per play: this play's figure replaces its own last one.
         val playKey = "$key@${p.currentMediaItemIndex}"
         val before = if (keptPlay == playKey) keptBefore else keptOf(uri)?.let { MediaSpec.decode(it) }
@@ -6664,11 +6693,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         // The play's date, the same all through it: "✓ played" in Sources, and when it last played here.
         val now = spec.copy(playedAt = keptAt)
-        val text = MediaSpec.encode(MediaSpec.merged(before, now))
-        if (qualitySeen.getString(key, null) == text) return
-        val edit = qualitySeen.edit()
-        if (qualitySeen.all.size >= MAX_QUALITY_SEEN && !qualitySeen.contains(key)) edit.clear()
-        edit.putString(key, text).apply()
+        if (!QualitySeen.keep(qualitySeen, key, MediaSpec.encode(MediaSpec.merged(before, now)))) return
         // What this play measured, as it's first kept (the picture's rate; the file's exact size once known): this
         // title's list ranks again with it, once each a play, whatever an earlier play kept. Its row shows the file as
         // measured here and moves where that puts it (a starved picture under every well-fed copy), the Sources window
@@ -6682,6 +6707,22 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             android.util.Log.i(TAG, "measured kept: key=${app.fireplayer.vod.sources.SourceLog.fp(key)} size=${spec.sizeBytes} " +
                 "video=${spec.videoBps} rerank=${if (rank) "y" else "n"}")
         }
+        if (s == null || !rank) return
+        (Sources.get(this) as? app.fireplayer.vod.sources.DefaultSourcesRepository)?.rerank(s.request.target)
+    }
+
+    /**
+     * A play found the HDR10+ of the copy of [key] wanting ([why]: [hdr10PlusLatch]): kept with it as it's found, whatever
+     * has been measured, once. The copy playing's list ranks again with it (it's HDR10 here from now on); a copy read
+     * ahead (the next in a playlist) is only kept. Main thread, off the film's.
+     */
+    private fun keepHeld(key: String, why: Int) {
+        if (!QualitySeen.keepHeld(qualitySeen, key, why)) return
+        val playing = player?.currentMediaItem?.localConfiguration?.uri?.let { qualityKey(it) } == key
+        val s = source
+        val rank = playing && s != null && !isDestroyed && keptRanks.held(why)
+        android.util.Log.i(TAG, "HDR10+ finding kept: key=${app.fireplayer.vod.sources.SourceLog.fp(key)} " +
+            "why=${MediaSpec.heldWords(why)} playing=${if (playing) "y" else "n"} rerank=${if (rank) "y" else "n"}")
         if (s == null || !rank) return
         (Sources.get(this) as? app.fireplayer.vod.sources.DefaultSourcesRepository)?.rerank(s.request.target)
     }
@@ -6774,7 +6815,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (sofar == CopyHealth()) return
         // Dated once per play (as the picture's playedAt): a play with nothing new to keep writes nothing.
         val text = CopyHealth.encode((healthBefore ?: CopyHealth()) + sofar.copy(at = healthAt))
-        if (qualitySeen.getString("h|$key", null) != text) qualitySeen.edit().putString("h|$key", text).apply()
+        QualitySeen.keep(qualitySeen, "h|$key", text)
     }
 
     /** How the copy at [uri] has played, this play included if it's the one playing. */
@@ -8422,8 +8463,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         const val FRAME_CHECK_WINDOW_MS = 8_000L
         /** A jump's first picture gets its line in the log when it shows within this of the jump. */
         const val JUMP_LOG_WINDOW_MS = 60_000L
-        /** Copies' measurements kept at most; past it they start again. */
-        const val MAX_QUALITY_SEEN = 400
         const val SKIP_NOTE_FADE_MS = 250L
         /** File missing, no permission and cleartext blocked won't fix themselves. */
         val NOT_RETRIED = setOf(

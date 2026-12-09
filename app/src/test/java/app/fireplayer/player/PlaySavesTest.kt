@@ -154,8 +154,9 @@ class PlaySavesTest {
         assertEquals(Hdr10PlusWatch.MALFORMED, MediaSpec.merged(spec, spec.copy(hdr10PlusHeld = Hdr10PlusWatch.MALFORMED)).hdr10PlusHeld)
         // ...a play that saw its HDR10+ and no longer held it as a Dolby Vision file's lets it go...
         assertEquals(0, MediaSpec.merged(spec, spec.copy(hdr10PlusHeld = 0)).hdr10PlusHeld)
-        // ...and so does a Dolby Vision decoder playing it: the TV shows its Dolby Vision.
-        assertEquals(0, MediaSpec.merged(gaps, gaps.copy(hdr10PlusHeld = 0, decoder = MediaSpec.Decoder.DOLBY_VISION)).hdr10PlusHeld)
+        // ...but a Dolby Vision decoder playing it, which shows its Dolby Vision and needs nothing of its HDR10+, leaves
+        // the finding with the copy (SourceRank.asPlayedHere doesn't name it by it then).
+        assertEquals(Hdr10PlusWatch.GAPS, MediaSpec.merged(gaps, gaps.copy(hdr10PlusHeld = 0, decoder = MediaSpec.Decoder.DOLBY_VISION)).hdr10PlusHeld)
         // Picture & sound says what the TV gets, whatever Settings › This TV says of HDR10+.
         assertEquals("HDR10+ in the file, not used · TV gets HDR10 (Dolby Vision profile 8 file)",
             spec.copy(dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10PlusHeld = Hdr10PlusWatch.GAPS).rangeLine(hdrScreen = true, plusReaches = true))

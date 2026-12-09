@@ -33,13 +33,13 @@ import java.nio.ByteBuffer
  */
 class Hdr10PlusWatch {
 
-    /** This film has HDR10+ ([PlayFacts.hdr10PlusSeen]). */
+    /** This film has HDR10+ ([PlayFacts.Stream.hdr10PlusSeen]). */
     var found = false
         private set
     /** Why this film's HDR10+ is hidden whatever the TV takes ([HYBRID], [MALFORMED], [GAPS]); 0 when it isn't. */
     var kept = 0
         private set
-    /** HDR10+ is hidden from the decoder now, the film having it ([PlayFacts.hdr10PlusKept]). */
+    /** HDR10+ is hidden from the decoder now, the film having it ([PlayFacts.Stream.hdr10PlusKept]). */
     var masking = false
         private set
 

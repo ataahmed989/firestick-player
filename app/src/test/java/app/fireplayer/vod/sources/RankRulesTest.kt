@@ -358,6 +358,24 @@ class RankRulesTest {
     }
 
     @Test
+    fun aCopyPlayedOnADolbyVisionDecoderShowsItsDolbyVisionWhateverItsHdr10PlusWasFound() {
+        val hybrid = src("hybrid", hdr = setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), dvProfile = 8, origin = "BluRay", hash = SourceFixtures.H1)
+        // Its HDR10+ was found not on every frame by a play on the HEVC decoder: HDR10 there.
+        val onHevc = played(MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.PLAIN,
+            dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10Plus = true, hdr10PlusHeld = Hdr10PlusWatch.GAPS, measuredSecs = 100))
+        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(hybrid.facts, onHevc).hdr)
+        // A Dolby Vision decoder shows the Dolby Vision and needs nothing of its HDR10+: named as the file has it, the
+        // finding kept with the copy all the same.
+        val dv = MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.DOLBY_VISION, hdr10Plus = true,
+            measuredSecs = 100)
+        val kept = MediaSpec.merged(onHevc.spec, dv)
+        assertEquals(Hdr10PlusWatch.GAPS, kept.hdr10PlusHeld)
+        val onDv = played(kept)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), SourceRank.asPlayedHere(hybrid.facts, onDv).hdr)
+        assertTrue(Hdr.DOLBY_VISION in SourceRank.shownHdr(SourceRank.asPlayedHere(hybrid.facts, onDv), dvTv))
+    }
+
+    @Test
     fun a4kRemuxCountsUpToFortyMbpsAndATenBitNameNeverBeatsARemux() {
         // 40 GB "2160p.x265.10bit.HDR10+" against an 88 GB remux: more picture data for the remux now.
         val encode = src("encode", hdr = setOf(Hdr.HDR10_PLUS), mbps = 30.0, origin = "BluRay", bits = 10)

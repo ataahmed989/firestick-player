@@ -45,7 +45,8 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer.CodecMaxValues
  * one is shown Media3 isn't ready, and skipping it would only hold the picture back.
  *
  * It also keeps HDR10+ from the decoder while the TV isn't to get it ([hdr10Plus], [Hdr10PlusMask]), and for a whole
- * film whose HDR10+ would make the TV's picture flash ([Hdr10PlusWatch]).
+ * film whose HDR10+ would make the TV's picture flash ([Hdr10PlusWatch]): each film or episode's findings its own
+ * ([Hdr10PlusStreams]), the next one's read ahead never the one on screen's.
  *
  * And it gives a Dolby Vision profile 7 track to the HEVC decoder, as its HDR10 base layer, when none of this TV's
  * Dolby Vision decoders takes profile 7 ([DvBaseLayer]; [selector] is the one the renderer was built with). The track's
@@ -77,8 +78,8 @@ class PacedVideoRenderer(
     private var firstSent = false
     /** The decoder is given HEVC (Dolby Vision on HEVC included), whose HDR10+ can be masked. */
     private var hevc = false
-    /** What this film's HDR10+ is done with, kept from one decoder of the film to the next. */
-    private val plus = Hdr10PlusWatch()
+    /** What each film's HDR10+ is done with, kept from one decoder of the film to the next. */
+    private val plus = Hdr10PlusStreams(hdr10Plus.copies)
     private var plusFrames = 0
     /**
      * The decoder is an HEVC one given a Dolby Vision track as it is (profile 8, as Media3 falls back on a TV without
@@ -127,14 +128,13 @@ class PacedVideoRenderer(
         gaps.reset()
         firstSent = false
         hevc = Hdr10PlusMask.hevcStream(codecInfo?.mimeType, codecInputFormat?.codecs)
-        PlayFacts.decoderMime = codecInfo?.mimeType
         dvOnHevc = !asBase && codecInfo?.mimeType == MimeTypes.VIDEO_H265 &&
             codecInputFormat?.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION
         // Profile 8.1 (an HDR10 base layer) gives its HDR10+ to the TV like a film's own; any other, never.
         val input = codecInputFormat
         addedToDv = dvOnHevc && input != null &&
             Hdr10PlusWatch.addedToDv(true, DvBaseLayer.profileOf(input.codecs), DvBaseLayer.baseSignal(input))
-        tellPlus()
+        plus.decoder(codecInfo?.mimeType)
         dvHidden = false
         // Tunnelled playback has Media3's own listener, and Media3 its own timing; the film never plays tunnelled here.
         if (getConfiguration().tunneling) return
@@ -172,16 +172,9 @@ class PacedVideoRenderer(
     override fun onProcessedStreamChange() {
         super.onProcessedStreamChange()
         // The next film or episode: Media3 waits for its first frame. Its samples have been going to the decoder since
-        // [onStreamChanged], so what was found of its HDR10+ is its own.
+        // [onStreamChanged], each finding told as its own.
         firstSent = false
-        tellPlus()
-    }
-
-    /** What this film's HDR10+ is done with, for Picture & sound and what the play keeps of the copy ([PlayFacts]). */
-    private fun tellPlus() {
-        PlayFacts.hdr10PlusSeen = plus.found
-        PlayFacts.hdr10PlusKept = plus.found && plus.masking
-        PlayFacts.hdr10PlusHeld = if (plus.found) plus.kept else 0
+        plus.tell()
     }
 
     override fun onStreamChanged(
@@ -193,7 +186,7 @@ class PacedVideoRenderer(
         super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
         // The next film or episode's samples come from here on: its HDR10+ is looked at afresh, but for what a play of the
         // same copy found (not on every frame, broken), which masks it from its first frame. Once a stream.
-        plus.newStream(hdr10Plus.heldBefore(streamUri(mediaPeriodId)))
+        plus.start(streamUri(mediaPeriodId)?.toString(), formats.firstOrNull()?.id, codecInfo?.mimeType)
     }
 
     /** The link of the film or episode [id] is a period of, from the player's list as this renderer was last given it. */
@@ -238,8 +231,7 @@ class PacedVideoRenderer(
     /**
      * Each sample on its way to the decoder, after Media3 has put it together and before it's queued: HDR10+ is masked
      * in place when the TV isn't to get it, for this TV or for this film ([Hdr10PlusWatch]); else it is read, changing
-     * nothing. Either way what Picture & sound and the Sources ranking say of the film ([PlayFacts.hdr10PlusSeen],
-     * [PlayFacts.hdr10PlusHeld]).
+     * nothing. Either way what Picture & sound and the Sources ranking say of the film ([PlayFacts]).
      * Only the few hundred bytes before the picture data are read, with nothing made, so it costs microseconds a frame.
      * A track played as its base layer has its Dolby Vision units hidden: the whole sample is searched for them, 8
      * bytes at a time, with nothing made (a quarter to a third of the time reading every byte takes). Encrypted samples
@@ -248,10 +240,7 @@ class PacedVideoRenderer(
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         val data = buffer.data
         if (hevc && data != null && !buffer.isEncrypted) {
-            plus.sample(data, hdr10Plus.why, addedToDv)?.let {
-                tellPlus()
-                Log.i(TAG, it)
-            }
+            plus.sample(data, hdr10Plus.why, addedToDv)?.let { Log.i(TAG, it) }
             // The last minute's HDR10+, asked every few seconds of a film that has it.
             if (plus.found && (++plusFrames and 127) == 0) {
                 plus.summary(SystemClock.elapsedRealtime())?.let { Log.i(TAG, it) }

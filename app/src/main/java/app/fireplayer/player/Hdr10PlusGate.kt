@@ -3,7 +3,6 @@ package app.fireplayer.player
 import android.app.Activity
 import android.content.Context
 import android.hardware.display.DisplayManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -12,8 +11,8 @@ import android.view.Display
 
 /**
  * Whether the TV is to get HDR10+, for the film's video renderer ([PacedVideoRenderer]): when it can't show it, or
- * Settings › This TV › HDR10+ is Off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]); and what a play
- * of a copy found of its own HDR10+ before ([heldBefore], [keptBefore]: kept with the copy), so it starts masked.
+ * Settings › This TV › HDR10+ is Off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]); and what plays
+ * of a copy found of its own HDR10+ before ([copies]: kept with the copy, and held for this screen), so it starts masked.
  * Read from the display as each player starts and again whenever the display changes (HDR turned on at the TV, the TV
  * switched or reconnected), so a TV that gains or loses HDR10+ in the middle of a film is followed from its next frame.
  * What a film's own HDR10+ adds to that is [Hdr10PlusWatch]'s. One per player, like [VsyncFix].
@@ -21,7 +20,8 @@ import android.view.Display
 class Hdr10PlusGate(
     private val activity: Activity,
     private val reaches: () -> Boolean = { true },
-    private val keptBefore: (Uri) -> Int = { 0 },
+    /** What is known of each copy's HDR10+, and where a finding goes ([Hdr10PlusLatch]). */
+    val copies: Hdr10PlusStreams.Copies = Hdr10PlusStreams.Copies.NONE,
 ) {
 
     /**
@@ -47,16 +47,6 @@ class Hdr10PlusGate(
 
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
-    }
-
-    /**
-     * Why a play of the copy at [uri] last found its HDR10+ wanting ([Hdr10PlusWatch.MALFORMED], [Hdr10PlusWatch.GAPS]:
-     * [Hdr10PlusWatch.newStream] masks it from the first frame), else 0. On the playback thread, once a stream.
-     */
-    fun heldBefore(uri: Uri?): Int = if (uri == null) 0 else try {
-        keptBefore(uri)
-    } catch (e: RuntimeException) {
-        0
     }
 
     /** As the player is built, before its first frame reaches the decoder. Main thread. */
