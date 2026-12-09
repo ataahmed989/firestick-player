@@ -35,6 +35,7 @@ import app.fireplayer.player.LiveBuffer
 import app.fireplayer.player.PausedRoom
 import app.fireplayer.player.PlayerFactory
 import app.fireplayer.player.ThreadBeat
+import app.fireplayer.player.VsyncFix
 import java.io.IOException
 
 /**
@@ -157,6 +158,8 @@ class PlayerHost private constructor(context: Context) {
     val currentCues: List<Cue> get() = cues
     /** Read by the live player's video renderer on the playback thread (see [PlayerFactory.buildLive]). */
     private val delays = Delays()
+    /** The live player's frames each on its own refresh of the TV ([app.fireplayer.player.LivePacedRenderer]): one a player. */
+    private var vsync: VsyncFix? = null
     /** The channel the audio delay was set on: another channel starts at 0 ms, as each film does. */
     private var delayKey: String? = null
 
@@ -745,7 +748,9 @@ class PlayerHost private constructor(context: Context) {
         val buffer = LivePrefs(app).liveBuffer
         return jobs.open(headers to buffer, ::retire) {
             val c = LiveLoadControl(buffer)
-            val p = PlayerFactory.buildLive(app, headers, Prefs(app).passthrough, delays, buffer, c)
+            val v = VsyncFix(app, paceAlways = true)
+            val p = PlayerFactory.buildLive(app, headers, Prefs(app).passthrough, delays, buffer, c, vsync = v)
+            vsync = v.also { it.start() }
             control = c
             lastState = Player.STATE_IDLE
             serial = health.newPlayer()
@@ -777,6 +782,8 @@ class PlayerHost private constructor(context: Context) {
         hook?.let { old.removeListener(it); old.removeAnalyticsListener(it) }
         hook = null
         beat = null
+        vsync?.stop()
+        vsync = null
         if (!suspect) surface?.let { old.clearVideoSurfaceView(it) }
         if (letGo(old, serial, "Live: a")) surface?.let(::freshSurface)
         player = null
