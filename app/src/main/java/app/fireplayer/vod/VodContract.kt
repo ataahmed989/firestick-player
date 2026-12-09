@@ -772,6 +772,12 @@ interface VodRepository {
      */
     fun upNext(title: Title): EpisodeRef? = if (title.kind == Kind.SERIES) lastPlayed(title)?.episode else null
 
+    /**
+     * The banner's Watch now may soon play [title] as its Continue card would ([upNext]): what working that out reads
+     * from storage is read now, in the background, so the play needn't read it on the main thread. Nothing by default.
+     */
+    fun readAhead(title: Title) {}
+
     /** Where playback of [episode] stopped (its card's progress bar, "12m left"); null when never played. */
     fun positionOf(episode: Episode): Position?
 

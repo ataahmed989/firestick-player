@@ -882,6 +882,22 @@ class DefaultVodRepository(
 
     override fun upNext(title: Title): EpisodeRef? = library.upNext(title)
 
+    override fun readAhead(title: Title) = readAhead(title.kind, title.id)
+
+    /**
+     * Reads now, on [io], what working out where [kind]/[id]'s show goes on reads from storage in [profile]'s library:
+     * its stored episodes, once the episode it was left in is over ([showEpisodes], kept in memory a while). A play about
+     * to start (Watch now's [upNext], a Glass Home resume's [VodLibrary.continueEntry]) then finds them there instead of
+     * reading them on the main thread; one asking before this is done reads them itself, as before. Nothing for a film.
+     * Main thread.
+     */
+    fun readAhead(kind: Kind, id: String, profile: String = this.profile) {
+        if (kind != Kind.SERIES) return
+        // Had here, not on io: a library first made in an io task would wait there for its own first read, queued after.
+        val library = libraryOf(profile)
+        io.execute { runCatching { library.progressOf(kind, id)?.let { library.upNext(it.title) } } }
+    }
+
     override fun positionOf(episode: Episode): Position? = library.positionOf(episode)
 
     override fun recordProgress(title: Title, episode: EpisodeRef?, positionMs: Long, durationMs: Long) =

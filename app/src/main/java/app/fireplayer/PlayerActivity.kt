@@ -705,6 +705,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             if (old.isTaskRoot && old.taskId != taskId) old.finishAndRemoveTask() else old.finish()
         }
         shown = WeakReference(this)
+        // Glass Home's play of a show: what working it out reads from storage (VodContinue.request, below) is read in the
+        // background meanwhile, as the screen is made, instead of on the main thread.
+        if (intent.action == ContinueWatching.ACTION_RESUME || intent.action == ContinueWatching.ACTION_PLAY_EPISODE) {
+            val row = intent.getStringExtra(ContinueWatching.EXTRA_ID)
+            VodContinue.readAhead(this, row, intent.getStringExtra(ContinueWatching.EXTRA_PROFILE))
+        }
         // Usually answered in a tenth of a second, before the player is built.
         DecoderCheck.ask()
         setContentView(R.layout.activity_player)
