@@ -19,7 +19,9 @@ import app.fireplayer.live.stalker.StalkerSync
 import app.fireplayer.live.ui.LivePrefs
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
+import java.io.FilterReader
 import java.io.InputStream
+import java.io.Reader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -221,14 +223,18 @@ class LiveSync private constructor(context: Context) {
                         db.setPlaylistStatus(p.id, "Updated (TV channels turned off)", now, account.expiresAt, account.maxConnections)
                         return true
                     }
-                    // Both lists or nothing: a failed or garbled answer is a failed update, never "no channels".
+                    // Both lists or nothing: a failed or garbled answer is a failed update, never "no channels". The
+                    // channel list is read as it arrives, a channel at a time, never held whole in memory.
                     val t0 = SystemClock.elapsedRealtime()
                     val cats = api.get("get_live_categories")
-                    val streams = if (cats != null) api.get("get_live_streams") else null
-                    val t1 = SystemClock.elapsedRealtime()
+                    var chars = 0L
+                    val result = if (cats != null) {
+                        api.read("get_live_streams") { text -> XtreamParser.live(p.id, cats, text) { id, _ -> api.streamUrl(id) }.also { chars = text.chars } }
+                    } else {
+                        null
+                    }
                     val why = Http.failure()
-                    val result = if (cats != null && streams != null) XtreamParser.live(p.id, cats, streams) { id, _ -> api.streamUrl(id) } else null
-                    Log.i(TAG, "Playlist ${p.id}: lists ${(streams?.length ?: 0) / 1024} KB in ${t1 - t0} ms, read in ${SystemClock.elapsedRealtime() - t1} ms")
+                    Log.i(TAG, "Playlist ${p.id}: lists ${chars / 1024} KB, read in ${SystemClock.elapsedRealtime() - t0} ms")
                     if (result == null) {
                         val text = if (why != null) "Couldn't load the channel list: ${SyncPlan.describe(why)}" else "Couldn't load the channel list"
                         db.setPlaylistStatus(p.id, text, syncedAt = null, expiresAt = account.expiresAt, maxConnections = account.maxConnections)
@@ -498,12 +504,17 @@ private class TriesStore(private val sp: SharedPreferences) : SyncPlan.Tries.Sto
 class XtreamApi(private val p: Playlist, private val check: (() -> Unit)? = null) {
     private val base: String = p.url.trim().trimEnd('/').let { if ("://" in it) it else "http://$it" }
 
-    fun get(action: String?): String? {
+    fun get(action: String?): String? = Http.text(url(action), MAX_CHARS, check)
+
+    /** [action]'s answer read as it arrives by [read] ([Http.read]): a long list is never held whole. */
+    fun <T> read(action: String, read: (Http.TextIn) -> T): T? = Http.read(url(action), MAX_CHARS, check, read)
+
+    private fun url(action: String?): String {
         val b = Uri.parse("$base/player_api.php").buildUpon()
             .appendQueryParameter("username", p.username)
             .appendQueryParameter("password", p.password)
         if (action != null) b.appendQueryParameter("action", action)
-        return Http.text(b.build().toString(), 64 * 1024 * 1024, check)
+        return b.build().toString()
     }
 
     fun xmltvUrl(): String = Uri.parse("$base/xmltv.php").buildUpon()
@@ -515,6 +526,11 @@ class XtreamApi(private val p: Playlist, private val check: (() -> Unit)? = null
         val ext = if (p.output == "m3u8") "m3u8" else "ts"
         return "$base/live/${Uri.encode(p.username)}/${Uri.encode(p.password)}/$streamId.$ext"
     }
+
+    private companion object {
+        /** The longest answer read, in characters: past it, a failed update rather than a cut-off list. */
+        const val MAX_CHARS = 64 * 1024 * 1024
+    }
 }
 
 /** Plain HTTP GETs for playlists and EPG, with gzip handled either way (header or a .gz file). */
@@ -524,7 +540,7 @@ object Http {
     /** Headers that go on only to the first request's own host (a portal's cookie with the MAC, its token, the serial). */
     private val CREDENTIAL_HEADERS = listOf("Cookie", "Authorization", "SN")
 
-    /** Why the last [text] on this thread came back null (null when the server answered fine). */
+    /** Why the last [text] or [read] on this thread came back null (null when the server answered fine). */
     private val lastFailure = ThreadLocal<Throwable?>()
 
     fun failure(): Throwable? = lastFailure.get()
@@ -615,6 +631,48 @@ object Http {
             null
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * [url]'s answer read as it arrives by [read], as [text] gives it but never held whole; [read]'s result, or null
+     * (why: [failure]). One longer than [maxChars] is a failure, never cut off. [check] runs before each read; a
+     * [SyncPlan.PutOff] it throws goes on to the caller, and so does an error (out of memory: not "no answer").
+     */
+    fun <T> read(url: String, maxChars: Int, check: (() -> Unit)? = null, read: (TextIn) -> T): T? {
+        lastFailure.set(null)
+        val (conn, input) = try { open(url) } catch (t: Throwable) { lastFailure.set(t); return null }
+        return try {
+            TextIn(input.bufferedReader(), maxChars, check).use(read)
+        } catch (t: SyncPlan.PutOff) {
+            throw t
+        } catch (t: Exception) {
+            lastFailure.set(t)
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** An answer's text as [read] gets it: counted, a [SyncPlan.TooLarge] past its limit, [check] before each read. */
+    class TextIn internal constructor(inner: Reader, private val max: Int, private val check: (() -> Unit)?) : FilterReader(inner) {
+        /** Characters read so far. */
+        var chars = 0L
+            private set
+
+        override fun read(): Int {
+            check?.invoke()
+            return super.read().also { if (it >= 0) counted(1) }
+        }
+
+        override fun read(cbuf: CharArray, off: Int, len: Int): Int {
+            check?.invoke()
+            return super.read(cbuf, off, len).also { if (it > 0) counted(it) }
+        }
+
+        private fun counted(n: Int) {
+            chars += n
+            if (chars > max) throw SyncPlan.TooLarge()
         }
     }
 
