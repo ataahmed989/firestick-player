@@ -720,8 +720,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         matchFixes = MatchFixes(this)
         // Fix match is for the title only: episode fixes kept by earlier releases go, once, before a kept guide is read.
         io.execute { app.fireplayer.player.FixReset.runOnce(applicationContext) }
-        // Downloaded subtitles unused for a while go, with what was found for their timing.
-        io.execute { SavedSubtitles.prune(applicationContext) }
         @Suppress("DEPRECATION")
         overridePendingTransition(android.R.anim.fade_in, 0)
         autoSync = AutoSync(
@@ -1094,7 +1092,14 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         FontImport.stopAll()
         nextLookup?.cancel()
         source?.close()
-        if (isFinishing) PlayHandoff.done(sourceToken)
+        if (isFinishing) {
+            PlayHandoff.done(sourceToken)
+            // The daily pass over copies' notes and downloaded subtitles, if due: the copies this screen had (the one
+            // just played, the next episode queued) stay.
+            val playing = HashSet(copyKeys.values)
+            for (e in entries) qualityKey(e.uri)?.let { playing += it }
+            app.fireplayer.player.RetentionPass.after(this, playing)
+        }
         // This screen's views and pictures are let go of once Android has dropped it (right after this): collected
         // then, not whenever Android next gets to it. Only the app is held meanwhile, never this screen.
         val app = applicationContext
@@ -6638,9 +6643,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     private fun qualityKey(uri: Uri): String? {
         copyKeys[uri.toString()]?.let { return it }
-        val portal = NextEpisode.portal(uri) ?: return null
-        val id = Copies.idIn(uri) ?: return null
-        return "$portal|${if (NextEpisode.isEpisodeLink(uri)) "s" else "m"}|$id"
+        return QualitySeen.providerKey(uri)
     }
 
     // Beside the add-ons' budget: what this connection was measured to sustain, and each film's answer when it kept buffering.

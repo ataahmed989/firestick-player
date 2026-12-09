@@ -1,6 +1,7 @@
 package app.fireplayer.player
 
 import android.content.SharedPreferences
+import android.net.Uri
 
 /**
  * Writing what was measured and found of each copy played ([FILE]: its [MediaSpec] under its key, how it played
@@ -11,6 +12,13 @@ object QualitySeen {
 
     /** The store's file, app-wide. */
     const val FILE = "quality_seen"
+
+    /** The key a provider's film or episode at [uri] is kept under ("<portal>|m|<id>", "<portal>|s|<id>"); null when it has none. */
+    fun providerKey(uri: Uri): String? {
+        val portal = NextEpisode.portal(uri) ?: return null
+        val id = Copies.idIn(uri) ?: return null
+        return "$portal|${if (NextEpisode.isEpisodeLink(uri)) "s" else "m"}|$id"
+    }
 
     /** Keeps [text] under [key]; false when it was kept already (nothing written). */
     fun keep(store: SharedPreferences, key: String, text: String): Boolean {

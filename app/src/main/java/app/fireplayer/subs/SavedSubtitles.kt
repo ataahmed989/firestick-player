@@ -34,6 +34,8 @@ object SavedSubtitles {
     )
 
     const val KEEP_DAYS = 30
+    /** At most this many kept ([prune]). */
+    const val MAX_KEPT = 300
     private const val KEEP_MS = KEEP_DAYS * 24L * 3600_000L
     internal const val INDEX = "kept.tsv"
 
@@ -69,13 +71,15 @@ object SavedSubtitles {
     fun use(context: Context, video: String, fileName: String?) = use(dir(context), video, fileName, System.currentTimeMillis())
 
     /**
-     * Lets go of subtitles unused for [KEEP_DAYS] days, and of files no video keeps; when anything went, also of
-     * whatever timing is still kept for subtitles that are gone ([Prefs.keepSubtitleTimes]). Blocks: run off the main
-     * thread.
+     * Lets go of subtitles unused for [KEEP_DAYS] days, but those of a video [kept] (Continue Watching's, on any
+     * profile), and past [MAX_KEPT] of the oldest used first, [kept] aside; and of files no video keeps. When anything
+     * went, also of whatever timing is still kept for subtitles that are gone ([Prefs.keepSubtitleTimes]). The daily
+     * pass's ([app.fireplayer.player.RetentionPass]). Blocks: run off the main thread.
      */
-    fun prune(context: Context) = prune(dir(context), System.currentTimeMillis()) { files, videos ->
-        Prefs(context).keepSubtitleTimes(files, videos)
-    }
+    fun prune(context: Context, kept: (video: String) -> Boolean) =
+        prune(dir(context), System.currentTimeMillis(), keepTimes = { files, videos ->
+            Prefs(context).keepSubtitleTimes(files, videos)
+        }, kept = kept)
 
     // The same, on the folder itself (so tests can use one of their own).
 
@@ -119,14 +123,19 @@ object SavedSubtitles {
 
     /** [keepTimes] is given the files and the videos still kept, when anything was let go. */
     @Synchronized
-    internal fun prune(dir: File, now: Long, keepTimes: (files: Set<String>, videos: Set<String>) -> Unit) {
+    internal fun prune(dir: File, now: Long, keepTimes: (files: Set<String>, videos: Set<String>) -> Unit,
+                       kept: (video: String) -> Boolean = { false }) {
         // A list that's there but can't be read: nothing is let go (every file would look like one no video keeps).
         val all = read(dir) ?: return
         val cutoff = now - KEEP_MS
-        val kept = all.filter { it.lastUsed >= cutoff && File(dir, it.file).isFile }
-        var changed = kept.size != all.size
-        if (changed) write(dir, kept)
-        val names = kept.mapTo(HashSet()) { it.file }
+        var left = all.filter { (it.lastUsed >= cutoff || kept(it.video)) && File(dir, it.file).isFile }
+        if (left.size > MAX_KEPT) {
+            val over = left.filterNot { kept(it.video) }.sortedBy { it.lastUsed }.take(left.size - MAX_KEPT).toHashSet()
+            left = left.filterNot { it in over }
+        }
+        var changed = left.size != all.size
+        if (changed) write(dir, left)
+        val names = left.mapTo(HashSet()) { it.file }
         dir.listFiles()?.forEach { f ->
             if (f.isFile && f.name != INDEX && f.name !in names) {
                 f.delete()
@@ -134,7 +143,7 @@ object SavedSubtitles {
             }
         }
         // What was found or set for the timing of subtitles that are gone goes with them, in one sweep.
-        if (changed) keepTimes(names, kept.mapTo(HashSet()) { it.video })
+        if (changed) keepTimes(names, left.mapTo(HashSet()) { it.video })
     }
 
     private fun Saved.copy(lastUsed: Long = this.lastUsed, on: Boolean = this.on) =

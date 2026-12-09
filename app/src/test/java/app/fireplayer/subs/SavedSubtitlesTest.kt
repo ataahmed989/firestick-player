@@ -180,6 +180,36 @@ class SavedSubtitlesTest {
     }
 
     @Test
+    fun continueWatchingsSubtitlesStayPastAMonth() {
+        val dir = folder()
+        val stays = subtitle(dir, "11-cw.srt")
+        val goes = subtitle(dir, "12-gone.srt")
+        SavedSubtitles.add(dir, film, stays, "en", "Film", 11, now - 90 * day)
+        SavedSubtitles.add(dir, other, goes, "en", "Other", 12, now - 90 * day)
+        val swept = Swept()
+        SavedSubtitles.prune(dir, now, swept.keep, kept = { it == film })
+        assertTrue(stays.exists())
+        assertFalse(goes.exists())
+        assertEquals(listOf("11-cw.srt"), SavedSubtitles.forVideo(dir, film).map { it.file })
+        assertEquals(setOf(film), swept.videos)
+    }
+
+    @Test
+    fun pastThreeHundredTheOldestUsedGoFirstContinueWatchingsAside() {
+        val dir = folder()
+        // 305 kept, all used this month (i minutes ago): the two oldest are Continue Watching's.
+        for (i in 1..305) SavedSubtitles.add(dir, "v$i", subtitle(dir, "$i.srt"), "en", "R$i", i.toLong(), now - i * 60_000L)
+        SavedSubtitles.prune(dir, now, Swept().keep, kept = { it == "v305" || it == "v304" })
+        assertEquals(SavedSubtitles.MAX_KEPT, index(dir).readLines().size)
+        assertTrue(File(dir, "305.srt").exists())
+        assertTrue(File(dir, "304.srt").exists())
+        // The five oldest used after them went, files and all; the rest stayed.
+        for (i in 299..303) assertFalse(File(dir, "$i.srt").exists())
+        assertTrue(File(dir, "298.srt").exists())
+        assertTrue(File(dir, "1.srt").exists())
+    }
+
+    @Test
     fun aListThatCantBeReadLosesNothing() {
         val dir = folder()
         val a = subtitle(dir, "11-a.srt")

@@ -124,6 +124,8 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         places.clear()
         prebuiltUnseen.clear()
         current = null
+        // Spare time comes back as after any busy edge (nothing else here would ask: Home stays on screen).
+        SpareRoom.check()
     }
 
     // ---- Spare time ([SpareRoom]) --------------------------------------------------------------------------------------

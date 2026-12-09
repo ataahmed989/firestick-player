@@ -272,6 +272,11 @@ object ImageLoader {
             if (!spare && existing.spare) {
                 promote(existing)
                 spareKept.remove(key)
+            } else if (existing.dropped) {
+                // Let go of when spare time ended, still decoding, and asked for again: kept once decoded after all,
+                // and held only while nothing plays if it's spare time's.
+                existing.dropped = false
+                if (existing.spare) spareKept += key
             }
             return false
         }
@@ -495,8 +500,7 @@ object ImageLoader {
         if (jobs[job.key] === job) jobs.remove(job.key)
         val wanting = job.waiters.filter { it.imageKey == job.key }
         if (bitmap != null) {
-            // Decoded ahead for spare time that ended meanwhile: not kept.
-            if (job.dropped && wanting.isEmpty()) {
+            if (!DecodedKeep.kept(wanting.isNotEmpty(), job.dropped, job.warm, app.fireplayer.playback.SpareRoom.filmScreens > 0)) {
                 spareKept.remove(job.key)
                 idle()
                 return
@@ -679,4 +683,16 @@ object ImageFit {
         val scale = minOf(1f, minOf(w / sw.toFloat(), h / sh.toFloat()))
         return (sw * scale).toInt().coerceAtLeast(1) to (sh * scale).toInt().coerceAtLeast(1)
     }
+}
+
+/** Whether a picture just decoded is kept in memory (pure, unit-tested). */
+internal object DecodedKeep {
+    /**
+     * [waited]: a target is waiting for it. [dropped]: decoded ahead for spare time, which ended meanwhile. [warmedOnly]:
+     * decoded ahead with no target (the header's next banner). [filmUp]: a film's screen is up. A picture nobody waits
+     * for isn't kept when its spare time ended, nor when it was only warmed and a film has come up since (the pages let
+     * their pictures go as it did; kept, it would stay through the film): the pages ask again when they're back.
+     */
+    fun kept(waited: Boolean, dropped: Boolean, warmedOnly: Boolean, filmUp: Boolean): Boolean =
+        waited || !(dropped || (warmedOnly && filmUp))
 }
