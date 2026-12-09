@@ -16,6 +16,11 @@ import org.junit.Test
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Failure table, stage 2, budgets, stage 4, the add-on vault and This TV. No real links: ".invalid" placeholders only. */
 class SourceRulesTest {
@@ -302,6 +307,90 @@ class SourceRulesTest {
         val store = MemoryStore()
         assertEquals(AddonSave.COULD_NOT_STORE, AddonVault(store, refusing) {}.save(Addon.TORRENTIO, "https://tio.invalid/FAKE"))
         assertTrue(store.values.isEmpty())
+    }
+
+    /** [XorSealer], noting the thread each link is opened on. */
+    private class NotingSealer : AddonVault.Sealer {
+        val openedOn: MutableList<Thread> = Collections.synchronizedList(ArrayList())
+        override fun seal(plain: ByteArray) = XorSealer.seal(plain)
+        override fun open(sealed: ByteArray): ByteArray? {
+            openedOn += Thread.currentThread()
+            return XorSealer.open(sealed)
+        }
+    }
+
+    /** A vault's file with Torrentio's and MediaFusion's links in it, sealed. */
+    private fun twoLinks(): MemoryStore = MemoryStore().also { store ->
+        val vault = AddonVault(store, XorSealer) {}
+        vault.save(Addon.TORRENTIO, "https://tio.invalid/FAKEKEY_abcd")
+        vault.save(Addon.MEDIAFUSION, "https://mf.invalid/FAKECONFIG_wxyz")
+    }
+
+    @Test
+    fun theVaultsLinksAreDecryptedAheadOnAThreadOfTheirOwn() {
+        val sealer = NotingSealer()
+        val vault = AddonVault(twoLinks(), sealer) {}
+        // Soon after the app starts.
+        val warm = ArrayList<Thread>()
+        vault.warm { r -> warm += Thread(r).apply { start() } }
+        warm.forEach { it.join(5_000) }
+        // The first title page asks on its own thread: they're in memory, nothing is decrypted there.
+        assertEquals("https://tio.invalid/FAKEKEY_abcd", vault.link(Addon.TORRENTIO)?.reveal())
+        assertTrue(vault.isSet(Addon.MEDIAFUSION))
+        assertEquals(2, sealer.openedOn.size)
+        assertTrue(sealer.openedOn.none { it === Thread.currentThread() })
+    }
+
+    @Test
+    fun aPageAskingBeforeTheWarmUpStartsDecryptsThemAsBeforeAndOnce() {
+        val sealer = NotingSealer()
+        val vault = AddonVault(twoLinks(), sealer) {}
+        val queued = ArrayList<Runnable>()
+        vault.warm { queued += it }
+        assertEquals("https://mf.invalid/FAKECONFIG_wxyz", vault.link(Addon.MEDIAFUSION)?.reveal())
+        assertEquals(listOf(Thread.currentThread(), Thread.currentThread()), sealer.openedOn.toList())
+        // Its thread gets there late: nothing is decrypted again.
+        queued.forEach { it.run() }
+        assertEquals(2, sealer.openedOn.size)
+        assertTrue(vault.isSet(Addon.TORRENTIO))
+    }
+
+    @Test
+    fun aPageAskingWhileTheWarmUpRunsDecryptsThemItselfAsBefore() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val warmUp = AtomicReference<Thread>()
+        val pageOpens = AtomicInteger()
+        // The warm-up's thread is held in its first decrypt.
+        val slow = object : AddonVault.Sealer {
+            override fun seal(plain: ByteArray) = XorSealer.seal(plain)
+            override fun open(sealed: ByteArray): ByteArray? {
+                if (Thread.currentThread() === warmUp.get()) {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                } else {
+                    pageOpens.incrementAndGet()
+                }
+                return XorSealer.open(sealed)
+            }
+        }
+        val vault = AddonVault(twoLinks(), slow) {}
+        vault.warm { r -> Thread(r).also { warmUp.set(it) }.start() }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        // The page doesn't wait for it: it decrypts them on its own thread, as before.
+        var got: String? = null
+        val page = Thread { got = vault.link(Addon.TORRENTIO)?.reveal() }.apply { start() }
+        page.join(2_000)
+        val answeredMeanwhile = !page.isAlive
+        release.countDown()
+        page.join(5_000)
+        warmUp.get().join(5_000)
+        assertTrue(answeredMeanwhile)
+        assertEquals("https://tio.invalid/FAKEKEY_abcd", got)
+        assertEquals(2, pageOpens.get())
+        // The warm-up ending after changes nothing.
+        assertEquals("https://mf.invalid/FAKECONFIG_wxyz", vault.link(Addon.MEDIAFUSION)?.reveal())
+        assertEquals(2, pageOpens.get())
     }
 
     // ---- This TV ----

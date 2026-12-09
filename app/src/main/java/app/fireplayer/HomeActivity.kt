@@ -329,6 +329,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (updater.offered) updater.check { release -> release?.let { updater.offer(it) } }
         // Normally running since the TV started; the first time after installing, from here.
         TitleService.start(this, prefs.tivimateTitles)
+        // The add-ons' links, decrypted in the background now: the first title page needn't on the main thread.
+        app.fireplayer.vod.sources.AddonVault.of(this).warm(app.fireplayer.vod.sources.AddonChecks.THREAD)
     }
 
     override fun onStart() {

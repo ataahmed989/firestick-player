@@ -710,7 +710,7 @@ class DefaultSourcesRepository(
             val quality = app.getSharedPreferences("quality_seen", Context.MODE_PRIVATE)
             val budgetPrefs = app.getSharedPreferences("fireplayer_sources", Context.MODE_PRIVATE)
             var engine: DefaultSourcesRepository? = null
-            val vault = AddonVault.of(app) { engine?.forget() }
+            val vault = AddonVault.of(app).also { it.changed = { engine?.forget() } }
             val checks = AddonChecks(
                 records = Settings.records(app),
                 links = vault::link,
