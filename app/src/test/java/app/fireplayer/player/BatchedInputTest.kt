@@ -14,8 +14,9 @@ class BatchedInputTest {
 
     private val bytes = Random(7).nextBytes(100_000)
 
-    private fun input(): DefaultExtractorInput {
-        var at = 0
+    /** A connection to the bytes opened at [from]. */
+    private fun input(from: Int = 0): DefaultExtractorInput {
+        var at = from
         // Hands out at most a few bytes at a time, as a network read may.
         val source = DataReader { buffer, offset, length ->
             if (at >= bytes.size) return@DataReader C.RESULT_END_OF_INPUT
@@ -24,7 +25,7 @@ class BatchedInputTest {
             at += n
             n
         }
-        return DefaultExtractorInput(source, 0, bytes.size.toLong())
+        return DefaultExtractorInput(source, from.toLong(), bytes.size.toLong())
     }
 
     @Test fun tinyReadsAndSkipsGiveTheSameBytesAndPositions() {
@@ -94,6 +95,48 @@ class BatchedInputTest {
         assertEquals(C.RESULT_END_OF_INPUT, batched.read(out, 0, 2))
         val threw = try { BatchedInput(input()).apply { skipFully(bytes.size - 1) }.readFully(out, 0, 2); false } catch (e: EOFException) { true }
         assertEquals(true, threw)
+    }
+
+    @Test fun oneRestartedForEachReadHandsOutWhatANewOneWould() {
+        // As the MKV reader uses it near the end of a file: started again for each read and finished after it, on the
+        // same connection or a new one; one read went straight to the connection (a peek), one to the end of the file.
+        val first = input()
+        val batched = BatchedInput(first)
+        val out = ByteArray(50)
+        batched.readFully(out, 0, 10)
+        batched.finish()
+        assertEquals(10L, first.position)
+        batched.restart(first)
+        batched.readFully(out, 0, 20)
+        assertArrayEquals(bytes.copyOfRange(10, 30), out.copyOf(20))
+        batched.peekFully(out, 0, 4)
+        assertArrayEquals(bytes.copyOfRange(30, 34), out.copyOf(4))
+        batched.finish()
+        assertEquals(30L, first.position)
+        // Handed out of a piece again, not straight from the connection: taken from it only when finished.
+        batched.restart(first)
+        batched.readFully(out, 0, 3)
+        assertArrayEquals(bytes.copyOfRange(30, 33), out.copyOf(3))
+        assertEquals(30L, first.position)
+        batched.finish()
+        assertEquals(33L, first.position)
+        // To the end of the file, on a new connection...
+        val end = input(bytes.size - 5)
+        batched.restart(end)
+        batched.readFully(out, 0, 5)
+        assertArrayEquals(bytes.copyOfRange(bytes.size - 5, bytes.size), out.copyOf(5))
+        assertFalse(batched.readFully(out, 0, 1, true))
+        batched.finish()
+        // ...then back on another, after a jump: read on from there, across pieces.
+        val back = input(1_000)
+        batched.restart(back)
+        batched.readFully(out, 0, 50)
+        assertArrayEquals(bytes.copyOfRange(1_000, 1_050), out)
+        batched.skipFully(40_000)
+        batched.readFully(out, 0, 10)
+        assertArrayEquals(bytes.copyOfRange(41_050, 41_060), out.copyOf(10))
+        batched.finish()
+        assertEquals(41_060L, back.position)
     }
 
     @Test fun aReadThatFailsLeavesBaseWhereItWas() {

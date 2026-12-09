@@ -24,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.EOFException
 import java.io.IOException
@@ -1026,6 +1027,38 @@ class SeekableMkvTest {
             at += n
             n
         }
+    }
+
+    // --- The file's last bytes, read in pieces
+
+    /** What this thread has taken from the heap so far, in bytes, as HotSpot counts it; -1 where it isn't counted. */
+    private fun heapTaken(): Long = try {
+        val threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+            .invoke(threads, Thread.currentThread().id) as Long
+    } catch (e: Exception) {
+        -1L
+    }
+
+    @Test
+    fun nearTheEndEachSampleIsReadWithoutANewPiece() {
+        // In a file's last 16 MiB (all of these films) every read is handed out in pieces, and each read is one sample:
+        // a new 16 KiB piece for each came to 70 MB over a 2 Mb/s episode's last 16 MiB. Twice the clusters must take
+        // next to nothing more from the heap than the samples themselves.
+        val short = film(tracksLast = false, pad = 70_000)
+        val long = film(tracksLast = false, pad = 70_000, count = 24)
+        // Everything loaded and run once first.
+        read(short, wrapped())
+        val start = heapTaken()
+        assumeTrue("this JVM doesn't count what a thread takes", start >= 0)
+        read(short, wrapped())
+        val mid = heapTaken()
+        val r = read(long, wrapped())
+        val end = heapTaken()
+        assertEquals(long.videoTimesUs, r.video().times)
+        val samples = long.videoTimesUs.size + long.audioTimesUs.size - short.videoTimesUs.size - short.audioTimesUs.size
+        val each = ((end - mid) - (mid - start)) / samples
+        assertTrue("$each bytes a sample", each < BatchedInput.CHUNK / 8)
     }
 
     // --- The log's "prepared" line

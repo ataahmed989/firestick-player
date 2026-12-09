@@ -93,6 +93,8 @@ private class SeekableMkvExtractor(
     // starts there; -1 when none is pending.
     private var landingPos = -1L
     private val buffer = ByteArray(CHUNK + TAIL)
+    /** Hands out the reads near the end of the file and around its index ([BatchedInput]); null between such stretches. */
+    private var batching: BatchedInput? = null
 
     /** From the video track's DefaultDuration; 0 when the file doesn't say. */
     private var videoFrameRate = 0f
@@ -237,10 +239,14 @@ private class SeekableMkvExtractor(
         // going through every layer below, so it's handed out from big pieces read at once.
         // An index kept elsewhere (before the clusters, as some tools write it) is read in pieces too from just before
         // it, so its keyframes can be taken as it passes ([CueReader]).
+        // The same one does for read after read: near the end each read is one sample, and a new one each time was a new
+        // 16 KiB piece (some 70 MB over a 2 Mb/s episode's last 16 MiB). Let go of in between, not to hold on to a load
+        // that's over.
         val cues = cueReader
         val batched = if (length > 0 && (input.position >= length - IndexCache.TAIL || cues != null && cues.near(input.position))) {
-            BatchedInput(input, cues)
+            batching?.restart(input, cues) ?: BatchedInput(input, cues).also { batching = it }
         } else {
+            batching = null
             null
         }
         if (batched != null) this.input = batched
@@ -1224,13 +1230,14 @@ internal object MkvHeader {
 /**
  * [base], with reads handed out from pieces of [CHUNK] bytes peeked at once: what's handed out is only taken from
  * [base] (from what it already holds) a piece at a time, and at [finish], so [base]'s position is always right to go
- * on from. Anything else asked of it (a peek, a retry position) goes straight to [base] from then on.
+ * on from. Anything else asked of it (a peek, a retry position) goes straight to [base] from then on. The next read
+ * can be handed out by the same one, with the same piece ([restart]).
  */
 @OptIn(UnstableApi::class)
 internal class BatchedInput(
-    private val base: ExtractorInput,
+    private var base: ExtractorInput,
     /** Shown every piece as it's read (and what's read past one): the index's keyframes are taken from them. */
-    private val cues: CueReader? = null,
+    private var cues: CueReader? = null,
 ) : ExtractorInput {
     private val chunk = ByteArray(CHUNK)
     private var chunkLength = 0
@@ -1243,6 +1250,17 @@ internal class BatchedInput(
     fun finish() {
         flush()
         direct = true
+    }
+
+    /** Starts the next read over [base] as a new one would, once this one is [finish]ed: only the piece is kept. */
+    fun restart(base: ExtractorInput, cues: CueReader? = null): BatchedInput {
+        this.base = base
+        this.cues = cues
+        chunkLength = 0
+        taken = 0
+        direct = false
+        ended = false
+        return this
     }
 
     private fun flush() {
