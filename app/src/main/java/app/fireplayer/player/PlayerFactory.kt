@@ -319,7 +319,16 @@ object PlayerFactory {
         // for them in a .ts stream that declares them, which IPTV streams rarely do; these say "look anyway".
         // (HLS streams are already looked at this way by Media3's HLS reader.)
         val extractors = DefaultExtractorsFactory().setTsSubtitleFormats(LIVE_CAPTION_FORMATS)
-        val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty())), extractors)
+        val mediaSources = DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(
+                context,
+                // A plain stream its provider ends is picked up on a new connection at once, unbroken.
+                app.fireplayer.playback.LiveRejoinDataSource.Factory(
+                    app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty()),
+                ),
+            ),
+            extractors,
+        )
             .setLoadErrorHandlingPolicy(LiveErrorPolicy)
         val loadControl = liveLoadControl ?: DefaultLoadControl.Builder()
             // Medium starts after 1.5 s of picture (3 s after a stall) and keeps up to 30 s ahead.
