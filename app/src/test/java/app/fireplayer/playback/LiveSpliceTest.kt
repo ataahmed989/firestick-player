@@ -136,6 +136,33 @@ class LiveSpliceTest {
     }
 
     /**
+     * Held out: on bytes of two to four values (near matches everywhere), across reads of any size and a window
+     * that slides at every read, the place found is always the first whole occurrence of the old end, as a plain
+     * byte-by-byte search finds it.
+     */
+    @Test fun findsTheFirstOccurrenceAsAPlainSearchDoes() {
+        for (seed in 0 until 300) {
+            val r = Random(1_000 + seed)
+            val kinds = 2 + r.nextInt(3)
+            val stream = ByteArray(3_000 + r.nextInt(3_000)) { r.nextInt(kinds).toByte() }
+            val tail = 8 + r.nextInt(40)
+            val end = tail + r.nextInt(stream.size - tail)
+            val from = r.nextInt(end - tail + 1)
+            val s = LiveSplice(tailBytes = tail, windowBytes = 1 + r.nextInt(300))
+            s.feed(stream, 0, end, r)
+            val needle = stream.copyOfRange(end - tail, end)
+            var first = -1
+            for (i in from..stream.size - tail) {
+                if ((0 until tail).all { stream[i + it] == needle[it] }) { first = i; break }
+            }
+            val c = Chunks(stream, at = from, random = r, most = 1 + r.nextInt(500))
+            assertEquals("seed $seed", LiveSplice.Outcome.FOUND, s.find(c::read, Long.MAX_VALUE) { false })
+            assertEquals("seed $seed", (first + tail - from).toLong(), s.again)
+            assertArrayEquals("seed $seed", stream.copyOfRange(first + tail, stream.size), s.rest(c))
+        }
+    }
+
+    /**
      * Held out: an MPEG-TS-like stream whose tables and filler repeat, ending just after a run of them. The old end is
      * found where it really is, not at an earlier run that looks the same.
      */
@@ -178,6 +205,9 @@ class LiveSpliceTest {
         var failNew = false
         /** What a reopened connection serves in place of the channel's (the provider restarted it). */
         var restartWith: ByteArray? = null
+        /** Where in the channel the connection being read fails once (it times out or is reset), if anywhere. */
+        var failAt: Int? = null
+        var failure: IOException = java.net.SocketTimeoutException("timeout")
         private var src = content
         val random = Random(9)
 
@@ -191,7 +221,8 @@ class LiveSpliceTest {
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             if (failNew && opens > 1) throw IOException("reset")
             if (at >= end || at >= src.size) return -1
-            val n = minOf(length, end - at, src.size - at, 1 + random.nextInt(9_000))
+            failAt?.let { if (at >= it) { failAt = null; throw failure } }
+            val n = minOf(length, end - at, src.size - at, 1 + random.nextInt(9_000), (failAt ?: Int.MAX_VALUE) - at)
             System.arraycopy(src, at, buffer, offset, n)
             at += n
             if (at > newest) newest = at
@@ -240,6 +271,78 @@ class LiveSpliceTest {
         assertEquals(7, r.pickUps)
         assertEquals(7, log.count { "picked up on a new connection" in it })
         assertTrue(log.last(), log.last().contains("not picked up") && log.last().contains("HTTP 404"))
+    }
+
+    @Test fun aConnectionThatFailsMidwayIsPickedUpToo() {
+        val content = bytes(2_000_000, 41)
+        val p = Provider(content, burst = 300_000, perConnection = 3_000_000).apply { connect() }
+        p.failAt = 700_000
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        val got = readAll(r)
+        assertArrayEquals("nothing twice, nothing missed", content, got)
+        assertEquals(1, r.pickUps)
+        assertTrue(log[0], log[0].contains("failed after") && log[0].contains("SocketTimeoutException") &&
+            log[0].contains("picked up on a new connection"))
+    }
+
+    @Test fun aFailureThatIsNotPickedUpIsThrownAsBefore() {
+        val content = bytes(1_000_000, 42)
+        val p = Provider(content, burst = 300_000, perConnection = 3_000_000).apply { connect() }
+        val failure = IOException("reset")
+        p.failAt = 400_000
+        p.failure = failure
+        p.refuse = 509
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        val b = ByteArray(9_400)
+        var total = 0
+        try {
+            while (true) total += r.read(b, 0, b.size).also { check(it > 0) }
+        } catch (e: IOException) {
+            assertTrue("the provider's own failure", e === failure)
+        }
+        assertEquals(400_000, total)
+        assertTrue(log.single(), log.single().contains("not picked up") && log.single().contains("HTTP 509"))
+    }
+
+    @Test fun aFailureBeforeTheStreamFlowedIsThrownAtOnce() {
+        val content = bytes(1_000_000, 43)
+        val p = Provider(content, burst = 300_000, perConnection = 3_000_000).apply { connect() }
+        p.failAt = 1_000
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        try {
+            readAll(r)
+            fail("expected the failure")
+        } catch (e: java.net.SocketTimeoutException) {
+            // Too little had come to be found again: the failure is the player's to handle, as before.
+        }
+        assertEquals(1, p.opens)
+        assertTrue(log.isEmpty())
+    }
+
+    @Test fun aFailedReadWhileCancelledIsNotPickedUp() {
+        val content = bytes(1_000_000, 44)
+        val p = Provider(content, burst = 300_000, perConnection = 3_000_000).apply { connect() }
+        p.failAt = 500_000
+        var cancel = false
+        val r = rejoin(p, mutableListOf(), canceled = { cancel })
+        r.opened(live = true)
+        val b = ByteArray(9_400)
+        var total = 0
+        while (total < 500_000) total += r.read(b, 0, b.size)
+        cancel = true
+        try {
+            r.read(b, 0, b.size)
+            fail("expected the failure")
+        } catch (e: java.net.SocketTimeoutException) {
+            // Thrown as it was.
+        }
+        assertEquals(1, p.opens)
     }
 
     @Test fun aStreamThatIsNotLiveEndsAsBefore() {

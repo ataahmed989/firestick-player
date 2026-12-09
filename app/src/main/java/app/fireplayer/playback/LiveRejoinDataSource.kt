@@ -12,7 +12,8 @@ import androidx.media3.datasource.TransferListener
 import java.io.IOException
 
 /**
- * The live player's network source, with a plain live stream picked up where its provider ends it ([LiveRejoin]).
+ * The live player's network source, with a plain live stream picked up where its provider ends it, or where a
+ * connection that was flowing fails ([LiveRejoin]).
  * Only Media3's progressive loader reading a whole stream of unknown length takes part (its requests alone carry
  * [DataSpec.FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN]); an HLS or DASH playlist or piece, and anything of known length, goes
  * to [upstream] untouched. Used on the loading thread only.

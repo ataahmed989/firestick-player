@@ -99,6 +99,7 @@ internal class LiveSplice(private val tailBytes: Int = TAIL_BYTES, private val w
     fun find(read: (ByteArray, Int, Int) -> Int, maxBytes: Long, timeUp: () -> Boolean): Outcome {
         val needle = needle()
         val m = needle.size
+        val skip = skips(needle)
         val buf = ByteArray(windowBytes + m)
         scan = null
         pendingFrom = 0
@@ -120,7 +121,7 @@ internal class LiveSplice(private val tailBytes: Int = TAIL_BYTES, private val w
             val before = filled
             filled += n
             looked += n
-            val at = indexOf(buf, maxOf(0, before - (m - 1)), filled, needle)
+            val at = indexOf(buf, maxOf(0, before - (m - 1)), filled, needle, skip)
             if (at >= 0) {
                 pendingFrom = at + m
                 pendingTo = filled
@@ -142,19 +143,32 @@ internal class LiveSplice(private val tailBytes: Int = TAIL_BYTES, private val w
         return n
     }
 
-    private fun indexOf(hay: ByteArray, from: Int, to: Int, needle: ByteArray): Int {
+    /**
+     * How far a look at [needle] may move on when the byte under its last one is a given value (Horspool's search):
+     * to where that value last occurs in the needle, or past it if it doesn't. Over a channel's varied bytes a look
+     * moves on some hundreds of bytes at a time, rather than byte by byte through the provider's burst.
+     */
+    private fun skips(needle: ByteArray): IntArray {
         val m = needle.size
-        val first = needle[0]
+        val skip = IntArray(256) { m }
+        for (j in 0 until m - 1) skip[needle[j].toInt() and 0xFF] = m - 1 - j
+        return skip
+    }
+
+    /** Where [needle] first lies whole in [hay] at or after [from], before [to]; -1 if it doesn't. */
+    private fun indexOf(hay: ByteArray, from: Int, to: Int, needle: ByteArray, skip: IntArray): Int {
+        val m = needle.size
         val last = needle[m - 1]
         var i = from
         val lastStart = to - m
         while (i <= lastStart) {
-            if (hay[i] == first && hay[i + m - 1] == last) {
-                var k = 1
+            val b = hay[i + m - 1]
+            if (b == last) {
+                var k = 0
                 while (k < m - 1 && hay[i + k] == needle[k]) k++
-                if (k >= m - 1) return i
+                if (k == m - 1) return i
             }
-            i++
+            i += skip[b.toInt() and 0xFF]
         }
         return -1
     }
@@ -172,7 +186,8 @@ internal class LiveSplice(private val tailBytes: Int = TAIL_BYTES, private val w
 /**
  * Picks a plain live stream (MPEG-TS over HTTP) up where its provider dropped it. Some providers end a channel's
  * connection every few seconds to a minute; the player then played out what it had loaded (20-30 s) and reconnected,
- * the picture stopped for 1-2 s each time. Here the same request is made again at once, while that cushion plays:
+ * the picture stopped for 1-2 s each time. Here the same request is made again at once, while that cushion plays
+ * (also when a connection that was flowing goes quiet or is reset):
  * the new connection starts with the provider's burst of its last ~25 s, which holds the bytes the old one ended on
  * ([LiveSplice]); only what follows them is handed on, so the player reads one unbroken stream, nothing twice and
  * nothing missed, and the cushion stays full. When the old end isn't found (or the provider refuses, or it takes too
@@ -228,61 +243,75 @@ internal class LiveRejoin(
         if (length == 0) return 0
         while (true) {
             var n = splice.takePending(buffer, offset, length)
-            if (n == 0) n = feed.read(buffer, offset, length)
+            if (n == 0) {
+                n = try {
+                    feed.read(buffer, offset, length)
+                } catch (e: IOException) {
+                    // A connection that went quiet (the read timed out) or was reset once the stream had flowed: picked
+                    // up the same way; if it can't be, the failure is the player's to handle, as before.
+                    if (!live || canceled() || !splice.findable() || !pickUp(failure(e))) throw e
+                    continue
+                }
+            }
             if (n > 0) {
                 if (live) splice.remember(buffer, offset, n)
                 return n
             }
-            if (n != END || !live || !pickUp()) return n
+            if (n != END || !live || !pickUp(null)) return n
         }
     }
 
-    private fun pickUp(): Boolean {
+    /** Takes the stream up on a new connection after the old one ended, or failed with [failed] (what it threw). */
+    private fun pickUp(failed: String?): Boolean {
         val start = now()
         val ran = (start - since) / 1_000
+        val event = if (failed == null) "the provider ended the stream after $ran s" else "the stream failed after $ran s ($failed)"
         quick = if (splice.run < minRunBytes) quick + 1 else 0
-        if (quick > maxQuick) return gaveUp(ran, "it ended again soon after each new connection")
-        if (!splice.findable()) return gaveUp(ran, "its last bytes can't be told apart")
+        if (quick > maxQuick) return gaveUp(event, "it ended again soon after each new connection")
+        if (!splice.findable()) return gaveUp(event, "its last bytes can't be told apart")
+        // A cancel (Media3 interrupts the loading thread) stays a cancel; a timeout, though an InterruptedIOException
+        // too, is a failure like any other.
         try {
             feed.reopen()
-        } catch (e: InterruptedIOException) {
-            throw e
         } catch (e: IOException) {
-            return gaveUp(ran, "a new connection failed (${what(e)})")
+            if (canceled()) throw e
+            return gaveUp(event, "a new connection failed (${what(e)})")
         }
         val outcome = try {
             splice.find(feed::read, maxScanBytes) {
                 if (canceled()) throw InterruptedIOException("canceled")
                 now() - start >= maxFindMs
             }
-        } catch (e: InterruptedIOException) {
-            throw e
         } catch (e: IOException) {
-            return gaveUp(ran, "the new connection failed (${what(e)})")
+            if (canceled()) throw e
+            return gaveUp(event, "the new connection failed (${what(e)})")
         }
         val read = mb(splice.looked)
         return when (outcome) {
             LiveSplice.Outcome.FOUND -> {
                 pickUps++
                 since = now()
-                say("Live: the provider ended the stream after $ran s; picked up on a new connection in ${since - start} ms " +
+                say("Live: $event; picked up on a new connection in ${since - start} ms " +
                     "(${mb(splice.again)} MB sent again; pick-up $pickUps)")
                 true
             }
-            LiveSplice.Outcome.ENDED -> gaveUp(ran, "the new connection ended after $read MB, before its end")
-            LiveSplice.Outcome.TOO_MUCH -> gaveUp(ran, "its end wasn't in the new connection's first $read MB")
-            LiveSplice.Outcome.TOO_SLOW -> gaveUp(ran, "its end wasn't found within ${maxFindMs / 1_000} s ($read MB read)")
+            LiveSplice.Outcome.ENDED -> gaveUp(event, "the new connection ended after $read MB, before its end")
+            LiveSplice.Outcome.TOO_MUCH -> gaveUp(event, "its end wasn't in the new connection's first $read MB")
+            LiveSplice.Outcome.TOO_SLOW -> gaveUp(event, "its end wasn't found within ${maxFindMs / 1_000} s ($read MB read)")
         }
     }
 
-    /** Leaves the stream to end as before; it isn't picked up again. */
-    private fun gaveUp(ran: Long, why: String): Boolean {
+    /** Leaves the stream to end (or fail) as before; it isn't picked up again. */
+    private fun gaveUp(event: String, why: String): Boolean {
         live = false
-        say("Live: the provider ended the stream after $ran s; not picked up: $why")
+        say("Live: $event; not picked up: $why")
         return false
     }
 
     private fun what(e: IOException) = if (e is Refused) "HTTP ${e.code}" else e.javaClass.simpleName
+
+    /** A failure by its kind alone, as Media3 wraps it (a timeout, a reset): never its message, which may hold an address. */
+    private fun failure(e: IOException): String = (e.cause as? IOException ?: e).javaClass.simpleName
 
     private fun mb(bytes: Long) = "%.1f".format(java.util.Locale.ROOT, bytes / 1_048_576.0)
 

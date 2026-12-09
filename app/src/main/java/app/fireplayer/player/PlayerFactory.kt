@@ -322,7 +322,7 @@ object PlayerFactory {
         val mediaSources = DefaultMediaSourceFactory(
             DefaultDataSource.Factory(
                 context,
-                // A plain stream its provider ends is picked up on a new connection at once, unbroken.
+                // A plain stream its provider ends (or whose connection fails) is picked up on a new connection, unbroken.
                 app.fireplayer.playback.LiveRejoinDataSource.Factory(
                     app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty()),
                 ),
