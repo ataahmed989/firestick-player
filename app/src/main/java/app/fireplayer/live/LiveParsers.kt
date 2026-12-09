@@ -112,7 +112,10 @@ object M3uParser {
         return ParsedPlaylist(groups.values.toList(), channels, parsed.epgUrl)
     }
 
-    private fun norm(s: String) = s.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private fun norm(s: String) = s.trim().lowercase(Locale.ROOT).replace(SPACES, " ")
+
+    // Made once: norm runs for every channel of a playlist.
+    private val SPACES = Regex("\\s+")
 
     private fun firstUnquotedComma(s: String): Int {
         var quoted = false

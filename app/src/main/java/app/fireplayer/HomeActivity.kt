@@ -325,6 +325,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun onStart() {
         super.onStart()
         shellStarted = true
+        // An update downloaded while a film was open (it would have opened over the film): installed now.
+        app.fireplayer.update.Updater.installWaiting(this)
         // Back from a film (or a while away): the snapshot shows at once while the page fills again.
         filmMode.onStart(root)
         behind?.start()

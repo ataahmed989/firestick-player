@@ -219,7 +219,7 @@ object SkipTimes {
             }
         } catch (e: Exception) {
             quietUntil = System.currentTimeMillis() + BACK_OFF_MS
-            Log.w(TAG, "${url.substringBefore('?')} didn't answer: $e")
+            Log.w(TAG, "${url.substringBefore('?')} didn't answer: ${SafeLog.kinds(e)}")
             null
         } finally {
             conn.disconnect()

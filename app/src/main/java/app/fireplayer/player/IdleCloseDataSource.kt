@@ -107,8 +107,17 @@ class IdleCloseDataSource(private val upstream: DataSource, private val idleMs: 
                     scheduleWithFixedDelay({
                         val now = SystemClock.elapsedRealtime()
                         for (source in active) source.closeIfIdle(now)
+                        if (active.isEmpty()) stopIfIdle()
                     }, 200, 200, TimeUnit.MILLISECONDS)
                 }
+        }
+
+        /** None left open (the skip preview has gone): the thread goes rather than wake five times a second for good. */
+        @Synchronized
+        private fun stopIfIdle() {
+            if (active.isNotEmpty()) return
+            watcher?.shutdown()
+            watcher = null
         }
     }
 }

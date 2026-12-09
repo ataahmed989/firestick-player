@@ -100,6 +100,12 @@ class VsyncFix(private val activity: Activity) {
     /** One of the player's renderers, as it's made: video renderers have their frame timing looked after. */
     fun add(renderer: Renderer) {
         if (renderer !is MediaCodecVideoRenderer) return
+        if (!media3Found()) {
+            // A Media3 that moved these: frames are paced as before this fix (judder may come back), and the log says so.
+            if (!warned) Log.w(TAG, "Media3's frame timing isn't where expected; left as it is")
+            warned = true
+            return
+        }
         try {
             val control = CONTROL?.get(renderer) ?: return
             val helper = HELPER?.get(control) ?: return
@@ -231,7 +237,7 @@ class VsyncFix(private val activity: Activity) {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "FirePlayer"
         const val SAMPLES = 31
         const val CHECK_MS = 250L
@@ -258,6 +264,11 @@ class VsyncFix(private val activity: Activity) {
         }
         val DURATION: Field? = HELPER_CLASS?.let { field(it, "vsyncDurationNs") }
         val OFFSET: Field? = HELPER_CLASS?.let { field(it, "vsyncOffsetNs") }
+
+        /** Whether Media3's frame timing is where this looks for it (each field this reads and sets is there). */
+        fun media3Found(): Boolean = CONTROL != null && HELPER != null && DURATION != null && OFFSET != null
+
+        @Volatile private var warned = false
     }
 }
 

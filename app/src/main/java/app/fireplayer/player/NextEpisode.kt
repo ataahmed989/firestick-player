@@ -495,7 +495,7 @@ class NextEpisode(context: Context, private val headers: Map<String, String>) {
             return@runCatching null
         }
         conn.inputStream
-    }.onFailure { Log.i(TAG, "Couldn't ask the provider: $it") }.getOrNull()
+    }.onFailure { Log.i(TAG, "Couldn't ask the provider: ${SafeLog.kinds(it)}") }.getOrNull()
 
     companion object {
         private const val TAG = "FirePlayerNext"

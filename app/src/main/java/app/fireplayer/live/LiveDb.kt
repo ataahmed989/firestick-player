@@ -11,6 +11,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.SystemClock
 import android.util.Log
+import app.fireplayer.player.SafeLog
 import app.fireplayer.profiles.ProfileRules
 import app.fireplayer.profiles.Profiles
 import java.util.concurrent.atomic.AtomicInteger
@@ -440,9 +441,20 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
      */
     fun setEpgStatus(source: String, url: String, status: String, syncedAt: Long?) {
         val v = ContentValues().apply { put("status", status); if (syncedAt != null) { put("url", url); put("last_sync", syncedAt) } }
-        if (writableDatabase.update("epg_status", v, "source = ?", arrayOf(source)) == 0) {
-            v.put("source", source); v.put("programmes", 0); v.put("url", url); if (syncedAt == null) v.put("last_sync", 0L)
-            writableDatabase.insert("epg_status", null, v)
+        val db = writableDatabase
+        if (db.update("epg_status", v, "source = ?", arrayOf(source)) == 0) {
+            val row = ContentValues(v).apply {
+                put("source", source); put("programmes", 0); put("url", url); if (syncedAt == null) put("last_sync", 0L)
+            }
+            // Never insert(): when it fails it logs every value, the guide's address and any login in it among them.
+            // A row made meanwhile by another update is updated instead.
+            try {
+                if (db.insertWithOnConflict("epg_status", null, row, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                    db.update("epg_status", v, "source = ?", arrayOf(source))
+                }
+            } catch (e: android.database.SQLException) {
+                Log.w(TAG, "Guide status not saved (${SafeLog.kinds(e)})")
+            }
         }
         epgChanges.incrementAndGet()
     }
@@ -898,7 +910,8 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
          * what another queued.
          */
         val writes: java.util.concurrent.ExecutorService by lazy {
-            java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerLiveWrites") }
+            // A write that fails (a full disk, say) is logged and dropped, never the app with it.
+            GuardedExecutor(java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerLiveWrites") }, TAG)
         }
 
         fun get(context: Context): LiveDb =

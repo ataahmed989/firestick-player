@@ -19,6 +19,7 @@ import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import app.fireplayer.player.SafeLog
 
 /**
  * Stands between TiviMate and a provider, on this TV only (127.0.0.1:[TitleProxy.PORT]). TiviMate's server address
@@ -112,8 +113,8 @@ class ProxyServer(
                 kind in LINK_KINDS -> "/$kind/…"
                 else -> "/…"
             }
-            val why = e.javaClass.simpleName + (e.message?.let { ": " + it.replace(LINK, "…") } ?: "")
-            Log.i(TAG, "${request.method} $server$what${ACTION.find(query)?.let { " (${it.groupValues[1]})" }.orEmpty()} failed: $why")
+            val why = SafeLog.kinds(e)
+            Log.i(TAG, "${request.method} ${SafeLog.label(server)}$what${ACTION.find(query)?.let { " (${it.groupValues[1]})" }.orEmpty()} failed: $why")
             runCatching { respondText(output, 502, "The provider couldn't be reached.") }
         }
     }
@@ -150,7 +151,7 @@ class ProxyServer(
             val code = conn.responseCode
             val body = body(conn)
             if (code != 200 || body == null) {
-                Log.i(TAG, "$server ${action ?: "account"}: the provider answered $code")
+                Log.i(TAG, "${SafeLog.label(server)} ${action ?: "account"}: the provider answered $code")
                 relay(conn, code, body, output)
                 return
             }
@@ -158,7 +159,7 @@ class ProxyServer(
                 "get_vod_streams", "get_series" -> {
                     val (kind, idKey) = if (action == "get_series") Kind.SHOW to "series_id" else Kind.MOVIE to "stream_id"
                     val (listed, renamed) = list(server, kind, idKey, conn, body, output)
-                    Log.i(TAG, "$server $action: $listed listed, $renamed renamed, ${System.currentTimeMillis() - started} ms")
+                    Log.i(TAG, "${SafeLog.label(server)} $action: $listed listed, $renamed renamed, ${System.currentTimeMillis() - started} ms")
                 }
                 "get_vod_categories" -> categories(server, Kind.MOVIE, conn, body, output)
                 "get_series_categories" -> categories(server, Kind.SHOW, conn, body, output)
@@ -166,7 +167,7 @@ class ProxyServer(
                 "get_series_info" -> info(server, Kind.SHOW, params.getQueryParameter("series_id"), conn, body, output)
                 else -> {
                     relay(conn, code, body, output)
-                    Log.i(TAG, "$server ${action ?: "account"}: ${System.currentTimeMillis() - started} ms")
+                    Log.i(TAG, "${SafeLog.label(server)} ${action ?: "account"}: ${System.currentTimeMillis() - started} ms")
                 }
             }
         } finally {
@@ -207,7 +208,7 @@ class ProxyServer(
         }
         output.flush()
         if (fresh.isNotEmpty()) {
-            Log.i(TAG, "$server: ${fresh.size} new ${kind.name.lowercase()} titles")
+            Log.i(TAG, "${SafeLog.label(server)}: ${fresh.size} new ${kind.name.lowercase()} titles")
             recorder.execute {
                 runCatching { book.record(server, kind, fresh) }.onFailure { Log.w(TAG, "Couldn't record titles: $it") }
                 onNewTitles()
@@ -365,8 +366,6 @@ class ProxyServer(
         val YEAR = Regex("""(19|20)\d{2}""")
         // Only the action goes in the log, never the login around it.
         val ACTION = Regex("""(?:^|&)action=([A-Za-z_]+)""")
-        // A link in an error's message, which can carry the login too.
-        val LINK = Regex("""https?://\S+""")
         // The first part of a video's path that can go in the log; a live channel's may be the account's name instead.
         val LINK_KINDS = setOf("movie", "series", "live", "timeshift")
         val HOP_HEADERS = setOf("host", "connection", "accept-encoding", "content-length", "transfer-encoding", "keep-alive")

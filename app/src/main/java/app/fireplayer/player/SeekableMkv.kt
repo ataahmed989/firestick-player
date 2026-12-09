@@ -269,7 +269,7 @@ private class SeekableMkvExtractor(
         // Without an index, it's left as it was: Media3's error, tried again by the player.
         if (map == null || length <= 0) throw e
         if (recovered >= MAX_RECOVERIES) {
-            Log.w(TAG, "The file doesn't read at byte $at of $length, after $recovered damaged stretches got past", e)
+            Log.w(TAG, "The file doesn't read at byte $at of $length, after $recovered damaged stretches got past (${SafeLog.kinds(e)})")
             throw ParserException.createForMalformedContainer("Damaged at byte $at", e)
         }
         recovered++
@@ -373,11 +373,11 @@ private class SeekableMkvExtractor(
             recovery = null
             val g = good
             if (g == null) {
-                Log.w(TAG, "The file doesn't read at byte $damagedAt of $length, nor at the $tries places after it tried", cause)
+                Log.w(TAG, "The file doesn't read at byte $damagedAt of $length, nor at the $tries places after it tried (${SafeLog.kinds(cause)})")
                 throw ParserException.createForMalformedContainer("Damaged from byte $damagedAt", cause)
             }
             val fromUs = lastSampleUs.takeIf { it != C.TIME_UNSET } ?: jumpedToUs
-            Log.w(TAG, "The file doesn't read at byte $damagedAt of $length (${cause.message}); going on at " +
+            Log.w(TAG, "The file doesn't read at byte $damagedAt of $length (${SafeLog.kinds(cause)}); going on at " +
                 "${g.timeUs / 1000} ms, byte ${g.position} ($tries looks), read to ${fromUs / 1000} ms")
             runCatching { onSkip?.invoke(uri, fromUs, g.timeUs) }
             inner.seek(g.position, g.timeUs)

@@ -46,7 +46,12 @@ class Updater(private val activity: Activity) {
             val latest = runCatching { latest() }
             handler.post {
                 if (gone()) return@post
-                latest.fold({ onResult(it.takeIf { release -> release.versionCode > installedCode() }) }, { onFailed() })
+                latest.fold({
+                    val newer = it.takeIf { release -> release.versionCode > installedCode() }
+                    // Up to date: an update downloaded before (26-30 MB) is no use now.
+                    if (newer == null && waiting == null) runCatching { File(updatesDir(activity), APK).delete() }
+                    onResult(newer)
+                }, { onFailed() })
             }
         }.start()
     }
@@ -97,7 +102,11 @@ class Updater(private val activity: Activity) {
             val result = runCatching { fetch(release.apkUrl) }
             handler.post {
                 if (progress?.isShowing == true && !activity.isDestroyed) runCatching { progress.dismiss() }
-                result.onSuccess { runCatching { install(it) } }.onFailure {
+                result.onSuccess {
+                    // A film started meanwhile (Back hides this, or Update was chosen in the film's own settings): the
+                    // installer would open over it. It opens when Home is back instead ([installWaiting]).
+                    if (app.fireplayer.playback.SpareRoom.filmScreens > 0) waiting = it else runCatching { install(activity, it) }
+                }.onFailure {
                     if (!gone()) tell("The update couldn't be downloaded. Try again later.")
                 }
             }
@@ -105,28 +114,21 @@ class Updater(private val activity: Activity) {
     }
 
     private fun fetch(url: String): File {
-        // Before Android 7 the installer can't read content:// links, so use app-specific external storage.
-        val dir = if (Build.VERSION.SDK_INT >= 24) File(activity.cacheDir, "updates") else activity.externalCacheDir!!
+        val dir = updatesDir(activity)
         dir.mkdirs()
-        val file = File(dir, "FirePlayer.apk")
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 30_000
-        conn.setRequestProperty("User-Agent", "FirePlayer")
-        conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-        return file
-    }
-
-    private fun install(file: File) {
-        val uri = if (Build.VERSION.SDK_INT >= 24) {
-            FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
-        } else {
-            Uri.fromFile(file)
+        val file = File(dir, APK)
+        // Never a part of one left behind: a download that fails takes its file with it.
+        try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("User-Agent", "FirePlayer")
+            conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
         }
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        activity.startActivity(intent)
+        return file
     }
 
     private fun askForInstallPermission() {
@@ -151,5 +153,32 @@ class Updater(private val activity: Activity) {
 
     companion object {
         private const val LATEST_URL = "https://api.github.com/repos/ataahmed989/firestick-player/releases/latest"
+        private const val APK = "FirePlayer.apk"
+
+        /** An update downloaded while a film was open, for Home to install ([installWaiting]). Main thread. */
+        private var waiting: File? = null
+
+        // Before Android 7 the installer can't read content:// links, so app-specific external storage then.
+        private fun updatesDir(activity: Activity): File =
+            if (Build.VERSION.SDK_INT >= 24) File(activity.cacheDir, "updates") else activity.externalCacheDir!!
+
+        /** Home is back: the update downloaded while a film was open goes to the installer now. Main thread. */
+        fun installWaiting(activity: Activity) {
+            val file = waiting ?: return
+            waiting = null
+            if (file.exists()) runCatching { install(activity, file) }
+        }
+
+        private fun install(activity: Activity, file: File) {
+            val uri = if (Build.VERSION.SDK_INT >= 24) {
+                FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
+            } else {
+                Uri.fromFile(file)
+            }
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+        }
     }
 }

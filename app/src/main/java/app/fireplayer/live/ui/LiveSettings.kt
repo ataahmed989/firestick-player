@@ -14,6 +14,7 @@ import app.fireplayer.live.Channel
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.GuideScope
+import app.fireplayer.live.GuardedExecutor
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.LiveSync
 import app.fireplayer.live.Playlist
@@ -57,7 +58,8 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
     private val db = LiveDb.get(activity)
     private val sync = LiveSync.get(activity)
     private val prefs = LivePrefs(activity)
-    private val io = Executors.newSingleThreadExecutor()
+    // A read or write that fails (a full disk, say) is logged and dropped, never the app with it.
+    private val io = GuardedExecutor(Executors.newSingleThreadExecutor(), "FirePlayerLive")
     /**
      * Favorites set in Assign favorites are stored here, never queued behind the settings' reads: the one queue the
      * guide's own stars go through too, so a read after it sees those as well ([LiveDb.writes]).

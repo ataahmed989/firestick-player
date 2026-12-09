@@ -93,8 +93,8 @@ class DefaultVodRepository(
     /** [libraryVersion]: one up per library change. */
     private val libraryVersion = AtomicLong()
 
-    /** Shows whose meta Continue Watching has asked for while the app runs ([showEpisodes]): once each. */
-    private val metaAsked: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Shows whose meta Continue Watching has asked for while the app runs ([showEpisodes]): once each, unless it failed. */
+    private val metaAsked = AskedOnce(META_RETRY_MS)
 
     /**
      * The library; also for later steps (playback records where it stopped with [VodLibrary.recordProgress]). A show's
@@ -898,13 +898,18 @@ class DefaultVodRepository(
     /**
      * A show's episodes for the library's Continue Watching: from its stored meta (in memory, else on disk), as the title
      * page stored it. None stored (never opened here, or trimmed away): null for now, and the meta is fetched once in
-     * the background (once per show while the app runs), the library's listeners then called so the rows work out where
-     * the show goes on. Any thread.
+     * the background (once per show while the app runs, again [META_RETRY_MS] after a fetch that failed), the library's
+     * listeners then called so the rows work out where the show goes on. Any thread.
      */
     private fun showEpisodes(title: Title): List<Episode>? {
         storedMeta(Kind.SERIES, title.id)?.let { return it.value.episodes }
-        if (title.hasImdbId && metaAsked.add(title.id)) {
-            net.execute { if (fetchMeta(Kind.SERIES, title.id) != null) sharedChanged() }
+        if (title.hasImdbId && metaAsked.ask(title.id, clock())) {
+            net.execute {
+                if (fetchMeta(Kind.SERIES, title.id) != null) sharedChanged()
+                // Not answered (asked at the TV's start before the network was up, say): asked again a while later, so
+                // the row doesn't stay on the episode that ended till the app restarts.
+                else metaAsked.failed(title.id, clock())
+            }
         }
         return null
     }
@@ -1661,6 +1666,8 @@ class DefaultVodRepository(
 
     companion object {
         private const val TAG = "FirePlayerVod"
+        /** How long after a failed fetch Continue Watching may ask for a show's episodes again ([showEpisodes]). */
+        private const val META_RETRY_MS = 5 * 60_000L
         private const val PAGES_KEPT = 24
         private const val TITLES_KEPT = 1500
         /** Search answers kept in memory (both kinds of the last few queries). */

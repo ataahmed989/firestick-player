@@ -216,6 +216,7 @@ object PlayerFactory {
      * shows the nearest keyframe, and never plays sound or subtitles. It loads only while [allowLoading] says so.
      */
     fun buildPreview(context: Context, headers: Map<String, String>, allowLoading: () -> Boolean): ExoPlayer {
+        SafeLog.installForMedia3()
         // The film's own player tells the log how its file is laid out; the preview, opening the same file, doesn't.
         val extractors = SeekableMkvExtractorsFactory(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true), logs = false)
         // Where the provider sent the film is the film's to change: the preview being turned away says nothing about it.
@@ -300,6 +301,8 @@ object PlayerFactory {
          */
         audioFocus: Boolean = true,
     ): ExoPlayer {
+        // Media3's own lines name no server or address (its usual logger prints whole causes).
+        SafeLog.installForMedia3()
         val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent ?: "FirePlayer/2.0 (Linux; Android) ExoPlayer")
@@ -404,6 +407,7 @@ object PlayerFactory {
         rateMbps: Double = 0.0,
         lineMbps: Double = 0.0,
     ): Built {
+        SafeLog.installForMedia3()
         IndexCache.dir = context.cacheDir
         val serverSwitch = ServerSwitch()
         val dataSourceFactory = dataSourceFactory(

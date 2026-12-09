@@ -24,6 +24,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import app.fireplayer.player.SafeLog
 
 /**
  * Gives TiviMate its films and shows under their English names, as "The Matrix (1999) [4K]", for every playlist whose
@@ -155,7 +156,7 @@ class TitleService : Service() {
             if (batches++ % PROGRESS_EVERY == 0 || batch.isEmpty()) {
                 // A playlist taken out of TiviMate: its English names go too.
                 runCatching { book.gone(now()) }.getOrNull()?.forEach { server ->
-                    Log.i(TAG, "$server hasn't been asked about for a week: its titles are forgotten")
+                    Log.i(TAG, "${SafeLog.label(server)} hasn't been asked about for a week: its titles are forgotten")
                     runCatching { book.forget(server) }
                 }
                 logProgress()
@@ -184,10 +185,10 @@ class TitleService : Service() {
                         }
                         book.failed(w, now())
                     } catch (e: IOException) {
-                        if (!slowDown.getAndSet(true)) Log.i(TAG, "Couldn't reach TMDB: $e")
+                        if (!slowDown.getAndSet(true)) Log.i(TAG, "Couldn't reach TMDB: ${SafeLog.kinds(e)}")
                         book.failed(w, now())
                     } catch (e: Exception) {
-                        Log.w(TAG, "Couldn't match \"${w.raw}\": $e")
+                        Log.w(TAG, "Couldn't match \"${w.raw}\": ${SafeLog.kinds(e)}")
                         book.answered(w, null, now())
                     }
                 }
@@ -266,7 +267,7 @@ class TitleService : Service() {
                     TitleFiles.writeOn(app, true)
                     runCatching {
                         if (Build.VERSION.SDK_INT >= 26) app.startForegroundService(intent) else app.startService(intent)
-                    }.onFailure { Log.w(TAG, "Couldn't start: $it") }
+                    }.onFailure { Log.w(TAG, "Couldn't start: ${SafeLog.kinds(it)}") }
                 } else {
                     runCatching { app.stopService(intent) }
                     TitleFiles.writeOn(app, false)
@@ -280,7 +281,7 @@ class TitleService : Service() {
             val intent = Intent(context, TitleService::class.java)
             runCatching {
                 if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
-            }.onFailure { Log.w(TAG, "Couldn't start: $it") }
+            }.onFailure { Log.w(TAG, "Couldn't start: ${SafeLog.kinds(it)}") }
         }
 
         /** The server and its [Starter] switched on or off in the app's manifest (only when that changes it). */
@@ -304,7 +305,7 @@ class TitleService : Service() {
         fun checkNow(context: Context, on: Boolean) {
             if (!on) return
             runCatching { context.startService(Intent(context, TitleService::class.java).setAction(ACTION_CHECK)) }
-                .onFailure { Log.w(TAG, "Couldn't ask for a check: $it") }
+                .onFailure { Log.w(TAG, "Couldn't ask for a check: ${SafeLog.kinds(it)}") }
         }
 
         /** How often the player notes that it is on, and how long without a note the server takes it as stopped. */

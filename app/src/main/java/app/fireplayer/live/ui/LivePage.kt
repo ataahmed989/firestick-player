@@ -20,6 +20,7 @@ import app.fireplayer.live.Channel
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.GuideScope
+import app.fireplayer.live.GuardedExecutor
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSearch
@@ -349,7 +350,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (loaded) overlay?.logosChanged()
         logLogos()
     }.also { LogoCache.useDisk(ctx) }
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerGuide").apply { priority = Thread.NORM_PRIORITY - 1 } }
+    // A read or write that fails (a full disk, say) is logged and dropped, never the app with it.
+    private val io = GuardedExecutor(Executors.newSingleThreadExecutor { r -> Thread(r, "FirePlayerGuide").apply { priority = Thread.NORM_PRIORITY - 1 } }, "FirePlayerLive")
     /**
      * The viewer's own changes (favorites, groups) are stored here, not queued behind the guide's reads: the queue the
      * settings windows' stars go through too, so Assign favorites opened from here sees a star set a moment before.

@@ -125,6 +125,7 @@ import app.fireplayer.player.ServerSwitch
 import app.fireplayer.player.ThreadBeat
 import app.fireplayer.player.TitleInfo
 import app.fireplayer.player.TwoRanges
+import app.fireplayer.player.SafeLog
 import app.fireplayer.player.VsyncFix
 import app.fireplayer.player.Hdr10PlusGate
 import app.fireplayer.player.Hdr10PlusLatch
@@ -3420,7 +3421,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val showId = g.tmdbId
         io.execute {
             val answer = runCatching { tmdb.isSeriesFinale(showId, endSeason, endNumber) }
-                .onFailure { android.util.Log.w("FirePlayerEnd", "Couldn't ask TMDB about the show's end", it) }.getOrNull()
+                .onFailure { android.util.Log.w("FirePlayerEnd", "Couldn't ask TMDB about the show's end (${SafeLog.kinds(it)})") }.getOrNull()
             handler.post { if (finaleFor == key) finaleKnown = answer }
         }
         return null
@@ -3645,7 +3646,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                     val id = fixed ?: sureFilmTmdb(entry)
                     if (id > 0) tmdb.ids(id, false)?.let { SkipTimes.find(app, it.imdb, null, null, duration, it.runtime, sync) } else null
                 }
-            }.onFailure { android.util.Log.w("FirePlayerSegments", "Look-up failed", it) }.getOrNull()
+            }.onFailure { android.util.Log.w("FirePlayerSegments", "Look-up failed (${SafeLog.kinds(it)})") }.getOrNull()
             // From the add-ons the databases come first: their answers are mostly on disk by now (asked while the
             // sources were found, SkipTimes.warm), so Skip intro is ready before the file's own chapters have been read
             // over a second connection, which then take their place where they say more.
@@ -6119,7 +6120,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val app = applicationContext
         thread(name = "FirePlayerGuide", isDaemon = true, priority = Thread.MIN_PRIORITY) {
             val made = runCatching { ShowGuide.build(app, key, portal, found, tmdb, matchFixes, bookShowTmdb(uri, found.seriesId)) }
-                .onFailure { android.util.Log.w("FirePlayerGuide", "Couldn't make the show's guide", it) }
+                .onFailure { android.util.Log.w("FirePlayerGuide", "Couldn't make the show's guide (${SafeLog.kinds(it)})") }
                 .getOrNull()
             handler.post {
                 if (isFinishing || made == null) return@post
@@ -8297,7 +8298,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     private fun updatePictureReading() {
         if (!::pictureText.isInitialized) return
-        pictureText.showTrack(if (styler.keepEmbedded) null else readablePictureTrack()?.id)
+        val track = if (styler.keepEmbedded) null else readablePictureTrack()?.id
+        pictureText.showTrack(track)
+        // None read as text now (another track, or subtitles off): the reader and its models go until one is again.
+        if (track == null) pictureText.trimIdle()
     }
 
     /**
