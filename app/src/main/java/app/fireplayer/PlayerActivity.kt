@@ -5785,6 +5785,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         last.language?.lowercase()?.substringBefore('-')?.takeIf { it in SEARCH_LANGUAGES }?.let { findLanguage = it }
         android.util.Log.i(LIKE_LAST_TAG, "like last episode's: looking for one like ${last.release}" +
             (last.uploader?.let { " by $it" } ?: "") + " (${mode.label.lowercase()})")
+        // One may be put on in a moment: auto sync reads the film's own subtitles meanwhile, so it lines up at once.
+        autoSync.expectFile(last.language)
         runSearch(entry) { found -> likeLastFound(entry, found) }
     }
 
@@ -7895,6 +7897,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private fun openFindPanel() {
         val entry = entries.getOrNull(player?.currentMediaItemIndex ?: 0) ?: return
         setUpFind(entry)
+        // A downloaded file may be put on: auto sync reads the film's own subtitles meanwhile, so it lines up at once.
+        if (::autoSync.isInitialized) autoSync.expectFile(searchLanguage())
         renderFindPanel(entry)
     }
 
@@ -8166,6 +8170,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val lastDelay = ranked.like?.let { pick -> currentEntry()?.let { likeLastNow(it) }?.let { LikeLast.startDelay(it, pick) } }
         findStatus = "Downloading…"
         if (panel.isOpen) panel.refresh()
+        if (::autoSync.isInitialized) autoSync.expectFile(r.language)
         val dir = downloadDir().apply { mkdirs() }
         val length = player?.duration?.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
         io.execute {
