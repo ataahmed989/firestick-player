@@ -6,8 +6,8 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Choreographer
 import android.view.Gravity
+import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -323,19 +323,6 @@ class VodPage(
     private var serviceFeedSet = false
     /** Where the viewer was when this page was let go of before ([PagePlace]): its rows' cards, taken as they show. */
     private val placeBefore: PagePlace = place ?: PagePlace.none()
-
-    /**
-     * The opening frame holds only the rows on screen ([FirstFrame]): the others' cards go in right after it, a row a
-     * frame (a page made again opens at its last row, [placeBefore]). Building every row's cards at once made the first
-     * open of a page stall for a few frames.
-     */
-    private val firstFrame = FirstFrame<TitleRow>()
-    private var firstFrameArmed = false
-    private val nextWaiting: Choreographer.FrameCallback = Choreographer.FrameCallback {
-        if (released) return@FrameCallback
-        firstFrame.next()?.forEach { it.run() }
-        if (!firstFrame.isEmpty) Choreographer.getInstance().postFrameCallback(nextWaiting)
-    }
     /** The row to be the chosen one again as it shows; null once it has (or the viewer chose another first). */
     private var placeRow: String? = placeBefore.lastRow
     /** That row has shown: the page stands at it as the rows come in, until the viewer moves ([onRowsMoved]). */
@@ -553,25 +540,8 @@ class VodPage(
         if (!shown && detailsFirst) openOnDetails = true
         shown = true
         root.visibility = View.VISIBLE
-        armFirstFrame()
         resume()
     }
-
-    /** The page's first frame: this frame's callbacks come before it's drawn, the next frame's after. */
-    private fun armFirstFrame() {
-        if (firstFrame.drawn || firstFrameArmed) return
-        firstFrameArmed = true
-        val choreographer = Choreographer.getInstance()
-        choreographer.postFrameCallback {
-            choreographer.postFrameCallback {
-                firstFrame.markDrawn()
-                if (!released && !firstFrame.isEmpty) nextWaiting.doFrame(0L)
-            }
-        }
-    }
-
-    /** Where the page opens: at the row chosen last before it was let go of ([placeBefore]), else at the top. */
-    private val opensAt: Int by lazy { rows.indexOfFirst { it.spec.key == placeBefore.lastRow }.coerceAtLeast(0) }
 
     /** Another tab: hidden; the title pages, See all and the small window close, its pictures go. */
     fun hide() {
@@ -615,8 +585,6 @@ class VodPage(
     }
 
     fun release() {
-        firstFrame.clear()
-        Choreographer.getInstance().removeFrameCallback(nextWaiting)
         dropCarry(animate = false)
         pause()
         stopTopRightFrames()
@@ -1622,16 +1590,7 @@ class VodPage(
             }
         } else {
             // One more than shown: whether there are more than 15 (a library row's See all).
-            val answer: (List<Card>, Boolean) -> Unit = { cards, fresh ->
-                if (!released && gen == row.generation) {
-                    // Off screen before the page's first frame (or behind an answer that is): right after it.
-                    if (firstFrame.waits(row, rows.indexOf(row), opensAt, shown && !search)) {
-                        firstFrame.add(row, Runnable { if (!released && gen == row.generation) onCards(row, cards, fresh) })
-                    } else {
-                        onCards(row, cards, fresh)
-                    }
-                }
-            }
+            val answer: (List<Card>, Boolean) -> Unit = { cards, fresh -> if (!released && gen == row.generation) onCards(row, cards, fresh) }
             // Made ahead and not seen yet: what it loads isn't kept in the repository's memory (it goes with the page).
             if (madeAhead) r.loadAhead(row.spec, ROW_CARDS + 1, answer) else r.load(row.spec, 0, ROW_CARDS + 1, answer)
         }
