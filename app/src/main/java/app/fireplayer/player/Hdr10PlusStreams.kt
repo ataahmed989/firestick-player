@@ -39,6 +39,9 @@ class Hdr10PlusStreams(private val copies: Copies = Copies.NONE) {
     /** This stream has HDR10+. */
     val found: Boolean get() = watch.found
 
+    /** This stream's HDR10+ goes to the decoder as it is: found, and not hidden for the TV, the setting or the film. */
+    val passing: Boolean get() = watch.found && !watch.masking
+
     /**
      * The next film or episode's samples come from here on (the film at [link], its video [track]): looked at afresh,
      * but for what was found of the same copy before. Once a stream, never per frame.

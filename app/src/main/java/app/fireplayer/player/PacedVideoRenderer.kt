@@ -1,6 +1,7 @@
 package app.fireplayer.player
 
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -46,7 +47,9 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer.CodecMaxValues
  *
  * It also keeps HDR10+ from the decoder while the TV isn't to get it ([hdr10Plus], [Hdr10PlusMask]), and for a whole
  * film whose HDR10+ would make the TV's picture flash ([Hdr10PlusWatch]): each film or episode's findings its own
- * ([Hdr10PlusStreams]), the next one's read ahead never the one on screen's.
+ * ([Hdr10PlusStreams]), the next one's read ahead never the one on screen's. At a jump, where the 4K Max's HEVC decoder
+ * has been given the film's HDR10+, the decoder is made afresh rather than flushed, as a flushed one stops handing
+ * HDR10+ on ([Hdr10PlusRenew]); the pacing goes on as after any jump.
  *
  * And it gives a Dolby Vision profile 7 track to the HEVC decoder, as its HDR10 base layer, when none of this TV's
  * Dolby Vision decoders takes profile 7 ([DvBaseLayer]; [selector] is the one the renderer was built with). The track's
@@ -103,6 +106,10 @@ class PacedVideoRenderer(
     /** The Dolby Vision format whose base layer the log last told of, and how many Dolby Vision decoders the TV has. */
     private var told: Format? = null
     private var dvDecoders = 0
+    /** Whether the decoder is made afresh at a jump, where a flushed one would lose the film's HDR10+. */
+    private val renew = Hdr10PlusRenew()
+    /** When the decoder was released at a jump for [renew] (elapsed realtime), until the next one is made; else 0. */
+    private var renewingSinceMs = 0L
 
     private val rendered = MediaCodecAdapter.OnFrameRenderedListener { _, _, nanoTime ->
         val periodNs = vsync.tvPeriodNs
@@ -124,7 +131,10 @@ class PacedVideoRenderer(
         initializationDurationMs: Long,
     ) {
         super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs)
-        pacer.reset()
+        val renewed = renewingSinceMs != 0L
+        // Made afresh at a jump ([renew]): the screen and the TV's refreshes are the same, so the pacer goes on as after
+        // any jump. Any other new decoder starts it again.
+        if (!renewed) pacer.reset()
         gaps.reset()
         firstSent = false
         hevc = Hdr10PlusMask.hevcStream(codecInfo?.mimeType, codecInputFormat?.codecs)
@@ -135,6 +145,12 @@ class PacedVideoRenderer(
         addedToDv = dvOnHevc && input != null &&
             Hdr10PlusWatch.addedToDv(true, DvBaseLayer.profileOf(input.codecs), DvBaseLayer.baseSignal(input))
         plus.decoder(codecInfo?.mimeType)
+        renew.decoderStarted(Hdr10PlusRenew.affects(name, Build.MODEL))
+        if (renewed) {
+            Log.i(TAG, "HDR10+ after a jump: the HEVC decoder made afresh in " +
+                "${SystemClock.elapsedRealtime() - renewingSinceMs} ms (a flushed one stops handing HDR10+ on)")
+            renewingSinceMs = 0L
+        }
         dvHidden = false
         // Tunnelled playback has Media3's own listener, and Media3 its own timing; the film never plays tunnelled here.
         if (getConfiguration().tunneling) return
@@ -160,13 +176,26 @@ class PacedVideoRenderer(
     override fun onEnabled(joining: Boolean, mayRenderStartOfStream: Boolean) {
         super.onEnabled(joining, mayRenderStartOfStream)
         firstSent = false
+        renewingSinceMs = 0L
     }
 
+    /**
+     * A jump. Where the film's HDR10+ goes to a decoder that would lose it once flushed ([renew]), that decoder is
+     * released before Media3 would flush it, and made afresh after, the way Media3 does it for a decoder that can't take
+     * a new surface: the jump's samples, from its keyframe, go to the new one. Media3 makes it at its next render
+     * instead where it can't be made yet (no surface).
+     */
     override fun onPositionReset(positionUs: Long, joining: Boolean) {
+        val afresh = renew.jumped(decoder = codec != null, passing = plus.passing && hdr10Plus.why == Hdr10PlusWatch.PASS)
+        if (afresh) {
+            renewingSinceMs = SystemClock.elapsedRealtime()
+            releaseCodec()
+        }
         super.onPositionReset(positionUs, joining)
         // A jump: the frames after it don't follow on from those before.
         gaps.reset()
         firstSent = false
+        if (afresh) maybeInitCodecOrBypass()
     }
 
     override fun onProcessedStreamChange() {
@@ -199,8 +228,11 @@ class PacedVideoRenderer(
 
     override fun handleMessage(messageType: Int, message: Any?) {
         super.handleMessage(messageType, message)
-        // A new surface: Media3 waits for the first frame on it.
-        if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT) firstSent = false
+        // A new surface: Media3 waits for the first frame on it, and a decoder made for it starts the pacer again.
+        if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT) {
+            firstSent = false
+            renewingSinceMs = 0L
+        }
     }
 
     override fun renderOutputBufferV21(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long, releaseTimeNs: Long) {
@@ -241,6 +273,7 @@ class PacedVideoRenderer(
         val data = buffer.data
         if (hevc && data != null && !buffer.isEncrypted) {
             plus.sample(data, hdr10Plus.why, addedToDv)?.let { Log.i(TAG, it) }
+            renew.sampleQueued(plus.passing)
             // The last minute's HDR10+, asked every few seconds of a film that has it.
             if (plus.found && (++plusFrames and 127) == 0) {
                 plus.summary(SystemClock.elapsedRealtime())?.let { Log.i(TAG, it) }
