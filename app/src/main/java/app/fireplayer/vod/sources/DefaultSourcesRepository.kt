@@ -17,6 +17,7 @@ import app.fireplayer.player.CopyHealth
 import app.fireplayer.player.CopyLanguage
 import app.fireplayer.player.FilmRoom
 import app.fireplayer.player.MediaSpec
+import app.fireplayer.player.TvWatch
 import app.fireplayer.vod.Addon
 import app.fireplayer.vod.AddonSettings
 import app.fireplayer.vod.AddonState
@@ -751,8 +752,10 @@ class DefaultSourcesRepository(
                 online = online,
             )
             val vod = VodRepositories.repository(app)
+            // Merging and ranking's thread; This TV's own checks read the TV on it too (a few calls, now and then).
+            val work = Executors.newSingleThreadExecutor(VodRepositories.threads("FirePlayerSourcesRank", Process.THREAD_PRIORITY_BACKGROUND))
             val tv = ThisTvReader(app, app.getSharedPreferences(ThisTvReader.FILE, Context.MODE_PRIVATE), System::currentTimeMillis,
-                Settings.of(app))
+                Settings.of(app), loop = loop, background = work, elapsed = SystemClock::elapsedRealtime)
             val viewer = Prefs(app)
             val made = DefaultSourcesRepository(
                 addons = vault,
@@ -781,7 +784,7 @@ class DefaultSourcesRepository(
                 moves = ImaxMoves(Settings.records(app)) { SettingsWriter.shared.flush(it) },
                 main = loop,
                 io = Executors.newFixedThreadPool(3, VodRepositories.threads("FirePlayerSources", Process.THREAD_PRIORITY_BACKGROUND)),
-                work = Executors.newSingleThreadExecutor(VodRepositories.threads("FirePlayerSourcesRank", Process.THREAD_PRIORITY_BACKGROUND)),
+                work = work,
                 elapsed = SystemClock::elapsedRealtime,
                 wall = System::currentTimeMillis,
                 online = online,
@@ -795,6 +798,9 @@ class DefaultSourcesRepository(
             // A new plan for this TV (Settings › This TV): the lists kept in memory rank again; and as a title's own
             // language becomes known.
             tv.onChanged = { loop.post { made.rerank() } }
+            // The TV is followed from now on (its display, its sound route, the app coming back to the front), so
+            // a TV changed while the app ran, or while it wasn't running, is found without Check again.
+            handler.post { tv.follow(TvWatch.of(app), work) }
             vod.setOnOriginalLanguage { made.languageLearnt() }
             watchNetwork(connectivity, loop) { made.forget() }
             return made
