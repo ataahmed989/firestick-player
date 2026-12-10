@@ -13,6 +13,8 @@ val bench = providers.gradleProperty("bench").orNull?.toBoolean() == true
 val benchId = providers.gradleProperty("benchId").orNull?.takeIf { bench && it.isNotEmpty() }?.also {
     require(it.matches(Regex("[a-z][a-z0-9]*"))) { "benchId: lower-case letters and digits, starting with a letter" }
 }
+// The release build's R8 stages (see buildTypes.release): fireplayer.r8.<stage>=true in gradle.properties.
+fun r8(stage: String): Boolean = providers.gradleProperty("fireplayer.r8.$stage").orNull?.toBoolean() == true
 
 android {
     namespace = "app.fireplayer"
@@ -55,7 +57,14 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8, one stage per switch in gradle.properties, so any stage can be turned off alone to find a fault:
+            // shrink (R8 itself), optimize and obfuscate (both need shrink), resources (resource shrinking, needs shrink).
+            // r8/rules.pro holds only the audited rules; mapping.txt and R8's reports go with each CI build.
+            isMinifyEnabled = r8("shrink")
+            isShrinkResources = r8("shrink") && r8("resources")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "r8/rules.pro")
+            if (!r8("optimize")) proguardFiles("r8/no-optimize.pro")
+            if (!r8("obfuscate")) proguardFiles("r8/no-obfuscate.pro")
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
