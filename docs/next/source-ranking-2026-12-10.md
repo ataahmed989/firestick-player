@@ -115,10 +115,29 @@ checked on screen first.
 
 - The title page's frames vary from run to run on every build (1.0.457: 33–84% janky); ranking runs on its own
   background thread (`FirePlayerSourcesRank`), not the main one.
-- RSS on the title page read 183–190 MB on 1.0.460 against 162 MB in the release's single run. With the Sources
-  window open the whole Java heap was 23.5 MB (native heap 76 MB and graphics 81 MB: decoded pictures), so the ranking
-  data can't account for 20 MB; but the release couldn't be run again (no downgrade without uninstalling). Not fully
-  verified.
+- RSS on the title page first read 183–190 MB on 1.0.460 against 162 MB in the release's single run, but that run's
+  reading was on an episode page, not the series' title page: not the same screen. Checked again the same evening with
+  one walk on each build (Avatar: Fire and Ash, 4K HDR10+): a cold start; the title page from its Continue card; its
+  Sources (845 copies), a page down, back; the title page opened again 3 times; 60 s of the film (no seek), back.
+  `main` (1.0.461) and this branch (1.0.462) were both CI builds installed as updates just before their runs, with the
+  same compile state (speed-profile, at install); 1.0.460, installed hours before, was run too. RSS, MB:
+
+  | | main 1.0.461 (2 runs) | branch 1.0.462 (2 runs) | branch 1.0.460 (2 runs) |
+  |---|---|---|---|
+  | Home after a cold start | 152, 152 | 147, 182* | 153, 164 |
+  | Title page, 5 s after it opens | 249, 219 | 235, 225 | 220, 221 |
+  | Title page after its Sources | 178, 177 | 172, 185* | 182, 188 |
+  | Home after 3 more title page visits | 191, 188 | 183, 196* | 195, 199 |
+  | Back on the title page after 60 s of the film | 107, 115 | 103, 117 | 113, 119 |
+
+  \* That run's start had the Live TV refresh working (15 s of CPU, a 31 MB Java heap at Home).
+  - PSS with the Sources window just closed: Java 12.4–14.7 MB, native 59.5–61.5 MB, graphics 73.1–73.7 MB on every
+    build. 1.0.460's higher totals were in code and system pages (install state), not in what the app holds.
+  - Each title page visit (open, back) adds about 5 MB of RSS on every build (native and graphics: pictures and their
+    textures), and the film's start lets it all go (103–119 MB after the film on every build). Whether it levels off
+    after many more visits without a film wasn't run.
+  - The film on every build: 0 dropped frames in 60 s, an 85 MiB film buffer, the same memory steps, and HDR10+ on
+    every frame of the decoder's output.
 - The series' Sources list and its Best were the same on both builds: none of its copies falls under a changed rule.
 - No crash or FirePlayer error in the session's log.
 - How the baseline came to be the release: the walk on the 1.0.457 test build landed on FirePlayer's own update offer
