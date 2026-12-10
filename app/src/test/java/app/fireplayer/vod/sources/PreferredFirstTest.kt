@@ -63,9 +63,11 @@ class PreferredFirstTest {
         val capped = plan.copy(maxMbps = 40)
         val ranked = SourceRank.rank(listOf(c60, c35), input(plan = capped))
         assertEquals(listOf("k1", "k2"), ranked.map { it.key })
+        // An explicit limit is a hard one: never picked by itself (still there to play by hand).
         val over = ranked.first { it.key == "k2" }
-        assertEquals(TvFit.LIKELY_NOT, over.fit)
+        assertEquals(TvFit.RULED_OUT, over.fit)
         assertEquals("Over your 40 Mb/s limit", over.warning)
+        assertFalse(over.eligible)
     }
 
     @Test
@@ -92,7 +94,7 @@ class PreferredFirstTest {
         val p5 = c60.copy(facts = c60.facts.copy(hdr = setOf(Hdr.DOLBY_VISION), dvProfile = 5))
         val ranked = SourceRank.rank(listOf(p5, c35), input())
         assertEquals(listOf("k1", "k2"), ranked.map { it.key })
-        assertEquals(TvFit.LIKELY_NOT to SourceRank.NEEDS_DV, ranked.first { it.key == "k2" }.let { it.fit to it.warning })
+        assertEquals(TvFit.RULED_OUT to SourceRank.NEEDS_DV, ranked.first { it.key == "k2" }.let { it.fit to it.warning })
         // Taller than the TV shows.
         val tall = plan.copy(topHeight = 1080)
         assertEquals(TvFit.LIKELY_NOT, SourceRank.fit(c60.facts, tall, null).first)

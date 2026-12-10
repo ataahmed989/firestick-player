@@ -304,7 +304,11 @@ object SourcesModel {
     fun reason(best: PlaybackSource, list: SourceList): String {
         val why = why(best, list)
         val quality = PlayRules.quality(best, film(list))
-        val hdr = PlayRules.hdrWords(if (why != null) best.facts.copy(hdr = why.hdr) else SourceRank.asPlayedHere(best.facts, best.measured))
+        // The HDR this TV shows of it, as the engine said it ([BestWhy.hdr]), else as its row says it for the list's plan.
+        val shown = why?.hdr ?: SourceRank.asPlayedHere(best.facts, best.measured).let { f ->
+            list.plan?.takeUnless { SourceRank.dv8Unmeasured(f, it) }?.let { SourceRank.shownHdr(f, it) } ?: f.hdr
+        }
+        val hdr = PlayRules.hdrWords(best.facts.copy(hdr = shown))
         val warning = best.warning?.takeIf { best.fit == TvFit.LIKELY_NOT }?.let { "⚠ $it" }
         return listOfNotNull(quality, hdr, PlayRules.kind(best.facts.origin), stateOf(best), warning, ahead(best, list, why)).joinToString(" · ")
     }
@@ -413,13 +417,13 @@ object SourcesModel {
             out += "Dolby Vision" to "Profile $p$how"
         }
         val stated = listOfNotNull(f.audio, f.channels).joinToString(" ").ifEmpty { null }
-        // The track a play here heard ("DD+ 5.1 · measured here"), over the add-ons' words, as the row's sound word and
-        // ranking take it.
-        val measuredSound = spec?.takeIf { it.audioCodec != null }?.soundLine()
+        // The track a play here heard ("DD+ 5.1 · measured here") when the add-ons' words say otherwise or nothing, as the
+        // row's sound word and ranking take it.
+        val heardOther = spec?.takeIf { it.audioCodec != null }?.soundLine()?.takeIf { it != stated }
         val heard = PlayRules.soundWord(s, plan)
-        val atmos = if (measuredSound != null) spec?.atmos == true else f.audio?.contains(PlayRules.ATMOS) == true
+        val atmos = if (heardOther != null) spec?.atmos == true else f.audio?.contains(PlayRules.ATMOS) == true
         val atmosLost = atmos && heard != PlayRules.ATMOS && plan != null
-        val sound = measuredSound?.let { "$it · measured here" } ?: stated
+        val sound = heardOther?.let { "$it · measured here" } ?: stated
         out += "Sound" to ((sound ?: "Not stated") + if (atmosLost) " · heard here as ${heard ?: "sound"}: Atmos not kept on this TV" else "")
         // The file's size and average rate as a play here measured them, else the add-ons' (a season pack's total never as
         // the file's: its share estimated, or the pack's own said as such).

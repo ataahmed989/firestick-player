@@ -238,6 +238,7 @@ class SeasonPackTest {
         assertNull(other.facts.sizeBytes)
         assertNull(other.warning)
         assertNotEquals(TvFit.LIKELY_NOT, other.fit)
+        assertNotEquals(TvFit.RULED_OUT, other.fit)
     }
 
     @Test
@@ -408,6 +409,7 @@ class SeasonPackTest {
         assertNull(e7.measured)
         assertEquals(amenE7Bytes, e7.facts.sizeBytes)
         assertNotEquals(TvFit.LIKELY_NOT, e7.fit)
+        assertNotEquals(TvFit.RULED_OUT, e7.fit)
         val e6Row = ranked(measured, e6).holding(ha)
         assertEquals(amenBytes, e6Row.measured?.spec?.sizeBytes)
         assertNull(e6Row.warning)
@@ -471,9 +473,10 @@ class SeasonPackTest {
         val dvRow = rowOf(SourceFixtures.mediaFusion(ha, fileIdx = null), dvPlayed)
         assertTrue(Hdr.DOLBY_VISION in SourceRank.asPlayedHere(dvRow.facts, dvRow.measured).hdr)
         assertNull(SourcesModel.details(dvRow, plan, film = true) { "Nov 26" }.toMap()["Dolby Vision"])
-        // Its own: played as its HDR10 base layer here.
+        // Its own: played as its HDR10 base layer here (the file stays Dolby Vision; this TV shows its HDR10).
         val dvOwn = rowOf(SourceFixtures.mediaFusion(ha, fileIdx = null), dvPlayed.copy(spec = dvPlayed.spec!!.copy(sizeBytes = 31_420_000_000L)))
-        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(dvOwn.facts, dvOwn.measured).hdr)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10), SourceRank.asPlayedHere(dvOwn.facts, dvOwn.measured).hdr)
+        assertEquals("HDR10", PlayRules.tvHdr(dvOwn, plan))
         assertEquals("Profile 7 · played here as its HDR10 base layer", SourcesModel.details(dvOwn, plan, film = true) { "Nov 26" }.toMap()["Dolby Vision"])
     }
 
@@ -495,7 +498,7 @@ class SeasonPackTest {
         val row = SourceRank.rank(merged, input({ stored[it] })).single()
         assertEquals(old, row.measured)
         assertTrue(row.measured?.health?.setAside == true)
-        assertEquals(TvFit.LIKELY_NOT, row.fit)
+        assertEquals(TvFit.RULED_OUT, row.fit)
         // Something newer kept under its episode's key comes first.
         val newer = old.copy(health = CopyHealth(watchedMs = 5_000, at = now))
         val both = mapOf("rd|$single|-1" to old, ReleaseKey(single, null).measuredKey(e6) to newer)
@@ -940,10 +943,11 @@ class SeasonPackTest {
         val rows = SourceRank.rank(SourceMerge.merge(listOf(mf, tz), 28, episode = true) { kept[it.measuredKey(e6)]?.spec?.sizeBytes },
             input({ kept[it] }))
         assertEquals(2, rows.size)
-        assertEquals(TvFit.LIKELY_NOT, rows.single { it.onlyFrom(Addon.MEDIAFUSION) }.fit)
+        assertEquals(TvFit.RULED_OUT, rows.single { it.onlyFrom(Addon.MEDIAFUSION) }.fit)
         val tzRow = rows.single { it.onlyFrom(Addon.TORZ) }
         assertNull(tzRow.measured)
         assertNotEquals(TvFit.LIKELY_NOT, tzRow.fit)
+        assertNotEquals(TvFit.RULED_OUT, tzRow.fit)
         assertEquals(amenBytes, tzRow.facts.sizeBytes)
     }
 
@@ -1021,11 +1025,12 @@ class SeasonPackTest {
         // Its size, rate and health are MediaFusion's file's alone.
         assertEquals(played, mf.measured)
         assertEquals(other, mf.facts.sizeBytes)
-        assertEquals(TvFit.LIKELY_NOT, mf.fit)
+        assertEquals(TvFit.RULED_OUT, mf.fit)
         assertNull(tz.measured)
         assertEquals(amenBytes, tz.facts.sizeBytes)
         assertEquals(5.2, SourceRank.asPlayedHere(tz.facts, tz.measured).avgMbps!!, 0.1)
         assertNotEquals(TvFit.LIKELY_NOT, tz.fit)
+        assertNotEquals(TvFit.RULED_OUT, tz.fit)
         assertFalse(FileSet.of(mf, episode = true).holds(tz))
         assertFalse(FileSet.of(tz, episode = true).holds(mf))
     }
@@ -1292,6 +1297,7 @@ class SeasonPackTest {
         // None of it is E6's: not set aside, not its size or rate.
         assertNull(row.measured)
         assertNotEquals(TvFit.LIKELY_NOT, row.fit)
+        assertNotEquals(TvFit.RULED_OUT, row.fit)
         assertNotEquals(300_000_000L, row.facts.sizeBytes)
         assertNull(FileSet.exactSize(row))
         assertFalse(ReleaseKey.indexesEveryFile(Addon.TORZ))

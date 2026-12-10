@@ -17,6 +17,7 @@ import app.fireplayer.vod.SourceFacts
 import app.fireplayer.vod.SourceGroup
 import app.fireplayer.vod.TvFit
 import app.fireplayer.vod.TvPlan
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /** What "Best for this TV" weighs a list against. */
@@ -72,9 +73,10 @@ class RankInput(
  *    source, HDR10+ and a smooth play here decide; outside it the nearer first, by bands from the range's edge, the
  *    higher side counting a little less ([rateKey]; the bitrate as set, never lowered by what earlier films arrived
  *    at: one file's server says nothing of another's). A rough rate (a season pack's share estimated, or a size over
- *    an assumed length) has a range twice as wide. An unknown rate after those near the range, and after every copy
- *    that played well here at a rate measured here; an episode's copy whose only size was its season pack's (or may
- *    be), with no estimate of its share, after every copy of a known rate ([keysOf]).
+ *    an assumed length) ties over twice the range, but outside it counts from the same edge. An unknown rate after
+ *    those near the range, and after every copy that played well here at a rate measured here; an episode's copy
+ *    whose only size was its season pack's (or may be), with no estimate of its share, after every copy of a known
+ *    rate ([keysOf]).
  * 7. Source kind (Remux, BluRay encode, WEB-DL, WEBRip, HDTV), then bit depth (10-bit taken for HDR and 4K HEVC).
  * 8. HDR10+ where it reaches the TV ([TvPlan.hdr10PlusReaches]; Dolby Vision on a Dolby Vision TV); a picture that
  *    played here without HDR10's brightness data last.
@@ -98,7 +100,7 @@ object SourceRank {
     /** The preferred bitrate's range ([rateKey]): this share of it either side ties (55–65 Mb/s at 60, 82.5–97.5 at 90). */
     const val RANGE_SHARE = 1.0 / 12
 
-    /** A rough rate's range ([Rate.rough]) is this many times as wide (50–70 Mb/s at 60). */
+    /** A rough rate ([Rate.rough]) ties over this many times the range (50–70 Mb/s at 60); past it, bands from the range's own edge. */
     const val ROUGH_WIDER = 2.0
 
     /** Outside the range, each band of this share of the target (2 Mb/s at 60) from its edge is a step further off. */
@@ -674,12 +676,12 @@ object SourceRank {
 
     /**
      * A Dolby Vision file's [kinds] with its base layer, by its record's signal ([MediaSpec.dvSignal]): HLG, SDR (no
-     * other kind), else HDR10.
+     * other kind), else HDR10 (HDR10+ already is).
      */
     private fun baseOf(kinds: Set<Hdr>, signal: Int): Set<Hdr> = when (signal) {
         DvBaseLayer.SIGNAL_HLG -> kinds - Hdr.HDR10 - Hdr.HDR10_PLUS + Hdr.HLG
         DvBaseLayer.SIGNAL_SDR -> kinds - Hdr.HDR10 - Hdr.HDR10_PLUS - Hdr.HLG
-        else -> kinds + Hdr.HDR10
+        else -> if (Hdr.HDR10_PLUS in kinds) kinds else kinds + Hdr.HDR10
     }
 
     /**
@@ -824,22 +826,20 @@ object SourceRank {
 
     /**
      * How near [rate] is to the [target], higher first. Within its range ([RANGE_SHARE] of it either side: 55–65 Mb/s at
-     * 60; a rough rate's [ROUGH_WIDER] as wide) every rate ties: the steps after decide (source, HDR10+, a smooth play
-     * here; size last, the bigger). Outside, bands of [NEAR_SHARE] of it (2 Mb/s at 60) from the range's edge, a Mb/s
-     * above counting [HIGH_SIDE] of one below: the nearer first. An unknown rate sits after copies within two bands of
-     * the range ([UNKNOWN_RATE]) and before every copy further off. A higher rate isn't taken as a better picture: the
-     * steps before (resolution, HDR) never move for it.
+     * 60) every rate ties: the steps after decide (source, HDR10+, a smooth play here; size last, the bigger). A rough
+     * rate ties over [ROUGH_WIDER] that range, its doubt given to it near the target only. Outside, bands of [NEAR_SHARE]
+     * of it (2 Mb/s at 60) from the range's edge, a Mb/s above counting [HIGH_SIDE] of one below: the nearer first, a
+     * rough rate counted from the same edge (its doubt never brings it nearer). An unknown rate sits after copies within
+     * two bands of the range ([UNKNOWN_RATE]) and before every copy further off. A higher rate isn't taken as a better
+     * picture: the steps before (resolution, HDR) never move for it.
      */
     private fun rateKey(rate: Rate, input: RankInput): Long {
         val r = rate.mbps ?: return UNKNOWN_RATE
         val t = target(input)
         if (t <= 0.0) return 0L
-        val half = t * RANGE_SHARE * if (rate.rough) ROUGH_WIDER else 1.0
-        val d = when {
-            r > t + half -> (r - t - half) * HIGH_SIDE
-            r < t - half -> t - half - r
-            else -> return 0L
-        }
+        val half = t * RANGE_SHARE
+        if (abs(r - t) <= half * if (rate.rough) ROUGH_WIDER else 1.0) return 0L
+        val d = if (r > t) (r - t - half) * HIGH_SIDE else t - half - r
         return -2L * ceil(d / (t * NEAR_SHARE)).toLong()
     }
 

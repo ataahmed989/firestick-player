@@ -243,7 +243,7 @@ class RankRulesTest {
         assertEquals(setOf(Hdr.HDR10_PLUS, Hdr.HDR10), SourceRank.shownHdr(p8.facts, q60r))
         assertEquals(TvFit.LIKELY, SourceRank.fit(p8.facts, q60r, null).first)
         val p5 = src("p5", hdr = setOf(Hdr.DOLBY_VISION), dvProfile = 5)
-        assertEquals(TvFit.LIKELY_NOT to SourceRank.NEEDS_DV, SourceRank.fit(p5.facts, q60r, null))
+        assertEquals(TvFit.RULED_OUT to SourceRank.NEEDS_DV, SourceRank.fit(p5.facts, q60r, null))
         assertEquals(TvFit.LIKELY, SourceRank.fit(p5.facts, dvTv, null).first)
         // A file saying only "DV": warned until a play shows it on the plain decoder, then HDR10 and fine.
         val dv = src("dv", hdr = setOf(Hdr.DOLBY_VISION), hash = SourceFixtures.H1)
@@ -252,7 +252,10 @@ class RankRulesTest {
         val ranked = SourceRank.rank(listOf(dv), input(measured = { onHevc })).single()
         assertEquals(TvFit.MEASURED_OK, ranked.fit)
         assertNull(ranked.warning)
-        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(dv.facts, onHevc).hdr)
+        // Still the Dolby Vision file it is, its HDR10 base layer what this TV shows.
+        val asBase = SourceRank.asPlayedHere(dv.facts, onHevc)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10), asBase.hdr)
+        assertEquals(setOf(Hdr.HDR10), SourceRank.shownHdr(asBase, q60r))
         // Profile 5 on a plain decoder isn't taken for HDR10.
         val p5Played = played(MediaSpec(dvProfile = 5, decoder = MediaSpec.Decoder.PLAIN))
         assertTrue(Hdr.DOLBY_VISION in SourceRank.asPlayedHere(p5.facts, p5Played).hdr)
@@ -360,10 +363,13 @@ class RankRulesTest {
     @Test
     fun aCopyPlayedOnADolbyVisionDecoderShowsItsDolbyVisionWhateverItsHdr10PlusWasFound() {
         val hybrid = src("hybrid", hdr = setOf(Hdr.DOLBY_VISION, Hdr.HDR10_PLUS), dvProfile = 8, origin = "BluRay", hash = SourceFixtures.H1)
-        // Its HDR10+ was found not on every frame by a play on the HEVC decoder: HDR10 there.
+        // Its HDR10+ was found not on every frame by a play on the HEVC decoder: HDR10 there (its Dolby Vision still the
+        // file's).
         val onHevc = played(MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.PLAIN,
             dvSignal = DvBaseLayer.SIGNAL_HDR10, hdr10Plus = true, hdr10PlusHeld = Hdr10PlusWatch.GAPS, measuredSecs = 100))
-        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(hybrid.facts, onHevc).hdr)
+        val asBase = SourceRank.asPlayedHere(hybrid.facts, onHevc)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10), asBase.hdr)
+        assertEquals(setOf(Hdr.HDR10), SourceRank.shownHdr(asBase, q60r))
         // A Dolby Vision decoder shows the Dolby Vision and needs nothing of its HDR10+: named as the file has it, the
         // finding kept with the copy all the same.
         val dv = MediaSpec(hdr = "Dolby Vision", dvProfile = 8, decoder = MediaSpec.Decoder.DOLBY_VISION, hdr10Plus = true,
@@ -397,7 +403,13 @@ class RankRulesTest {
         val web = src("web", 1080, mbps = 10.0, origin = "WEB-DL", hash = SourceFixtures.H1)
         val remux = src("remux")
         val twin = src("twin", hash = SourceFixtures.H2, size = 1L)
-        val measured = { k: String -> if (k.contains(SourceFixtures.H1) || k.contains(SourceFixtures.H2)) played(MediaSpec(width = 1920, height = 1080)) else null }
+        val measured = { k: String ->
+            when {
+                k.contains(SourceFixtures.H1) -> played(MediaSpec(width = 1920, height = 1080))
+                k.contains(SourceFixtures.H2) -> played(MediaSpec(width = 3840, height = 2160))
+                else -> null
+            }
+        }
         val ranked = SourceRank.rank(listOf(web, remux), input(measured = measured))
         assertEquals(listOf("remux", "web"), ranked.map { it.key })
         assertEquals(TvFit.MEASURED_OK, ranked[1].fit)
@@ -565,7 +577,7 @@ class RankRulesTest {
         assertEquals(listOf("whole", "short"), ranked.map { it.key })
         assertEquals("whole", SourceRank.best(ranked)?.key)
         assertEquals(SourceRank.NOT_WHOLE, ranked.last().warning)
-        assertEquals(TvFit.LIKELY_NOT, ranked.last().fit)
+        assertEquals(TvFit.RULED_OUT, ranked.last().fit)
         assertEquals(SourceRank.NOT_WHOLE_EPISODE, SourceRank.fit(short.facts, q60r, mark, episode = true).second)
     }
 
@@ -575,29 +587,6 @@ class RankRulesTest {
     private fun at(key: String, mbps: Double, origin: String? = "REMUX", height: Int? = 2160, hdr: Set<Hdr> = setOf(Hdr.HDR10),
         codec: String? = "HEVC", name: String = "Film.Name.2021.$key", hash: String? = null, dvProfile: Int? = null) =
         src(key, height, hdr, mbps, origin, dvProfile = dvProfile, size = (mbps * 900_000_000L).toLong(), name = name, hash = hash, codec = codec)
-
-    @Test
-    fun ofTwoCopiesNearThePreferredBitrateTheHigherWins() {
-        val r64 = at("64", 64.0)
-        val r56 = at("56", 56.0)
-        assertEquals(57_600_000_000L, r64.facts.sizeBytes)
-        assertEquals(listOf("64", "56"), keys(listOf(r56, r64)))
-        assertEquals(listOf("64", "56"), keys(listOf(r64, r56)))
-        // 59 against 64: the nearer; 54 against 72: the nearer, though lower; 54 against 67: 67 (5.6 weighted) is nearer.
-        assertEquals(listOf("59", "64"), keys(listOf(r64, at("59", 59.0))))
-        assertEquals(listOf("54", "72"), keys(listOf(at("72", 72.0), at("54", 54.0))))
-        assertEquals(listOf("67", "54"), keys(listOf(at("54", 54.0), at("67", 67.0))))
-        // 61 against 59: nearly as far, so they tie and the higher (bigger) one wins.
-        assertEquals(listOf("61", "59"), keys(listOf(at("59", 59.0), at("61", 61.0))))
-        // 64 against a 56 Mb/s remux of the same picture: the rate decides before the remux label.
-        assertEquals(listOf("web64", "56"), keys(listOf(r56, at("web64", 64.0, origin = "WEB-DL"))))
-        // The rate stays the ranking's own: the Best line names no copy beaten on it.
-        val ranked = SourceRank.rank(listOf(r56, r64), input())
-        assertEquals(listOf("64", "56"), ranked.map { it.key })
-        val why = SourceRank.why(ranked, input())!!
-        assertNull(why.beatenKey)
-        assertNull(why.lacks)
-    }
 
     @Test
     fun nearThePreferredBitrateWinsOverARemuxLabelOfTheSamePicture() {
@@ -665,9 +654,10 @@ class RankRulesTest {
         assertEquals(listOf("unknown", "hd"), keys(listOf(at("hd", 60.0, height = 1080), unknown)))
         assertEquals(TvFit.LIKELY to null, SourceRank.fit(unknown.facts, q60r, null))
         assertTrue(LineRate.room(null, 30.0, remux = true))
-        // An unknown one sits after copies within about 6 Mb/s (55, 67) and before those further off (53, 68).
-        assertEquals(listOf("r67", "r55", "unknown", "r68", "r53"),
-            keys(listOf(at("r53", 53.0), at("r68", 68.0), unknown, at("r55", 55.0), at("r67", 67.0))))
+        // An unknown one sits after copies within two bands (4 Mb/s at 60) of the 55–65 range (55; 67 and 53, the bigger
+        // first; 68) and before those further off (49).
+        assertEquals(listOf("r55", "r67", "r53", "r68", "unknown", "r49"),
+            keys(listOf(at("r53", 53.0), at("r68", 68.0), unknown, at("r49", 49.0), at("r55", 55.0), at("r67", 67.0))))
         // An unknown one beaten on the rate isn't named.
         val ranked = SourceRank.rank(listOf(unknown, near), input())
         assertEquals(listOf("near", "unknown"), ranked.map { it.key })
@@ -676,11 +666,12 @@ class RankRulesTest {
 
     @Test
     fun withNoRuntimeTheSizeOverAnAssumedLengthGivesTheRate() {
-        // An episode whose meta has no runtime (45 minutes assumed): a 2 GB 4K (about 5.9 Mb/s) is starved, after a 3 GB 1080p.
+        // An episode whose meta has no runtime (45 minutes assumed): a 2 GB 4K's 5.9 Mb/s is a rough guess (a 22-minute
+        // episode would be twice that), never enough to put it below a 3 GB 1080p.
         val episode = RankInput(q60r, listOf("en"), { null }, null, episode = true, now = now)
         val starved = src("starved4k", mbps = null, origin = "WEB-DL", size = 2_000_000_000L)
         val hd = src("hd", 1080, mbps = null, origin = "WEB-DL", size = 3_000_000_000L)
-        assertEquals(listOf("hd", "starved4k"), keys(listOf(starved, hd), episode))
+        assertEquals(listOf("starved4k", "hd"), keys(listOf(starved, hd), episode))
         // A film (120 minutes assumed): 54 GB is 60 Mb/s, 72 GB 80; the preferred bitrate still decides, ranking only.
         val film = RankInput(q60r, listOf("en"), { null }, null, episode = false, now = now)
         val near = src("web60", mbps = null, origin = "WEB-DL", size = 54_000_000_000L)
@@ -696,7 +687,7 @@ class RankRulesTest {
         val enc = at("enc40", 40.0, origin = "BluRay")
         val web = at("web25", 25.0, origin = "WEB-DL")
         val ranked = SourceRank.rank(listOf(web, enc, r58, r64), input())
-        // 58 and 64 are as near 60 (64's 4 above counting 3.2): tied, the bigger first; then 40, then 25.
+        // 58 and 64 are both within 60's range (55–65): tied, the bigger first; then 40, then 25.
         assertEquals(listOf("r64", "r58", "enc40", "web25"), ranked.map { it.key })
         assertTrue(ranked.all { it.fit == TvFit.LIKELY && it.warning == null })
     }
@@ -729,7 +720,7 @@ class RankRulesTest {
         assertTrue(SourcesModel.details(ranked[1], q60r) { "" }.contains("Dolby Vision" to "Profile 8 · played here as HLG"))
         // Measured HDR10 (8.1): HDR10, as a native HDR10 copy.
         val pq = playedAs(DvBaseLayer.SIGNAL_HDR10)
-        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(p8.facts, pq).hdr)
+        assertEquals(setOf(Hdr.HDR10), SourceRank.shownHdr(SourceRank.asPlayedHere(p8.facts, pq), q60r))
         assertEquals("HDR10 (Dolby Vision profile 8 file)", pq.spec!!.rangeLine(hdrScreen = true))
         assertEquals(listOf("p8hlg", "hdr10"), keys(listOf(hdr10, p8), input(measured = { if (it.contains(SourceFixtures.H1)) pq else null })))
         // Kept before its base was read: not said to be HDR10.

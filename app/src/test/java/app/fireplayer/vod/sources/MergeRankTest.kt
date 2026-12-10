@@ -148,7 +148,7 @@ class MergeRankTest {
         assertEquals(TvFit.MEASURED_OK, row.fit)
         assertNull(row.warning)
         assertEquals("p7", SourceRank.best(ranked)?.key)
-        assertEquals("4K · HDR10 · Remux", app.fireplayer.vod.play.PlayRules.mainLine(row))
+        assertEquals("4K · HDR10 · Remux", app.fireplayer.vod.play.PlayRules.mainLine(row, plan = tu7000))
         // On a Dolby Vision TV it isn't counted as Dolby Vision either: this TV plays it as HDR10.
         val dvTv = TvPlan(true, listOf(setOf(Hdr.DOLBY_VISION), setOf(Hdr.HDR10, Hdr.HDR10_PLUS)), 2160, emptySet())
         assertEquals(SourceRank.hdrRank(hdr10.facts, dvTv), SourceRank.hdrRank(SourceRank.asPlayedHere(p7.facts, asBase), dvTv))
@@ -156,7 +156,11 @@ class MergeRankTest {
         assertEquals("Dolby Vision 7: may not play here", SourceRank.rank(listOf(p7), input(tu7000.copy(dv7AsHdr10 = false))).single().warning)
         val asDv = Measured(MediaSpec(videoCodec = "HEVC", hdr = "Dolby Vision"), null, null)
         assertEquals(p7.facts, SourceRank.asPlayedHere(p7.facts, asDv))
-        assertEquals(hdr10.facts, SourceRank.asPlayedHere(hdr10.facts, asBase))
+        // A copy whose name left out its Dolby Vision, read as a profile 7 base layer: the file's Dolby Vision added, this
+        // TV showing its HDR10.
+        val named = SourceRank.asPlayedHere(hdr10.facts, asBase)
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10), named.hdr)
+        assertEquals(setOf(Hdr.HDR10), SourceRank.shownHdr(named, tu7000))
     }
 
     @Test
