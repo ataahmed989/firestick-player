@@ -19,7 +19,7 @@ import java.io.IOException
  * to [upstream] untouched. Used on the loading thread only.
  */
 @OptIn(UnstableApi::class)
-class LiveRejoinDataSource private constructor(private val upstream: DataSource) : DataSource {
+class LiveRejoinDataSource private constructor(private val upstream: DataSource, ahead: () -> Long) : DataSource {
 
     private var spec: DataSpec? = null
 
@@ -39,6 +39,7 @@ class LiveRejoinDataSource private constructor(private val upstream: DataSource)
         },
         say = { Log.i(TAG, it) },
         now = SystemClock::elapsedRealtime,
+        ahead = ahead,
     )
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
@@ -66,8 +67,9 @@ class LiveRejoinDataSource private constructor(private val upstream: DataSource)
         upstream.close()
     }
 
-    class Factory(private val upstream: DataSource.Factory) : DataSource.Factory {
-        override fun createDataSource(): DataSource = LiveRejoinDataSource(upstream.createDataSource())
+    /** [ahead]: how much the player has loaded ahead now, in ms (on the elapsedRealtime clock; 0 when not known). */
+    class Factory(private val upstream: DataSource.Factory, private val ahead: () -> Long = { 0L }) : DataSource.Factory {
+        override fun createDataSource(): DataSource = LiveRejoinDataSource(upstream.createDataSource(), ahead)
     }
 
     private companion object {

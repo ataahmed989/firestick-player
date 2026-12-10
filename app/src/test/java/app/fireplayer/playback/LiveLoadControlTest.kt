@@ -50,6 +50,19 @@ class LiveLoadControlTest {
         assertEquals(LiveCushion.FLOOR_US, c.floorUs())
     }
 
+    @Test fun whatsLoadedAheadRunsDownAsItPlays() {
+        val c = medium()
+        assertEquals("nothing said yet", 0L, c.aheadMs(5_000))
+        c.noteAhead(aheadMs = 10_000, nowMs = 1_000)
+        assertEquals(10_000L, c.aheadMs(1_000))
+        assertEquals(6_000L, c.aheadMs(5_000))
+        assertEquals("run out", 0L, c.aheadMs(20_000))
+        c.noteAhead(aheadMs = 9_000, nowMs = 2_000)
+        assertEquals("the latest word counts", 8_000L, c.aheadMs(3_000))
+        c.forgetAhead()
+        assertEquals("a new stream", 0L, c.aheadMs(3_000))
+    }
+
     @Test fun trimLevelsMapToSteps() {
         assertEquals(0, LiveCushion.stepFor(5))
         assertEquals(1, LiveCushion.stepFor(10))

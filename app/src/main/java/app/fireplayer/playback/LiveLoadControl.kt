@@ -1,5 +1,6 @@
 package app.fireplayer.playback
 
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Timeline
@@ -32,6 +33,28 @@ class LiveCushion(private val afterStallUs: Long, private val minBufferUs: Long)
 
     /** Memory step: 0 no limit, 1 or 2 while the TV is short of memory ([capBytes]). */
     @Volatile var memoryStep = 0
+
+    /**
+     * When what's loaded ahead runs out if nothing more comes (ms on the clock [noteAhead] was given), as the player
+     * last said on its playback thread; read on the loading thread ([aheadMs]). One number, so a read never sees half
+     * of an update.
+     */
+    @Volatile private var aheadUntilMs = 0L
+
+    /** The player has [aheadMs] of the channel loaded ahead at [nowMs]. */
+    fun noteAhead(aheadMs: Long, nowMs: Long) {
+        aheadUntilMs = nowMs + aheadMs
+    }
+
+    /**
+     * What's loaded ahead at [nowMs], as far as is known: the last word, run down since at the speed it plays. Never
+     * more than there is (what has loaded since only adds); 0 when nothing was said for this stream, or it ran out.
+     */
+    fun aheadMs(nowMs: Long): Long = maxOf(0L, aheadUntilMs - nowMs)
+
+    fun forgetAhead() {
+        aheadUntilMs = 0L
+    }
 
     /** How much must be loaded to play on after a stall; at most half the stream's target live offset when it has one. */
     fun afterStallNeedUs(targetLiveOffsetUs: Long): Long {
@@ -150,6 +173,7 @@ class LiveLoadControl(buffer: LiveBuffer) : LoadControl {
     /** A new stream: no stalls yet, and no memory limit until the TV asks again. */
     fun newStream() {
         cushion.stalls = 0
+        cushion.forgetAhead()
         peakUs = 0L
     }
 
@@ -164,6 +188,11 @@ class LiveLoadControl(buffer: LiveBuffer) : LoadControl {
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         if (parameters.bufferedDurationUs > peakUs) peakUs = parameters.bufferedDurationUs
+        // Asked at least every 1 MB loaded: what a stream's pick-up may spend on a second try ([LiveRejoin]).
+        cushion.noteAhead(
+            Util.getPlayoutDurationForMediaDuration(parameters.bufferedDurationUs, parameters.playbackSpeed) / 1_000,
+            SystemClock.elapsedRealtime(),
+        )
         val wanted = inner.shouldContinueLoading(parameters)
         val cap = cushion.capBytes()
         if (allocator.totalBytesAllocated >= cap && parameters.bufferedDurationUs >= cushion.floorUs()) return false
