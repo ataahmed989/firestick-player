@@ -35,7 +35,7 @@ object ThisTvSettings {
             }
         }
         if (checking) dim(check)
-        message("HDR needs to be on for this TV's HDMI input (on Samsung TVs: Input Signal Plus). Check again after changing it.")
+        message("HDR needs to be on for this TV's HDMI input (on Samsung TVs: Input Signal Plus). FirePlayer notices a change by itself; if the reading above stays the same, Check again.")
 
         val plan = tv.plan()
         header("Best for this TV")

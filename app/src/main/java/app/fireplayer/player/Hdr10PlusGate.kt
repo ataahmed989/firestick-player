@@ -1,20 +1,16 @@
 package app.fireplayer.player
 
 import android.app.Activity
-import android.content.Context
-import android.hardware.display.DisplayManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
-import android.view.Display
 
 /**
  * Whether the TV is to get HDR10+, for the film's video renderer ([PacedVideoRenderer]): when it can't show it, or
  * Settings › This TV › HDR10+ is Off ([reaches]), HDR10+ is hidden from the decoder ([Hdr10PlusMask]); and what plays
  * of a copy found of its own HDR10+ before ([copies]: kept with the copy, and held for this screen), so it starts masked.
  * Read from the display as each player starts and again whenever the display changes (HDR turned on at the TV, the TV
- * switched or reconnected), so a TV that gains or loses HDR10+ in the middle of a film is followed from its next frame.
+ * switched or reconnected: the app's one display watch, [TvWatch], which Settings › This TV follows too), so a TV that
+ * gains or loses HDR10+ in the middle of a film is followed from its next frame.
  * What a film's own HDR10+ adds to that is [Hdr10PlusWatch]'s. One per player, like [VsyncFix].
  */
 class Hdr10PlusGate(
@@ -36,24 +32,20 @@ class Hdr10PlusGate(
     @Volatile var why = Hdr10PlusWatch.PASS
         private set
 
-    private val handler = Handler(Looper.getMainLooper())
     private var running = false
     private var told = false
 
-    private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayChanged(displayId: Int) {
-            if (displayId == Display.DEFAULT_DISPLAY && running) refresh()
+    private val follower = object : TvWatch.Follower {
+        override fun displayChanged() {
+            if (running) refresh()
         }
-
-        override fun onDisplayAdded(displayId: Int) = Unit
-        override fun onDisplayRemoved(displayId: Int) = Unit
     }
 
     /** As the player is built, before its first frame reaches the decoder. Main thread. */
     fun start() {
         if (!running) {
             running = true
-            displays()?.registerDisplayListener(displayListener, handler)
+            TvWatch.of(activity).follow(follower)
         }
         refresh()
     }
@@ -62,7 +54,7 @@ class Hdr10PlusGate(
     fun stop() {
         if (!running) return
         running = false
-        displays()?.unregisterDisplayListener(displayListener)
+        TvWatch.of(activity).unfollow(follower)
     }
 
     private fun refresh() {
@@ -83,18 +75,8 @@ class Hdr10PlusGate(
     }
 
     /** The HDR types the TV reports (Android 7 and later), or null when they can't be read. */
-    private fun hdrTypes(): IntArray? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
-        return try {
-            @Suppress("DEPRECATION")
-            activity.windowManager.defaultDisplay?.hdrCapabilities?.supportedHdrTypes
-        } catch (e: RuntimeException) {
-            null
-        }
-    }
-
-    // By name: looking it up by class needs Android 6.
-    private fun displays() = activity.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    @Suppress("DEPRECATION")
+    private fun hdrTypes(): IntArray? = TvWatch.hdrTypes(runCatching { activity.windowManager.defaultDisplay }.getOrNull())
 
     companion object {
         private const val TAG = "FirePlayer"
