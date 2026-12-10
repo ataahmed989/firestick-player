@@ -70,7 +70,8 @@ that value would have to be nudged.
 
 **Why it should not be expected to work, from this TV's own numbers:**
 - **The dim scenes already fit.** The Odyssey's HDR10+ names a 400-nit target. Its scene peaks are 15–181 nits and its
-  averages 0–14 nits in the dark scenes ("Shadows" in `hdr/dv-hybrid-hdr10plus.md`).
+  averages 0–14 nits in the dark scenes ("Shadows" in `hdr/dv-hybrid-hdr10plus.md`; tonight 65–165 and 0–5). The
+  Samsung reports a 500-nit peak to the Stick (`HdrCapabilities`: max 500, average 500, min 0; HDR10, HLG, HDR10+).
   - Tone mapping exists to fit a scene into what the display can show. A scene that already fits is shown as graded,
     because PQ is absolute.
   - So a TV that follows the standard shouldn't change these scenes for any curve edit.
@@ -112,6 +113,73 @@ a Samsung may tone-map for highlights that never come.
   could make HDR10 brighter and correct, with no change during the play.
 - It needs an A/B with the owner watching. Proposed in `hdr/dv-hybrid-hdr10plus.md`; not done tonight.
 
-## 3. On the TV
+## 3. On the TV (10 Dec, 07:55–09:10 UTC, nobody watching: visual behaviour unverified)
 
-(Filled in below after the TV session.)
+**Setup:**
+- Baseline: the installed release, 1.0.456. Test build: 1.0.457 (`bbee470`, CI run 444), installed over it with data
+  kept.
+- The Samsung had gone to standby at 2:51 am. Waking the Stick didn't turn it on, and with no HDMI sound the first
+  baseline play froze at 0:00 and showed its message, as designed. Fire TV's Home key turned the Samsung on (one-touch
+  play) at 3:14 am.
+
+**Startup (cold, to Home):**
+- **Time to Home** (`am start -W`): baseline 983, 789, 785 and 920 ms; test 821, 878, 786, 809 and 810 ms. The test
+  build's first start after install was 1,056 ms.
+- **CPU in the first 20 s:** about 3.0 s both (2.9–4.0 s); the main thread 0.96–1.03 s both.
+- **RSS:** 144–155 MB both.
+- Home doesn't start the sources engine in either build, so none of the new work runs at startup. It begins at a
+  title's first use.
+
+**Playback** (about 90 s each; FirePlayerDiag lines, the HDR signals and SurfaceFlinger's HWC layer; CPU over 30 s
+during the buffer's fill):
+
+| Copy | Build | First picture | Shown | Dropped | Twice / same / never | To the TV | HWC | CPU | RSS |
+|---|---|---|---|---|---|---|---|---|---|
+| HDR10+ remux 93.9 GB, from 0:00 | 456 | +2.07 s | 2082 | 0 | 2 / 7 / 0 | HDR10+ every frame (`hdr-type=5`) | DEVICE | 76% | 247 MB |
+| | 457 | +1.37 s | 1840 | 0 | 0 / 0 / 0 | HDR10+ every frame (`5`) | DEVICE | 77% | 290 MB |
+| HDR10 remux 89.7 GB | 456 | +3.43 s | 1805 | 0 | 0 / 5 / 0 | HDR10 (`1`) | DEVICE | 69% | 277 MB |
+| | 457 | +8.52 s* | 1684 | 0 | 0 / 0 / 0 | HDR10 (`1`) | DEVICE | 63% | 270 MB |
+| Saved gaps, 64.5 GB hybrid | 456 | +6.12 s | 1770 | 9 (early) | 3 / 2 / 0 | masked from frame 1, HDR10 (`2`) | DEVICE | 72% | 225 MB |
+| | 457 | +3.21 s | 1831 | 0 | 0 / 0 / 0 | masked from frame 1, HDR10 (`2`) | DEVICE | 69% | 283 MB |
+| DV 8.1 hybrid, The Odyssey | 456 | +3.23 s | 1830 | 0 | 0 / 0 / 0 | HDR10+ every frame (`5`) | DEVICE | 78% | 286 MB |
+| | 457 | +5.85 s* | 1590 | 0 | 0 / 0 / 0 | HDR10+ every frame (`5`) | DEVICE | 70% | 271 MB |
+
+- \* These starts waited on the stream's link (5.0 and 3.8 s), not on the player. The 8.52 s one was also the sources
+  engine's first use in a fresh process.
+- **PSS (FirePlayerDiag):** baseline 203–268 MB, test 207–275 MB, overlapping. The Java heap is 96–165 MB in both.
+- **Buffers:** the budget is unchanged.
+- **Brightness:** no row exists, so there's nothing to leave at Default; the HDR bytes are untouched.
+
+**This TV following the TV** (test build; 18 checks over 25 minutes, 0 written, 0 re-ranks, 0 crashes or ANRs):
+- **Start:** one check about 8 s after the engine started. It took in the film's frame-rate switch and the sound
+  route too: "This TV checked (start, display, sound): the same". No frame was dropped around it.
+- **Film starts and stops (frame-rate switches):** "the same" each time. Nothing was written and nothing ranked again.
+- **Resume:** back after 65 s gave one check, "(back to the front): the same". Back after 10 s gave none.
+- **Fire TV asleep:** "not connected, or its display couldn't be read; its last reading is kept". Awake again: "the
+  same". No CEC Standby was sent.
+- **Not tried on the TV:** a real change (HDR turned off at the TV's input, another TV or a receiver). It needs someone
+  at the TV; the unit tests cover it.
+
+**Title navigation** (frame stats and RSS per step):
+- **Rows down:** 79 frames, 0 janky, p50 5 ms in both builds, every run.
+- **Along Continue Watching and the service tiles:**
+  - Baseline: one run, 578 frames, 0 janky, p50 5 ms.
+  - Test build, four identical runs: p50 22, 17, 5 and 17 ms.
+  - The sources engine wasn't running in any of them, so none of the new code was. The spread is the TV's (RenderThread
+    draw phase about 15 ms, UI thread 0.4 ms). The baseline can't be run again without clearing the app's data
+    (Android refuses a downgrade).
+- **A title's details, first open** (the engine starts here):
+  - Baseline: 50 frames, 2 janky, p99 85 ms, RSS 164 MB.
+  - Test build: 21–23 frames, 3 janky, p99 89 ms, RSS 185–191 MB.
+  - The baseline's link check took 1.2 s over the network. The test build's was cached (39 ms), so its page had
+    decoded its pictures by the 4 s reading.
+  - The new code holds a display listener, one audio receiver and a few fields: no pictures or buffers.
+
+**Changed on the TV by this test (allowed):**
+- Resume points and Continue Watching for Avatar: Fire and Ash and The Odyssey.
+- A search for Avatar in FirePlayer's search history.
+
+**Left:**
+- 1.0.457 installed, on Glass Home.
+- Background apps closed, caches trimmed, the UI dump deleted.
+- The log stream, socat and tailscaled stopped.
