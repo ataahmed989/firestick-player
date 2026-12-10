@@ -147,7 +147,8 @@ class PickSessionTest {
             )
         }
         val session = engine.session(PlayRequest(filmTarget, StartAt.Beginning, PlayOrigin.TITLE_PAGE))
-        assertTrue(open(session).last() is Opened.NoneLeft)
+        // Said as it is: nothing was tried, each cached copy is ruled out here.
+        assertEquals(FailureWords.NONE_FITS, (open(session).last() as Opened.NoneLeft).message)
         assertNull(session.list!!.best)
         // Picked in Sources, it plays.
         val row = session.list!!.sources.first { it.release == ReleaseKey(H1, 0) }

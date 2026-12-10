@@ -917,10 +917,12 @@ internal class DefaultSourceSession(
                 return
             }
         }
+        val cached = l.sources.filter { it.automatic }
         val message = when {
             l.states.values.all { it == AddonState.NotSet } -> FailureWords.NO_ADDONS
             l.sources.isEmpty() -> FailureWords.NOTHING_FOUND
             startTries >= MAX_START_TRIES -> FailureWords.TRIES_USED
+            cached.isNotEmpty() && cached.all { it.fit == TvFit.RULED_OUT } -> FailureWords.NONE_FITS
             else -> FailureWords.NONE_READY
         }
         op.final(Opened.NoneLeft(message))
