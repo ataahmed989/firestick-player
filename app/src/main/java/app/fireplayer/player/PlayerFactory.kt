@@ -319,7 +319,16 @@ object PlayerFactory {
         // for them in a .ts stream that declares them, which IPTV streams rarely do; these say "look anyway".
         // (HLS streams are already looked at this way by Media3's HLS reader.)
         val extractors = DefaultExtractorsFactory().setTsSubtitleFormats(LIVE_CAPTION_FORMATS)
-        val mediaSources = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty())), extractors)
+        val mediaSources = DefaultMediaSourceFactory(
+            DefaultDataSource.Factory(
+                context,
+                // A plain stream its provider ends (or whose connection fails) is picked up on a new connection, unbroken.
+                app.fireplayer.playback.LiveRejoinDataSource.Factory(
+                    app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty()),
+                ),
+            ),
+            extractors,
+        )
             .setLoadErrorHandlingPolicy(LiveErrorPolicy)
         val loadControl = liveLoadControl ?: DefaultLoadControl.Builder()
             // Medium starts after 1.5 s of picture (3 s after a stall) and keeps up to 30 s ahead.
@@ -1212,13 +1221,18 @@ private class LiveRenderersFactory(
     }
 
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? {
-        if (passthrough) return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
         @Suppress("DEPRECATION")
-        return DefaultAudioSink.Builder()
-            .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-            .setEnableFloatOutput(enableFloatOutput)
-            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .build()
+        val sink = if (passthrough) {
+            super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams) ?: return null
+        } else {
+            DefaultAudioSink.Builder()
+                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+        // A stream whose timestamps don't keep its sound's pace is followed smoothly, not in 0.2 s jolts.
+        return LiveClockSink(sink) { Log.i("FirePlayerLive", it) }
     }
 }
 
