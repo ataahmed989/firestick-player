@@ -207,12 +207,18 @@ class LiveSpliceTest {
         var restartWith: ByteArray? = null
         /** Where in the channel the connection being read fails once (it times out or is reset), if anywhere. */
         var failAt: Int? = null
+        /** Connections, by number (the first is 1), that send almost nothing, and how. */
+        var dead: Map<Int, Dead> = emptyMap()
+        /** The test's clock, moved on by a connection that trickles. */
+        var clock: Clock? = null
+        var onConnect: (() -> Unit)? = null
         var failure: IOException = java.net.SocketTimeoutException("timeout")
         private var src = content
         val random = Random(9)
 
         fun connect() {
             opens++
+            onConnect?.invoke()
             if (opens > 1) restartWith?.let { src = it }
             at = maxOf(0, newest - burst)
             end = minOf(content.size, newest + perConnection)
@@ -220,6 +226,18 @@ class LiveSpliceTest {
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             if (failNew && opens > 1) throw IOException("reset")
+            when (dead[opens]) {
+                Dead.ENDS -> return -1
+                Dead.TIMES_OUT -> throw java.net.SocketTimeoutException("timeout")
+                Dead.TRICKLES -> {
+                    // A byte a second of the burst it should have sent at once.
+                    clock!!.ms += 1_000
+                    if (at >= end) return -1
+                    buffer[offset] = src[at++]
+                    return 1
+                }
+                null -> {}
+            }
             if (at >= end || at >= src.size) return -1
             failAt?.let { if (at >= it) { failAt = null; throw failure } }
             val n = minOf(length, end - at, src.size - at, 1 + random.nextInt(9_000), (failAt ?: Int.MAX_VALUE) - at)
@@ -240,11 +258,20 @@ class LiveSpliceTest {
         fun now(): Long = ms
     }
 
-    private fun rejoin(p: Provider, log: MutableList<String>, clock: Clock = Clock(), canceled: () -> Boolean = { false }) =
+    private enum class Dead { ENDS, TIMES_OUT, TRICKLES }
+
+    private fun rejoin(
+        p: Provider,
+        log: MutableList<String>,
+        clock: Clock = Clock(),
+        canceled: () -> Boolean = { false },
+        // As on the TV's live player: far more loaded ahead than any pick-up takes.
+        ahead: () -> Long = { 60_000L },
+    ) =
         LiveRejoin(
-            p, say = { log += it }, now = clock::now, canceled = canceled,
-            splice = LiveSplice(tailBytes = 8_192, windowBytes = 65_536), minRunBytes = 50_000,
-        )
+            p, say = { log += it }, now = clock::now, canceled = canceled, ahead = ahead,
+            splice = LiveSplice(tailBytes = 8_192, windowBytes = 65_536), minRunBytes = 50_000, littleBytes = 50_000,
+        ).also { p.clock = clock }
 
     /** Reads [r] to its end (or [limit] bytes), the way the player's extractor does. */
     private fun readAll(r: LiveRejoin, limit: Int = Int.MAX_VALUE): ByteArray {
@@ -455,6 +482,204 @@ class LiveSpliceTest {
         readAll(r)
         assertTrue(log.isEmpty())
         assertEquals(1, p.opens)
+    }
+
+    /** The channel handed on whole when its 2nd connection [how] sends almost nothing and the 3rd works. */
+    private fun aDeadNewConnectionIsTriedOnceMore(how: Dead, seed: Int) {
+        val content = bytes(3_000_000, seed)
+        val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+        p.dead = mapOf(2 to how)
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        val got = readAll(r)
+        assertArrayEquals("nothing twice, nothing missed", content, got)
+        // One connection more than with none dead (theStreamGoesOnUnbrokenWhenTheProviderEndsIt): the dead one.
+        assertEquals(9, p.opens)
+        assertEquals(7, r.pickUps)
+        val first = log.first()
+        assertTrue(first, first.contains("picked up on a new connection") && first.contains("sent almost nothing"))
+        assertEquals(1, log.count { "almost nothing" in it })
+    }
+
+    @Test fun aNewConnectionThatEndsAtOnceIsTriedOnceMore() = aDeadNewConnectionIsTriedOnceMore(Dead.ENDS, 50)
+
+    @Test fun aNewConnectionThatTimesOutIsTriedOnceMore() = aDeadNewConnectionIsTriedOnceMore(Dead.TIMES_OUT, 51)
+
+    @Test fun aNewConnectionThatTricklesIsTriedOnceMore() = aDeadNewConnectionIsTriedOnceMore(Dead.TRICKLES, 52)
+
+    @Test fun aSecondDeadConnectionEndsTheStreamAsBefore() {
+        val content = bytes(1_000_000, 53)
+        val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+        p.dead = mapOf(2 to Dead.TRICKLES, 3 to Dead.ENDS)
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        assertArrayEquals(content.copyOfRange(0, 400_000), readAll(r))
+        // Tried once more, not again.
+        assertEquals(3, p.opens)
+        val line = log.single()
+        assertTrue(line, line.contains("not picked up") && line.contains("sent almost nothing") && line.contains("before its end"))
+        assertEquals(-1, r.read(ByteArray(10), 0, 10))
+        assertEquals(3, p.opens)
+    }
+
+    @Test fun aNewConnectionThatSentPlentyWithoutTheEndIsNotTriedAgain() {
+        // The provider restarted the channel: the new connection sends plenty, none of it the old end.
+        val content = bytes(1_000_000, 54)
+        val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+        p.restartWith = bytes(1_000_000, 55)
+        val log = mutableListOf<String>()
+        val r = rejoin(p, log)
+        r.opened(live = true)
+        assertArrayEquals(content.copyOfRange(0, 400_000), readAll(r))
+        assertEquals(2, p.opens)
+        val line = log.single()
+        assertTrue(line, line.contains("not picked up") && !line.contains("almost nothing"))
+    }
+
+    @Test fun aCancelWhileTryingOnceMoreIsACancel() {
+        val content = bytes(1_000_000, 56)
+        val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+        p.dead = mapOf(2 to Dead.TIMES_OUT)
+        var cancel = false
+        p.onConnect = { if (p.opens == 3) cancel = true }
+        val r = rejoin(p, mutableListOf(), canceled = { cancel })
+        r.opened(live = true)
+        try {
+            readAll(r)
+            fail("expected a cancel")
+        } catch (e: InterruptedIOException) {
+            // A cancel stays a cancel, and nothing more is opened.
+        }
+        assertEquals(3, p.opens)
+    }
+
+    @Test fun aSecondTryIsMadeOnlyWithRoomInWhatsLoadedAhead() {
+        // 1 s is kept in hand and a try needs 2 s at least: with 2.999 s loaded ahead there's no second try.
+        for ((ahead, opens) in listOf(2_999L to 2, 3_000L to 4)) {
+            val content = bytes(1_000_000, 57)
+            val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+            p.dead = mapOf(2 to Dead.ENDS)
+            val log = mutableListOf<String>()
+            val r = rejoin(p, log, ahead = { ahead })
+            r.opened(live = true)
+            val got = readAll(r)
+            assertEquals("$ahead ms loaded ahead: $log", opens, p.opens)
+            if (opens == 2) {
+                assertArrayEquals(content.copyOfRange(0, 400_000), got)
+                val line = log.single()
+                assertTrue(line, line.contains("not picked up") && line.contains("before its end") && line.contains("not tried again"))
+            } else {
+                assertArrayEquals(content, got)
+                assertTrue(log.first(), log.first().contains("sent almost nothing"))
+            }
+        }
+    }
+
+    @Test fun aSecondTryGivesUpBeforeWhatsLoadedAheadRunsOut() {
+        val content = bytes(1_000_000, 58)
+        val p = Provider(content, burst = 300_000, perConnection = 400_000).apply { connect() }
+        p.dead = mapOf(2 to Dead.TRICKLES, 3 to Dead.TRICKLES)
+        val clock = Clock()
+        val log = mutableListOf<String>()
+        val at = mutableListOf<Long>()
+        // The provider ends the stream at 0 with 13 s loaded ahead. The first new connection trickles for its 8 s,
+        // leaving 5 s: the second may take 4 s of them, not 8.
+        val r = LiveRejoin(
+            p, say = { log += it; at += clock.ms }, now = clock::now, canceled = { false }, ahead = { 13_000L - clock.ms },
+            splice = LiveSplice(tailBytes = 8_192, windowBytes = 65_536), minRunBytes = 50_000, littleBytes = 50_000,
+        ).also { p.clock = clock }
+        r.opened(live = true)
+        assertArrayEquals(content.copyOfRange(0, 400_000), readAll(r))
+        assertEquals(3, p.opens)
+        val line = log.single()
+        assertTrue(line, line.contains("not picked up") && line.contains("sent almost nothing"))
+        // Left to end 1 s before what's loaded ahead runs out: the player plays that out and reconnects when it
+        // would have anyway.
+        assertEquals(12_000L, at.single())
+    }
+
+    /**
+     * Held out: providers that end each connection, with anything from nothing to 20 s loaded ahead each time, some of
+     * whose new connections send almost nothing (they end at once, time out or trickle). Whatever comes, the channel is
+     * handed on unbroken; a second try is made only with room for it in what's loaded ahead, and it's over (found or
+     * left to end) before that runs out, so the player never reconnects later than it would have without it.
+     */
+    @Test fun aSecondTryNeverOutlastsWhatsLoadedAhead() {
+        var tried = 0
+        var noRoom = 0
+        repeat(150) { seed ->
+            val random = Random(5_000 + seed)
+            val size = 600_000 + random.nextInt(1_400_000)
+            val content = bytes(size, 6_000 + seed)
+            val p = Provider(content, burst = 60_000 + random.nextInt(240_000), perConnection = 80_000 + random.nextInt(320_000))
+            p.connect()
+            val dead = mutableMapOf<Int, Dead>()
+            for (n in 2..80) if (random.nextInt(4) == 0) dead[n] = Dead.values()[random.nextInt(3)]
+            p.dead = dead
+            val clock = Clock()
+            // Time moves only while a new connection trickles, so each pick-up starts when the last one was over:
+            // what's loaded ahead is set afresh then, and runs down as the clock moves.
+            var aheadUntil = random.nextLong(20_000)
+            val said = mutableListOf<Triple<String, Long, Long>>()
+            val r = LiveRejoin(
+                p, say = { said += Triple(it, clock.ms, aheadUntil); aheadUntil = clock.ms + random.nextLong(20_000) },
+                now = clock::now, canceled = { false }, ahead = { maxOf(0L, aheadUntil - clock.ms) },
+                splice = LiveSplice(tailBytes = 8_192, windowBytes = 65_536), minRunBytes = 50_000, littleBytes = 50_000,
+            ).also { p.clock = clock }
+            r.opened(live = true)
+            val got = readAll(r)
+            val what = "seed $seed: ${got.size} of $size bytes, ${p.opens} connections, $said"
+            assertArrayEquals(what, content.copyOfRange(0, got.size), got)
+            for ((line, t, until) in said) {
+                if ("after one that sent almost nothing" in line) {
+                    tried++
+                    // Over before what's loaded ahead runs out: the 1 s kept in hand covers a read under way when the
+                    // try's time is up (here a trickle's byte a second).
+                    assertTrue("$what: $line at $t", t <= until)
+                }
+                if ("not tried again" in line) {
+                    noRoom++
+                    assertTrue("$what: $line at $t", until - t - LiveRejoin.AHEAD_SPARE_MS < LiveRejoin.MIN_TRY_MS)
+                }
+            }
+            val twoInARow = (2 until p.opens).any { it in dead && it + 1 in dead }
+            if (!twoInARow && said.none { "not tried again" in it.first }) assertEquals(what, size, got.size)
+        }
+        assertTrue("second tries made: $tried", tried > 20)
+        assertTrue("second tries left out for want of room: $noRoom", noRoom > 20)
+    }
+
+    /**
+     * Held out: providers that end each connection, some of whose new connections send almost nothing (they end at
+     * once, time out or trickle). Whatever comes, what is handed on is the channel from its start, nothing twice and
+     * nothing missed; it ends early only when two new connections in a row were dead, and a dead one is tried once
+     * more at most.
+     */
+    @Test fun anyProviderWithDeadNewConnectionsStillHandsOnTheChannelUnbroken() {
+        repeat(150) { seed ->
+            val random = Random(1_000 + seed)
+            val size = 600_000 + random.nextInt(1_400_000)
+            val content = bytes(size, 2_000 + seed)
+            val burst = 60_000 + random.nextInt(240_000)
+            val per = 80_000 + random.nextInt(320_000)
+            val p = Provider(content, burst = burst, perConnection = per).apply { connect() }
+            val dead = mutableMapOf<Int, Dead>()
+            for (n in 2..80) if (random.nextInt(5) == 0) dead[n] = Dead.values()[random.nextInt(3)]
+            p.dead = dead
+            val log = mutableListOf<String>()
+            val r = rejoin(p, log)
+            r.opened(live = true)
+            val got = readAll(r)
+            val what = "seed $seed: ${got.size} of $size bytes, ${p.opens} connections, $log"
+            assertArrayEquals(what, content.copyOfRange(0, got.size), got)
+            // Where two new connections in a row were dead the stream may end there; otherwise it reached the end.
+            val twoInARow = (2 until p.opens).any { it in dead && it + 1 in dead }
+            if (!twoInARow) assertEquals(what, size, got.size)
+            // Every dead connection was followed by one more try at most: never three opens for one pick-up.
+            assertTrue(what, log.none { "almost nothing" in it && "not picked up" in it } || twoInARow)
+        }
     }
 
     @Test fun speaksMedia3sValues() {

@@ -204,6 +204,11 @@ internal class LiveRejoin(
     private val maxQuick: Int = MAX_QUICK,
     private val maxScanBytes: Long = MAX_SCAN_BYTES,
     private val maxFindMs: Long = MAX_FIND_MS,
+    private val littleBytes: Long = LITTLE_BYTES,
+    private val aheadSpareMs: Long = AHEAD_SPARE_MS,
+    private val minTryMs: Long = MIN_TRY_MS,
+    /** How much of the channel the player has loaded ahead now, in ms (0 when it isn't known). */
+    private val ahead: () -> Long = { 0L },
 ) {
     interface Feed {
         /** Reads the open connection: the bytes read, or -1 at its end. */
@@ -265,41 +270,73 @@ internal class LiveRejoin(
     private fun pickUp(failed: String?): Boolean {
         val start = now()
         val ran = (start - since) / 1_000
-        val event = if (failed == null) "the provider ended the stream after $ran s" else "the stream failed after $ran s ($failed)"
+        val ended = if (failed == null) "the provider ended the stream after $ran s" else "the stream failed after $ran s ($failed)"
+        // What the player had to play on with meanwhile (for the log; a second try is timed by it).
+        val event = "$ended, ${secs(ahead())} s loaded ahead"
         quick = if (splice.run < minRunBytes) quick + 1 else 0
         if (quick > maxQuick) return gaveUp(event, "it ended again soon after each new connection")
         if (!splice.findable()) return gaveUp(event, "its last bytes can't be told apart")
+        // A new connection that sends almost nothing before it fails (it ends at once, times out or trickles) is tried
+        // once more, while the cushion plays on; one that sent plenty without the old end in it isn't (a second would
+        // start no nearer that end). The second try only takes time the cushion has to spare, and is over before what's
+        // loaded ahead runs out: left to end then, the player plays that out and reconnects just when it would have.
+        var dead: String? = null
+        var window = maxFindMs
+        while (true) {
+            val miss = attempt(window)
+            if (miss == null) {
+                pickUps++
+                since = now()
+                say("Live: $event; picked up on a new connection in ${since - start} ms " +
+                    "(${mb(splice.again)} MB sent again; pick-up $pickUps)" + after(dead))
+                return true
+            }
+            if (dead == null && miss.little) {
+                val loaded = ahead()
+                val room = loaded - aheadSpareMs
+                if (room < minTryMs) return gaveUp(event, "${miss.why}; not tried again with ${secs(loaded)} s loaded ahead")
+                dead = "${miss.why} (${secs(loaded)} s loaded ahead)"
+                window = minOf(maxFindMs, room)
+                continue
+            }
+            return gaveUp(event, miss.why + after(dead))
+        }
+    }
+
+    /** Why a new connection didn't take the stream up, and whether it had sent almost nothing. */
+    private class Miss(val why: String, val little: Boolean)
+
+    /** One new connection, searched for the old end for up to [window] ms: null once it's found. */
+    private fun attempt(window: Long): Miss? {
+        val start = now()
         // A cancel (Media3 interrupts the loading thread) stays a cancel; a timeout, though an InterruptedIOException
         // too, is a failure like any other.
         try {
             feed.reopen()
         } catch (e: IOException) {
             if (canceled()) throw e
-            return gaveUp(event, "a new connection failed (${what(e)})")
+            return Miss("a new connection failed (${what(e)})", little = false)
         }
         val outcome = try {
             splice.find(feed::read, maxScanBytes) {
                 if (canceled()) throw InterruptedIOException("canceled")
-                now() - start >= maxFindMs
+                now() - start >= window
             }
         } catch (e: IOException) {
             if (canceled()) throw e
-            return gaveUp(event, "the new connection failed (${what(e)})")
+            return Miss("the new connection failed (${what(e)})", splice.looked < littleBytes)
         }
         val read = mb(splice.looked)
+        val little = splice.looked < littleBytes
         return when (outcome) {
-            LiveSplice.Outcome.FOUND -> {
-                pickUps++
-                since = now()
-                say("Live: $event; picked up on a new connection in ${since - start} ms " +
-                    "(${mb(splice.again)} MB sent again; pick-up $pickUps)")
-                true
-            }
-            LiveSplice.Outcome.ENDED -> gaveUp(event, "the new connection ended after $read MB, before its end")
-            LiveSplice.Outcome.TOO_MUCH -> gaveUp(event, "its end wasn't in the new connection's first $read MB")
-            LiveSplice.Outcome.TOO_SLOW -> gaveUp(event, "its end wasn't found within ${maxFindMs / 1_000} s ($read MB read)")
+            LiveSplice.Outcome.FOUND -> null
+            LiveSplice.Outcome.ENDED -> Miss("the new connection ended after $read MB, before its end", little)
+            LiveSplice.Outcome.TOO_MUCH -> Miss("its end wasn't in the new connection's first $read MB", little)
+            LiveSplice.Outcome.TOO_SLOW -> Miss("its end wasn't found within ${secs(window)} s ($read MB read)", little)
         }
     }
+
+    private fun after(dead: String?) = dead?.let { ", after one that sent almost nothing: $it" } ?: ""
 
     /** Leaves the stream to end (or fail) as before; it isn't picked up again. */
     private fun gaveUp(event: String, why: String): Boolean {
@@ -315,6 +352,9 @@ internal class LiveRejoin(
 
     private fun mb(bytes: Long) = "%.1f".format(java.util.Locale.ROOT, bytes / 1_048_576.0)
 
+    /** Whole seconds, rounded down: never more than there was. */
+    private fun secs(ms: Long) = (ms / 1_000).toString()
+
     companion object {
         /** Media3's C.RESULT_END_OF_INPUT and C.LENGTH_UNSET. */
         const val END = -1
@@ -325,8 +365,20 @@ internal class LiveRejoin(
         const val MAX_QUICK = 2
         /** The most of a new connection read for the old end: a 25 s burst of a 20 Mb/s channel is some 60 MB. */
         const val MAX_SCAN_BYTES = 64L * 1024 * 1024
-        /** The longest a pick-up may take, well inside the cushion it plays from (15-45 s; Multiview's 5-10 s). */
+        /** The longest a new connection is searched, well inside the cushion it plays from (15-45 s; Multiview's 5-10 s). */
         const val MAX_FIND_MS = 8_000L
+        /**
+         * Less than this from a new connection before it fails is almost nothing (in 8 s, under 0.5 Mb/s: no channel's
+         * pace), and it's tried once more. Working ones sent 0.6 MB or more within 4.5 s; a dead one 0.1 MB in 8 s.
+         */
+        const val LITTLE_BYTES = 512L * 1024
+        /**
+         * Kept in hand when a second try is timed by what's loaded ahead: a channel playing a little fast to catch up
+         * runs it down a little sooner, and the player takes a moment to find the stream ended.
+         */
+        const val AHEAD_SPARE_MS = 1_000L
+        /** The least time worth a second try: a third of pick-ups took under 2 s (0.6 s at the quickest, 2.3 s typically). */
+        const val MIN_TRY_MS = 2_000L
 
         /**
          * Whether a load may be picked up again: a whole live stream (from its start, of unknown length) read by the

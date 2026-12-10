@@ -325,6 +325,10 @@ object PlayerFactory {
                 // A plain stream its provider ends (or whose connection fails) is picked up on a new connection, unbroken.
                 app.fireplayer.playback.LiveRejoinDataSource.Factory(
                     app.fireplayer.playback.PortalLinkDataSource.Factory(context, http, portalRoutes = headers.isEmpty()),
+                    // What's loaded ahead bounds a pick-up's second try; without the live session's own buffer rules
+                    // it isn't known, and no second try is made.
+                    ahead = (liveLoadControl as? app.fireplayer.playback.LiveLoadControl)?.cushion
+                        ?.let { c -> { c.aheadMs(android.os.SystemClock.elapsedRealtime()) } } ?: { 0L },
                 ),
             ),
             extractors,
