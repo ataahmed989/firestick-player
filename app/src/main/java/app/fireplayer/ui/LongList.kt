@@ -67,6 +67,12 @@ interface LongList {
     fun onButton(index: Int) {}
     /** Sees a row's keys first (a row being moved takes Up and Down); true when used. */
     fun onKey(index: Int, keyCode: Int, event: KeyEvent): Boolean = false
+    /**
+     * The key of the row that stands for [key], a row no longer listed, when focus was on it as the list was shown again:
+     * the same item under another heading (a Sources copy measured here as 1080p moves from 4K); null for none (focus then
+     * keeps its place on screen).
+     */
+    fun standIn(key: String): String? = null
 }
 
 /** A long list's arithmetic, apart from the screen so it can be tested. */
@@ -249,7 +255,7 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
             @Suppress("NotifyDataSetChanged")
             adapter?.notifyDataSetChanged()
         }
-        val byKey = focusKey?.let { indexOf(it) } ?: -1
+        val byKey = focusKey?.let { k -> indexOf(k).takeIf { it >= 0 } ?: list.standIn(k)?.let { indexOf(it) } } ?: -1
         val target = if (byKey >= 0) byKey else ListMath.rowNear(focusIndex, list.size) { isRow(it) }
         if (target >= 0 && !keepPlace) manager.scrollToPositionWithOffset(target, middleOffset())
         landed = onLanded

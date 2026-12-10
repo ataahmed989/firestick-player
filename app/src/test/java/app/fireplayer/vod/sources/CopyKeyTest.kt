@@ -223,7 +223,8 @@ class CopyKeyTest {
         // Its figures are kept (Picture & sound's: 1.87 GB at 8.9 Mb/s), and the list ranks again once a play.
         kept[key] = played(e1Bytes, 8.9)
         val ranks = MeasuredRerank()
-        assertTrue(ranks.kept(sized = true))
+        ranks.newPlay(null)
+        assertTrue(ranks.kept(MeasuredRerank.Facts.of(kept[key]!!.spec, null, 0L)))
         told = 0
         logged.clear()
         engine.rerank(ep1)

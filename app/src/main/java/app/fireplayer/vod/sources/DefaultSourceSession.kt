@@ -349,11 +349,11 @@ internal class DefaultSourceSession(
         val current = currentKey()
         val same = currentFiles(l)
         // In "Best for this TV" order: the first that fits is the best that fits. One this TV likely can't play only
-        // when nothing else does. Its rate as played here when it was measured ([SourceRank.asPlayedHere]), and never
-        // the file playing under another row.
+        // when nothing else does; never one that may not be picked by itself ([PlaybackSource.eligible]). Its rate as
+        // played here when it was measured ([SourceRank.asPlayedHere]), and never the file playing under another row.
         val fits = l.sources.filter { s ->
             val avg = SourceRank.asPlayedHere(s.facts, s.measured).avgMbps
-            s.automatic && usable(s) && !setAsideHere(s) && s.key != current && same?.holds(s) != true &&
+            s.eligible && usable(s) && s.key != current && same?.holds(s) != true &&
                 avg != null && avg > 0.0 && avg <= maxMbps
         }
         return fits.firstOrNull { it.fit != TvFit.LIKELY_NOT } ?: fits.firstOrNull()
@@ -649,7 +649,7 @@ internal class DefaultSourceSession(
             // copy of no release known: or its file from another add-on, [findPreferred]).
             waitFor(op, { l ->
                 l.complete || findPreferred(l) != null ||
-                    ((preferred == null || l.states[preferred.addon]?.final == true) && l.sources.any { it.automatic && usable(it) })
+                    ((preferred == null || l.states[preferred.addon]?.final == true) && l.sources.any { it.eligible && usable(it) })
             }) { pick(op, OpenWhy.START) }
             return
         }
@@ -837,7 +837,8 @@ internal class DefaultSourceSession(
     private fun choose(l: SourceList, why: OpenWhy): Pair<PlaybackSource?, Boolean> {
         val current = currentKey()
         val same = currentFiles(l)
-        val auto = l.sources.filter { it.automatic && usable(it) && !setAsideHere(it) && it.key != current && same?.holds(it) != true }
+        // What may be picked by itself ([PlaybackSource.eligible]: the Best's rule), in "Best for this TV" order.
+        val auto = l.sources.filter { it.eligible && usable(it) && it.key != current && same?.holds(it) != true }
         if (firstPick && !startedOnce) {
             request.chosen?.let { c ->
                 val fresh = l.sources.firstOrNull { it.key == c.key } ?: c
@@ -855,8 +856,9 @@ internal class DefaultSourceSession(
             if (p != null) resumeMissed = preferredMiss(l, p)
             // A resume whose own file is gone, no longer cached or forgotten: the ranking's pick, a little before where it was.
             val near = request.start is StartAt.At
+            // The next episode: the last one's release or kind of copy, only among copies as suitable ([SourceRank.keepOn]).
             request.like?.let { like ->
-                val same = SourceRank.mostLike(auto, like)
+                val same = SourceRank.keepOn(auto, like)
                 kindLost = same == null
                 if (same != null) return same to near
             }
@@ -902,8 +904,9 @@ internal class DefaultSourceSession(
             return
         }
         if (!accountProblem && target.key !in repo.fetchAsked) {
+            // Never one ruled out here (over a limit the viewer set, no picture here…): the viewer would be asked for it.
             val candidates = l.sources.filter {
-                it.readiness == Readiness.NOT_READY && it.group != SourceGroup.CINEMA && !skippedRow(it) &&
+                it.readiness == Readiness.NOT_READY && it.group != SourceGroup.CINEMA && it.fit != TvFit.RULED_OUT && !skippedRow(it) &&
                     it.offers.any { o -> o.addon !in downAddons }
             }
             val singles = if (target.episode != null) candidates.filter { !it.facts.pack } else candidates
