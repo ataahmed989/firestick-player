@@ -223,7 +223,8 @@ class CopyKeyTest {
         // Its figures are kept (Picture & sound's: 1.87 GB at 8.9 Mb/s), and the list ranks again once a play.
         kept[key] = played(e1Bytes, 8.9)
         val ranks = MeasuredRerank()
-        assertTrue(ranks.kept(sized = true))
+        ranks.newPlay(null)
+        assertTrue(ranks.kept(MeasuredRerank.Facts.of(kept[key]!!.spec, null, 0L)))
         told = 0
         logged.clear()
         engine.rerank(ep1)
@@ -341,12 +342,14 @@ class CopyKeyTest {
             assertEquals("1080p · WEB · 3.6 GB (pack 18.9 GB)", line(sdr.fromMf()))
             assertEquals(listOf(sdr.holding(hk).key, sdr.fromMf().key), sdr.map { it.key })
         }
-        // A Dolby Vision file played as its HDR10 base layer: HDR10 here.
+        // A Dolby Vision file played as its HDR10 base layer: still Dolby Vision, HDR10 on this TV.
         val dv = MediaSpec(hdr = "HDR10", dvBaseLayer = 7, dvProfile = 7, sizeBytes = 3_600_000_000L, videoHow = MediaSpec.How.MEASURED)
-        assertEquals(setOf(Hdr.HDR10), SourceRank.asPlayedHere(mfRow.facts, Measured(dv, null, now)).hdr)
-        // The name's own HDR stays as it is.
+        val asBase = SourceRank.asPlayedHere(mfRow.facts, Measured(dv, null, now))
+        assertEquals(setOf(Hdr.DOLBY_VISION, Hdr.HDR10), asBase.hdr)
+        assertEquals(setOf(Hdr.HDR10), SourceRank.shownHdr(asBase, plan))
+        // A name's HDR its track declares otherwise: the track's (named HDR10, declared HLG).
         val named = SourceRank.asPlayedHere(before.holding(hk).facts, played(2_600_000_000L, 12.4, hdr = "HLG"))
-        assertEquals(setOf(Hdr.HDR10), named.hdr)
+        assertEquals(setOf(Hdr.HLG), named.hdr)
     }
 
     // ---- (D) The key ----

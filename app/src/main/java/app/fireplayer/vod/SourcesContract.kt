@@ -218,8 +218,13 @@ enum class SourceGroup(val label: String, val startsOpen: Boolean) {
     NOT_ON_RD("Not cached yet", false),
 }
 
-/** How likely a source plays well on this TV under its [TvPlan] (ranked first). */
-enum class TvFit { MEASURED_OK, LIKELY, UNKNOWN, LIKELY_NOT }
+/**
+ * How likely a source plays well on this TV under its [TvPlan] (ranked first). [LIKELY_NOT]: a doubt (it buffered here
+ * lately, a name that may be more than the TV shows): after the rest, and still picked by itself when nothing else is.
+ * [RULED_OUT]: known not to play here, or over a limit the viewer set: never picked by itself
+ * ([PlaybackSource.eligible]), only by hand.
+ */
+enum class TvFit { MEASURED_OK, LIKELY, UNKNOWN, LIKELY_NOT, RULED_OUT }
 
 /**
  * The steps of "Best for this TV" ([app.fireplayer.vod.sources.SourceRank]), in order: each only breaks ties of the
@@ -299,6 +304,11 @@ data class SourceFacts(
     val packEpisodes: Int? = null,
     /** [packBytes] may be the pack's or the episode's: nothing tells. Memory only. */
     val packUnclear: Boolean = false,
+    /**
+     * A Dolby Vision file's base layer as a play here read it ([app.fireplayer.player.MediaSpec.dvSignal]: HDR10, HLG,
+     * SDR, Blu-ray's), what a TV without Dolby Vision is shown of it; 0 when not known. The file stays Dolby Vision.
+     */
+    val dvSignal: Int = 0,
 )
 
 /**
@@ -356,12 +366,27 @@ data class PlaybackSource(
      * never moved ([app.fireplayer.vod.sources.SourceRank.isImaxCopy]).
      */
     val imaxMove: Boolean? = null,
+    /**
+     * Its place among the ranked list's runs of copies alike in everything before the rate (plays here, cached, language
+     * known, resolution, the HDR this TV shows), 0 first; 0 in a list not ranked ([app.fireplayer.vod.sources.SourceRank.keepOn]).
+     */
+    val tier: Int = 0,
+    /** The same for what decides whether it plays as well here (plays here, cached, language known), 0 first. */
+    val fitTier: Int = 0,
 ) {
     val addons: List<Addon> get() = offers.map { it.addon }.distinct()
     val bothAddons: Boolean get() = addons.size > 1
 
     /** Never picked by itself: not cached by the debrid service yet, or a cinema recording (§6.5). */
     val automatic: Boolean get() = readiness != Readiness.NOT_READY && group != SourceGroup.CINEMA
+
+    /**
+     * May be picked by itself, the one rule of "Best for this TV", Play, Next episode and a switch: [automatic], not
+     * ruled out ([TvFit.RULED_OUT]: no picture here, not the whole film, profile 5 without Dolby Vision, over a limit the
+     * viewer set), and not set aside by its record ([app.fireplayer.player.CopyHealth.setAside]). A doubt
+     * ([TvFit.LIKELY_NOT]: buffered here lately, a name's Dolby Vision) only puts it last. A pick by hand plays anything.
+     */
+    val eligible: Boolean get() = automatic && fit != TvFit.RULED_OUT && measured?.health?.setAside != true
 }
 
 /** One add-on's part in a look-up. [final] states count as answered for the waiting rule (r3_prefetch §2.7). */

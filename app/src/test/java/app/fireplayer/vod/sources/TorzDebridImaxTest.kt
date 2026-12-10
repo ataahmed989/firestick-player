@@ -270,7 +270,8 @@ class TorzDebridImaxTest {
             assertFalse(words, words.startsWith("Real-Debrid"))
         }
         assertTrue(FailureWords.stop(FailureKind.ACCOUNT).contains("TorBox"))
-        for (words in listOf(FailureWords.NONE_READY, FailureWords.GUESSES_WRONG, FailureWords.FETCHING, FailureWords.NOTHING_FOUND)) {
+        for (words in listOf(FailureWords.NONE_READY, FailureWords.NONE_FITS, FailureWords.GUESSES_WRONG, FailureWords.FETCHING,
+            FailureWords.NOTHING_FOUND)) {
             assertFalse(words, words.contains("Real-Debrid"))
         }
         assertTrue(FailureWords.NO_ADDONS.contains("StremThru Torz"))

@@ -289,8 +289,12 @@ class SourcesModelTest {
         val p7 = Fixtures.source(61).let {
             it.copy(facts = it.facts.copy(hdr = setOf(Hdr.DOLBY_VISION, Hdr.HDR10), dvProfile = 7, origin = "REMUX"), fit = TvFit.MEASURED_OK, measured = asBase)
         }
-        assertEquals("4K · HDR10 · Remux · played here", SourcesModel.reason(p7, list))
-        assertEquals("4K · Dolby Vision · Remux · played here", SourcesModel.reason(p7.copy(measured = null), list))
+        // What this TV shows of it, as its row says it (the list's plan).
+        val here = list.copy(plan = plan)
+        assertEquals("4K · HDR10 · Remux · played here", SourcesModel.reason(p7, here))
+        // Not played, on a plan whose Stick doesn't play profile 7 as its base layer: the file's Dolby Vision.
+        assertEquals("4K · Dolby Vision · Remux · played here",
+            SourcesModel.reason(p7.copy(measured = null), list.copy(plan = plan.copy(dv7AsHdr10 = false))))
     }
 
     @Test

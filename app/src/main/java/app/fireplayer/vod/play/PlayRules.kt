@@ -283,7 +283,7 @@ object PlayRules {
     fun warning(s: PlaybackSource): String? = when {
         s.warning == SourceRank.HIGH_RATE -> null
         s.warning != null -> s.warning
-        s.fit == TvFit.LIKELY_NOT -> MORE_THAN_TV
+        s.fit == TvFit.LIKELY_NOT || s.fit == TvFit.RULED_OUT -> MORE_THAN_TV
         else -> null
     }
 

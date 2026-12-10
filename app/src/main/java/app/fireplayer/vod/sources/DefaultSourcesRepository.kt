@@ -620,12 +620,13 @@ class DefaultSourcesRepository(
                     (measured(r.measuredKey(episode)) ?: r.earlierKey(episode, r in singles)?.let { measured(it) })
                         ?.spec?.sizeBytes?.takeIf { it > 0 }
                 }
-                val ranked = SourceRank.rank(merged.sources, input)
+                // Each copy's facts worked out once: its row, its place, the Best and why.
+                val ranking = SourceRank.ranking(merged.sources, input)
+                val ranked = ranking.sources
                 if (said && episode != null) SourceLog.rankLines(ranked, episode) { measured(it) != null }.forEach(log)
-                val best = SourceRank.best(ranked)
                 // Read here first, so the library's store is loaded off the main thread (Last used is worked out there).
                 runCatching { library.lastRelease(target.title, target.episode) }
-                Ranked(merged.rowOf, ranked, best, SourceRank.why(ranked, input), input.wanted, original != null)
+                Ranked(merged.rowOf, ranked, ranking.best, ranking.why, input.wanted, original != null)
             }.getOrNull()
             main.post {
                 if (entry.version != v) return@post

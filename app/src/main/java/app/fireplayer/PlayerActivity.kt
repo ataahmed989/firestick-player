@@ -6700,18 +6700,21 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             keptPlay = playKey
             keptBefore = before
             keptAt = System.currentTimeMillis()
-            keptRanks.newPlay()
+            keptRanks.newPlay(before?.let { app.fireplayer.vod.play.MeasuredRerank.Facts.of(it, healthBefore, keptAt) })
         }
         // The play's date, the same all through it: "✓ played" in Sources, and when it last played here.
         val now = spec.copy(playedAt = keptAt)
         if (!QualitySeen.keep(qualitySeen, key, MediaSpec.encode(MediaSpec.merged(before, now)))) return
-        // What this play measured, as it's first kept (the picture's rate; the file's exact size once known): this
-        // title's list ranks again with it, once each a play, whatever an earlier play kept. Its row shows the file as
-        // measured here and moves where that puts it (a starved picture under every well-fed copy), the Sources window
-        // open redraws with it, and the same file from the other add-on joins its row (SourceMerge), so Next source and
-        // Sources don't offer it again as another copy. Only this title's list: the figures are its file's.
+        // What this play measured, as it's kept: this title's list ranks again when what ranking reads of the copy
+        // changed (its picture's size or HDR, its sound, its exact size or rate, a starved picture, buffering here), not
+        // for a save that only moves its date or a rate's decimals. Its row shows the file as measured here and moves
+        // where that puts it (a starved picture under every well-fed copy), the Sources window open redraws with it
+        // (focus kept on the same copy), and the same file from the other add-on joins its row (SourceMerge), so Next
+        // source and Sources don't offer it again as another copy. Only this title's list: the figures are its file's.
+        // The copy playing is never changed by it.
         val s = source
-        val rank = s != null && keptRanks.kept(sized = spec.sizeBytes > 0L, held = spec.hdr10PlusHeld)
+        val rank = s != null && keptRanks.kept(app.fireplayer.vod.play.MeasuredRerank.Facts.of(
+            MediaSpec.merged(before, now), CopyHealth.decode(keptOf(uri, "h|")), System.currentTimeMillis()))
         // Said as a play first keeps its figures, and at each rank they ask for: the record's key as a fingerprint only.
         if (rank || keptSaid != playKey) {
             keptSaid = playKey

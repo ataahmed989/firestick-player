@@ -154,10 +154,11 @@ class AvatarRankTest {
         assertTrue(best.has(d) || best.has(c) || best.has(e))
         assertTrue(Hdr.HDR10_PLUS in best.facts.hdr)
         assertEquals("REMUX", best.facts.origin)
-        // The 4K order, nearest 60 Mb/s first: at 58 to 59 the two HDR10+ remuxes (bigger first), then the profile 7 remux;
-        // at 55 to 56 the HDR10+ remux, then the HDR10 one; then the IMAX copy (51), the BluRay (50).
+        // The 4K order: the remuxes at 55 to 59 Mb/s are all within 60's range, so HDR10+ decides there (the three HDR10+
+        // ones, bigger first), then the profile 7 remux (HDR10 here) and the HDR10 one; then, outside the range, the IMAX
+        // copy (51) and the BluRay (50).
         val order = ranked.take(7).map { s -> listOf(a, b, c, d, e, hash(6), hash(7)).first { s.has(it) } }
-        assertEquals(listOf(d, c, b, e, hash(6), a, hash(7)), order)
+        assertEquals(listOf(d, c, e, b, hash(6), a, hash(7)), order)
         // The profile 7 remux plays here as HDR10: no "may not play here", and ranked as HDR10.
         val p7 = ranked.first { it.has(b) }
         assertEquals(TvFit.LIKELY, p7.fit)
@@ -182,11 +183,13 @@ class AvatarRankTest {
         // Its labels are joined (MediaFusion's DV, both's HDR10+), and this TV shows it as HDR10+.
         assertTrue(Hdr.DOLBY_VISION in best.facts.hdr && Hdr.HDR10_PLUS in best.facts.hdr)
         assertEquals(setOf(Hdr.HDR10_PLUS, Hdr.HDR10), SourceRank.shownHdr(SourceRank.asPlayedHere(best.facts, best.measured), plan))
-        assertEquals("4K · HDR10+ · Remux · 86.3 GB", PlayRules.mainLine(best))
-        // Nearest 60 first (the profile 7 remux at 58 before the HDR10+ one at 56); the IMAX copy (51, no HDR brightness
-        // data here) still above the encode.
+        assertEquals("4K · HDR10+ · Remux · 86.3 GB", PlayRules.mainLine(best, plan = plan))
+        // Without a plan, what the file holds: its Dolby Vision kept.
+        assertEquals("4K · DV · HDR10+ · Remux · 86.3 GB", PlayRules.mainLine(best))
+        // Within 60's range HDR10+ decides (the HDR10+ remux at 56 before the profile 7 one at 58); the IMAX copy (51, no
+        // HDR brightness data here) still above the encode.
         val order = ranked.take(6).map { s -> listOf(a, b, d, e, hash(6), hash(7)).first { s.has(it) } }
-        assertEquals(listOf(d, b, e, hash(6), a, hash(7)), order)
+        assertEquals(listOf(d, e, b, hash(6), a, hash(7)), order)
         // Played here: dated, and "played here" (no longer sorted above unplayed copies just for that).
         assertEquals(TvFit.MEASURED_OK, best.fit)
         assertNotNull(best.measured?.at)
@@ -262,13 +265,13 @@ class AvatarRankTest {
         // Next source after the Best: the next 4K copy down.
         assertTrue(view.next!!.has(c))
         assertEquals(Section.UHD, view.nextSection)
-        // Playing the Best: no separate Best; Next source goes on in its group, past a copy that failed here, to the
-        // profile 7 remux (58 Mb/s, nearer 60 than the HDR10+ one at 56).
+        // Playing the Best: no separate Best; Next source goes on in its group, past a copy that failed here, to the other
+        // HDR10+ remux (56 Mb/s: within 60's range, its HDR10+ before the profile 7 remux's nearer 58).
         val playing = SourcesModel.view(list, playingKey = list.best!!.key,
             attempts = listOf(Attempt(list.sources.first { it.has(c) }, 0L, OpenWhy.USER, Failure(FailureKind.FILE))))
         assertTrue(playing.playingIsBest)
         assertNull(playing.best)
-        assertTrue(playing.next!!.has(b))
+        assertTrue(playing.next!!.has(e))
         assertTrue(playing.reason!!.contains("ahead of the 84.9 GB Remux"))
         // The IMAX group's copy, playing: Next source has no other IMAX copy, so it goes on to the 4K group, its best first.
         val onImax = SourcesModel.view(list, playingKey = keyOf(list.sources, a))

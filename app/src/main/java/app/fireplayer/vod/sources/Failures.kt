@@ -206,6 +206,8 @@ object FailureWords {
     }
 
     const val NONE_READY = "No cached source worked. Choose one in Sources."
+    /** Nothing tried: each cached source is ruled out here (over a limit set in This TV, no picture here…), its row says why. */
+    const val NONE_FITS = "No cached source suits this TV and your limits. Choose one in Sources."
     const val TRIES_USED = "Tried 3 sources. Choose another in Sources, or use Next source."
     const val SWITCHES_USED = "Switched source twice already. Use Next source in Picture & sound to try another."
     const val GUESSES_WRONG = "Two sources said to be cached weren't. Choose one in Sources."

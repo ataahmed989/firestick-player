@@ -17,7 +17,8 @@ import app.fireplayer.vod.SourceFacts
 import app.fireplayer.vod.SourceGroup
 import app.fireplayer.vod.TvFit
 import app.fireplayer.vod.TvPlan
-import kotlin.math.floor
+import kotlin.math.abs
+import kotlin.math.ceil
 
 /** What "Best for this TV" weighs a list against. */
 class RankInput(
@@ -58,18 +59,24 @@ class RankInput(
  * ([RankStep]) only breaking ties of the ones before:
  *
  * 1. Plays here: likely, or played here (the same: a short test play doesn't decide Best), then unknown or one that
- *    lost frames here lately ([stuttered]), then "likely not" ([fit]: showed no picture here, buffered here lately,
- *    Dolby Vision this TV can't show, over the data limit, taller than the TV).
+ *    lost frames here lately ([stuttered]), then "likely not" ([fit]: buffered here lately, a Dolby Vision name this TV
+ *    may not show, taller than the TV, maybe over the viewer's limit), then "ruled out" (showed no picture here, not the
+ *    whole film, profile 5 on a TV without Dolby Vision, over a limit the viewer set): never picked by itself
+ *    ([PlaybackSource.eligible], the one rule of Best, Play, Next episode and a switch).
  * 2. Cached (played here smoothly, or the debrid service probably has it), then unknown, then not cached.
  * 3. Not known to lack both the film's own language and the viewer's.
- * 4. Height ([shownHeight]: a copy starved of data for its frame, [CopyRank.starved], counts just under the class
- *    below). 5. The HDR this TV shows ([shownHdr]: Dolby Vision by what this TV does with each profile).
- * 6. Rate: nearest the viewer's preferred bitrate first ([rateKey]; the bitrate as set, never lowered by what earlier
- *    films arrived at: one file's server says nothing of another's), the
- *    higher side counting a little less, nearly equal distances tied; an unknown rate after those near it, and after
- *    every copy that played well here at a rate measured here; an episode's copy whose only size was its season pack's
- *    (or may be), with no estimate of its share, after every copy of a known rate ([keysOf]). A share estimated
- *    ([SourceFacts.sizeEstimated]) ranks as a stated size, here and in fit and size.
+ * 4. Height ([shownHeight]: a picture a play here measured counts as its own class whatever the name said; a copy
+ *    starved of data for its frame, [CopyRank.starved], by a rate measured or stated, never a rough estimate, counts
+ *    just under the class below). 5. The HDR this TV shows ([shownHdr]: Dolby Vision by what this TV does with each
+ *    profile and the base layer a play read).
+ * 6. Rate: within the viewer's preferred bitrate's range ([RANGE_SHARE] either side: 55–65 Mb/s at 60) all tie, so the
+ *    source, HDR10+ and a smooth play here decide; outside it the nearer first, by bands from the range's edge, the
+ *    higher side counting a little less ([rateKey]; the bitrate as set, never lowered by what earlier films arrived
+ *    at: one file's server says nothing of another's). A rough rate (a season pack's share estimated, or a size over
+ *    an assumed length) ties over twice the range, but outside it counts from the same edge. An unknown rate after
+ *    those near the range, and after every copy that played well here at a rate measured here; an episode's copy
+ *    whose only size was its season pack's (or may be), with no estimate of its share, after every copy of a known
+ *    rate ([keysOf]).
  * 7. Source kind (Remux, BluRay encode, WEB-DL, WEBRip, HDTV), then bit depth (10-bit taken for HDR and 4K HEVC).
  * 8. HDR10+ where it reaches the TV ([TvPlan.hdr10PlusReaches]; Dolby Vision on a Dolby Vision TV); a picture that
  *    played here without HDR10's brightness data last.
@@ -90,11 +97,20 @@ object SourceRank {
     const val PREFERRED_MAX = 120
     const val PREFERRED_STEP = 5
 
-    /** The preferred bitrate's band ([rateKey]): distances within this share of the target tie (2 Mb/s at 60). */
+    /** The preferred bitrate's range ([rateKey]): this share of it either side ties (55–65 Mb/s at 60, 82.5–97.5 at 90). */
+    const val RANGE_SHARE = 1.0 / 12
+
+    /** A rough rate ([Rate.rough]) ties over this many times the range (50–70 Mb/s at 60); past it, bands from the range's own edge. */
+    const val ROUGH_WIDER = 2.0
+
+    /** Outside the range, each band of this share of the target (2 Mb/s at 60) from its edge is a step further off. */
     const val NEAR_SHARE = 1.0 / 30
 
-    /** Above the target, a Mb/s counts this much of one below it: of two copies as far off, the higher one is nearer. */
+    /** Above the range, a Mb/s counts this much of one below it: of two copies as far off, the higher one is nearer. */
     const val HIGH_SIDE = 0.8
+
+    /** An unknown rate's place ([rateKey]): after copies within two bands of the range, before those further off. */
+    private const val UNKNOWN_RATE = -5L
 
     /** A copy that lost frames here ([stuttered]) is judged on at least this much watching... */
     const val STUTTER_AFTER_MS = 2 * 60_000L
@@ -124,25 +140,88 @@ object SourceRank {
     const val NOT_WHOLE = "Shorter than the film here"
     const val NOT_WHOLE_EPISODE = "Shorter than the episode here"
     const val HIGH_RATE = "High data rate"
+    /** Taller than the top resolution the viewer chose (Settings › This TV, a custom plan). */
+    const val OVER_TOP = "Over your top resolution"
 
     /** A copy that wasn't the whole film here ([app.fireplayer.player.CopyHealth.notWhole]), in a [film]'s words or an episode's. */
     fun notWholeWords(film: Boolean): String = if (film) NOT_WHOLE else NOT_WHOLE_EPISODE
+
+    /** Over the viewer's data-rate limit ([TvPlan.maxMbps]) by a rate measured or stated. */
+    fun overLimit(cap: Int): String = "Over your $cap Mb/s limit"
+
+    /** Over it by an estimate only (a season pack's share): a doubt, not a rule. */
+    fun mayBeOverLimit(cap: Int): String = "May be over your $cap Mb/s limit"
 
     /** A film's or an episode's length when the add-ons' size is known but the runtime isn't (ranking only, never shown). */
     private const val FILM_MIN = 120
     private const val EPISODE_MIN = 45
 
     /** Ranks [sources] best first, without SD copies when the title has better ([withoutSd]). */
-    fun rank(sources: List<PlaybackSource>, input: RankInput): List<PlaybackSource> {
-        val rows = withoutSd(sources).map { s ->
-            val measured = measuredOf(s, input)
-            val (fit, warning) = fit(asPlayedHere(s.facts, measured), input.plan, measured, input.now, input.episode)
+    fun rank(sources: List<PlaybackSource>, input: RankInput): List<PlaybackSource> = ranking(sources, input).sources
+
+    /** A list ranked ([rank]), its [best] and [why], from one working out of each copy's facts. */
+    class Ranking(val sources: List<PlaybackSource>, val best: PlaybackSource?, val why: BestWhy?)
+
+    /**
+     * [sources] ranked, with each row's facts as a play here measured them where one did ([measuredRow]: a "2160p" whose
+     * picture is 1080p is listed and ranked as 1080p), its fit, and its [PlaybackSource.tier] and
+     * [PlaybackSource.fitTier] (what the next episode's own kind is weighed within, [keepOn]); the Best and why. Each
+     * copy's facts are worked out once.
+     */
+    fun ranking(sources: List<PlaybackSource>, input: RankInput): Ranking {
+        val played = ArrayList<SourceFacts>()
+        val rows = withoutSd(sources).map { source ->
+            val measured = measuredOf(source, input)
+            val s = measuredRow(source, measured)
+            val f = asPlayedHere(s.facts, measured)
+            played += f
+            val (fit, warning) = fit(f, input.plan, measured, input.now, input.episode)
             val moved = if (input.episode) null else movedOf(s, input)
             s.copy(fit = fit, warning = warning, measured = measured, imaxMove = moved)
         }
-        val keys = keysOf(rows, input)
-        val scored = rows.mapIndexed { i, s -> Scored(s, i, keys[i]) }
-        return pairLanguages(scored.sortedWith(ORDER), input).map { it.source }
+        val keys = keysOf(rows, played, input)
+        val sorted = pairLanguages(rows.mapIndexed { i, s -> Scored(s, i, keys[i]) }.sortedWith(ORDER), input)
+        var tier = 0
+        var fitTier = 0
+        val ranked = sorted.mapIndexed { i, sc ->
+            if (i > 0) {
+                val before = sorted[i - 1].key
+                if (stepBetween(before, sc.key, until = RankStep.RATE.ordinal) != null) tier++
+                if (stepBetween(before, sc.key, until = RankStep.HEIGHT.ordinal) != null) fitTier++
+            }
+            sc.source.copy(tier = tier, fitTier = fitTier)
+        }
+        return Ranking(ranked, best(ranked), whyOf(ranked, sorted.map { it.key }, input))
+    }
+
+    /**
+     * [s] with the picture a play here measured ([MediaSpec.width] × [MediaSpec.height], [heightOf]): its height and its
+     * group (4K, 1080p…) follow what the file is, whatever its name said. Not a cinema recording's, 3D's or a copy not
+     * cached yet's group: those stay where they are.
+     */
+    private fun measuredRow(s: PlaybackSource, measured: Measured?): PlaybackSource {
+        val spec = measured?.spec ?: return s
+        val height = heightOf(spec.width, spec.height) ?: return s
+        if (height == s.facts.height) return s
+        val facts = s.facts.copy(height = height)
+        val group = when (s.group) {
+            SourceGroup.UHD, SourceGroup.FHD, SourceGroup.LOWER, SourceGroup.OTHER -> SourceMerge.groupOf(facts, s.readiness, false, false)
+            else -> s.group
+        }
+        return s.copy(facts = facts, group = group)
+    }
+
+    /**
+     * The resolution class of a picture [width] × [height] as a play measured it: a film's frame cropped to its shape
+     * (3840 × 1600) is still 4K, 1920 × 800 still 1080p; null when not measured.
+     */
+    fun heightOf(width: Int, height: Int): Int? = when {
+        width <= 0 || height <= 0 -> null
+        width >= 3200 || height >= 1800 -> 2160
+        width >= 2200 || height >= 1300 -> 1440
+        width >= 1600 || height >= 900 -> 1080
+        width >= 1100 || height >= 650 -> 720
+        else -> height
     }
 
     /**
@@ -173,15 +252,16 @@ object SourceRank {
     /**
      * [m], measured of a film's file without an index: a collection's films share that key, so a size (and the rate from
      * it) other than the one an add-on gave to the byte ([SourceFacts.sizeExact]) was another film's, and isn't this
-     * row's ([asPlayedHere] keeps the add-on's); nor is the HDR its picture played with (HDR10, HDR10+, Dolby Vision and
-     * how this TV played it: [asPlayedHere] and Details keep what the name says).
+     * row's ([asPlayedHere] keeps the add-on's); nor is the picture it played with (its frame, data rate, HDR10, HDR10+,
+     * Dolby Vision and how this TV played it) or its sound: [asPlayedHere] and Details keep what the name says.
      */
     private fun ownSize(m: Measured, facts: SourceFacts): Measured {
         val spec = m.spec ?: return m
         val stated = facts.sizeBytes?.takeIf { facts.sizeExact } ?: return m
         if (spec.sizeBytes <= 0 || SourceMerge.sizeClose(spec.sizeBytes, stated)) return m
         return m.copy(spec = spec.copy(sizeBytes = 0, overallBps = 0, hdr = null, hdr10Plus = false, hdrInfo = null, dvProfile = 0,
-            dvBaseLayer = 0, dvSignal = 0, decoder = MediaSpec.Decoder.UNKNOWN, hdr10PlusHeld = 0))
+            dvBaseLayer = 0, dvSignal = 0, decoder = MediaSpec.Decoder.UNKNOWN, hdr10PlusHeld = 0, width = 0, height = 0,
+            videoBps = 0, videoHow = MediaSpec.How.NONE, audioCodec = null, atmos = false, channels = 0))
     }
 
     /** The viewer's move of a row's file ([RankInput.imaxMove]): its own release's, else a merged offer's. */
@@ -207,12 +287,12 @@ object SourceRank {
         return if (hd) sources.filterNot { isSd(it) } else sources
     }
 
-    /** The automatic pick: the first ranked source that may be picked by itself. */
-    fun best(ranked: List<PlaybackSource>): PlaybackSource? = ranked.firstOrNull { it.automatic }
+    /** The automatic pick: the first ranked source that may be picked by itself ([PlaybackSource.eligible]). */
+    fun best(ranked: List<PlaybackSource>): PlaybackSource? = ranked.firstOrNull { it.eligible }
 
     /**
      * One value per [RankStep], higher first; [dub]: the viewer's language without the film's own; [rateKnown]: its rate
-     * is known ([mbpsOf]); [proven]: it played well here at a rate measured here that feeds its picture; [torrentTotal]:
+     * is known ([rateOf]); [proven]: it played well here at a rate measured here that feeds its picture; [torrentTotal]:
      * its rate isn't known because its only size was its torrent's ([SourceFacts.torrentTotal]) ([keysOf]).
      */
     private class Key(
@@ -237,8 +317,8 @@ object SourceRank {
         return null
     }
 
-    private fun keyOf(s: PlaybackSource, input: RankInput): Key {
-        val f = asPlayedHere(s.facts, s.measured)
+    /** [s]'s key, from [f]: its facts as played here ([asPlayedHere]). */
+    private fun keyOf(s: PlaybackSource, f: SourceFacts, input: RankInput): Key {
         val spec = s.measured?.spec
         val plan = input.plan
         val stutters = stuttered(s.measured, input.now)
@@ -252,9 +332,10 @@ object SourceRank {
         val v = LongArray(STEPS.size)
         v[RankStep.IMAX_ALWAYS.ordinal] = if (input.imaxAlways && !stutters && imaxFirst(s, !input.episode)) 1 else 0
         v[RankStep.PLAYS.ordinal] = when {
-            s.fit == TvFit.LIKELY_NOT -> 0
-            s.fit == TvFit.UNKNOWN || stutters -> 1
-            else -> 2
+            s.fit == TvFit.RULED_OUT -> 0
+            s.fit == TvFit.LIKELY_NOT -> 1
+            s.fit == TvFit.UNKNOWN || stutters -> 2
+            else -> 3
         }
         v[RankStep.CACHED.ordinal] = when {
             playedWell || s.readiness == Readiness.PROBABLY_READY -> 2
@@ -262,11 +343,11 @@ object SourceRank {
             else -> 0
         }
         v[RankStep.LANGUAGE_KNOWN.ordinal] = if (level == 0) 0 else 1
-        val shown = shownHeight(f, spec, input)
+        val rate = rateOf(f, spec, input)
+        val shown = shownHeight(f, spec, rate)
         v[RankStep.HEIGHT.ordinal] = shown.toLong()
         v[RankStep.HDR.ordinal] = hdr.toLong()
-        val mbps = mbpsOf(f, spec, input)
-        v[RankStep.RATE.ordinal] = rateKey(mbps, input)
+        v[RankStep.RATE.ordinal] = rateKey(rate, input)
         v[RankStep.KIND.ordinal] = originRank(f.origin) * 100L + bitDepth(f)
         v[RankStep.DYNAMIC_HDR.ordinal] = dynamicHdr(shownHdr(f, plan), spec, plan).toLong()
         v[RankStep.IMAX.ordinal] = if (isImaxCopy(s, !input.episode)) 1 else 0
@@ -278,19 +359,23 @@ object SourceRank {
         val dub = input.wanted.size > 1 && input.wanted[1] in known && input.wanted[0] !in known
         // Its rate measured here (the file's size or average), and not starved for its picture ([shownHeight]).
         val measuredRate = spec != null && (spec.overallBps > 0 || spec.sizeBytes > 0)
-        val proven = playedWell && measuredRate && mbps != null && f.height != null && shown == f.height
-        return Key(v, dub, rateKnown = mbps != null, proven = proven, torrentTotal = mbps == null && f.torrentTotal)
+        val proven = playedWell && measuredRate && rate.mbps != null && f.height != null && shown == f.height
+        return Key(v, dub, rateKnown = rate.mbps != null, proven = proven, torrentTotal = rate.mbps == null && f.torrentTotal)
     }
 
+    private fun keysOf(rows: List<PlaybackSource>, input: RankInput): List<Key> =
+        keysOf(rows, rows.map { asPlayedHere(it.facts, it.measured) }, input)
+
     /**
-     * [rows]' keys ([keyOf]). A rate not known ([rateKey]'s guess, near the top) is never put above a copy that played
-     * well here at a rate measured here ([Key.proven]) when nothing before [RankStep.RATE] tells them apart: it goes just
-     * under the lowest such copy. A rate measured on this TV beats a guess. An episode's copy whose only size was its
-     * season pack's ([Key.torrentTotal]: the file could be any size) goes under every copy of a known rate it ties with
-     * there, played here or not, until it plays here and is measured.
+     * [rows]' keys ([keyOf]), from their facts as played here ([played], in the same order). A rate not known
+     * ([rateKey]'s guess) is never put above a copy that played well here at a rate measured here ([Key.proven]) when
+     * nothing before [RankStep.RATE] tells them apart: it goes just under the lowest such copy. A rate measured on this
+     * TV beats a guess. An episode's copy whose only size was its season pack's ([Key.torrentTotal]: the file could be
+     * any size) goes under every copy of a known rate it ties with there, played here or not, until it plays here and
+     * is measured.
      */
-    private fun keysOf(rows: List<PlaybackSource>, input: RankInput): List<Key> {
-        val keys = rows.map { keyOf(it, input) }
+    private fun keysOf(rows: List<PlaybackSource>, played: List<SourceFacts>, input: RankInput): List<Key> {
+        val keys = rows.mapIndexed { i, s -> keyOf(s, played[i], input) }
         if (keys.all { it.rateKnown }) return keys
         val proven = keys.filter { it.proven }
         val known = keys.filter { it.rateKnown }
@@ -337,10 +422,12 @@ object SourceRank {
      * preferred bitrate ([RankStep.RATE]) or that lost frames here ([stuttered]): those stay the ranking's own business.
      * Null without a Best.
      */
-    fun why(ranked: List<PlaybackSource>, input: RankInput): BestWhy? {
+    fun why(ranked: List<PlaybackSource>, input: RankInput): BestWhy? = whyOf(ranked, keysOf(ranked, input), input)
+
+    /** [why], from [ranked]'s [keys] (in its order). */
+    private fun whyOf(ranked: List<PlaybackSource>, keys: List<Key>, input: RankInput): BestWhy? {
         val best = best(ranked) ?: return null
         val at = ranked.indexOf(best)
-        val keys = keysOf(ranked, input)
         val mine = keys[at]
         val played = asPlayedHere(best.facts, best.measured)
         // A profile 8 file not played yet is said as the add-on has it: its base layer isn't known.
@@ -419,9 +506,13 @@ object SourceRank {
     // ---- Plays here ----
 
     /**
-     * Whether [facts] likely play well under [plan], and at most one warning for the row. [now] for how old a stall is;
-     * [episode] for the words of a copy that wasn't the whole episode here. What earlier films arrived at isn't weighed:
-     * only this copy's own record, the TV, and the viewer's data limit ([TvPlan.maxMbps]).
+     * Whether [facts] (as played here, [asPlayedHere]) likely play well under [plan], and at most one warning for the
+     * row. [now] for how old a stall is; [episode] for the words of a copy that wasn't the whole episode here. What
+     * earlier films arrived at isn't weighed: only this copy's own record, the TV, and the viewer's own limits.
+     *
+     * Ruled out ([TvFit.RULED_OUT], never picked by itself): known not to work here, or over a limit the viewer set. Only
+     * a doubt ([TvFit.LIKELY_NOT], last but still picked when nothing else is): buffering here lately (the connection,
+     * not the file), Dolby Vision a name only suggests, an estimated rate over the limit, taller than the TV reports.
      */
     fun fit(
         facts: SourceFacts, plan: TvPlan, measured: Measured?, now: Long = 0L, episode: Boolean = false,
@@ -429,16 +520,23 @@ object SourceRank {
         val avg = facts.avgMbps
         val cap = plan.maxMbps
         val dv = dvProblem(facts, plan)
+        val over = cap != null && avg != null && avg > cap
+        val tall = facts.height != null && facts.height > plan.topHeight
         return when {
-            // Its picture never showed on this Stick ([app.fireplayer.player.CopyHealth.noPicture]): never picked by itself.
-            (measured?.health?.noPicture ?: 0) > 0 -> TvFit.LIKELY_NOT to NO_PICTURE
-            // It wasn't the whole film here (another video of its torrent, or it ended at once): never picked by itself.
-            (measured?.health?.notWhole ?: 0) > 0 -> TvFit.LIKELY_NOT to notWholeWords(!episode)
+            // Its picture never showed on this Stick ([app.fireplayer.player.CopyHealth.noPicture]).
+            (measured?.health?.noPicture ?: 0) > 0 -> TvFit.RULED_OUT to NO_PICTURE
+            // It wasn't the whole film here (another video of its torrent, or it ended at once).
+            (measured?.health?.notWhole ?: 0) > 0 -> TvFit.RULED_OUT to notWholeWords(!episode)
+            // Profile 5 has no picture but Dolby Vision's: known, not guessed from a bare "DV".
+            dv == NEEDS_DV && facts.dvProfile == 5 -> TvFit.RULED_OUT to NEEDS_DV
+            // Over the data-rate limit or the top resolution the viewer chose (Settings › This TV, a custom plan).
+            over && !facts.sizeEstimated -> TvFit.RULED_OUT to overLimit(cap!!)
+            tall && !plan.automatic -> TvFit.RULED_OUT to OVER_TOP
             // Frames lost aren't "buffered": a copy that only lost frames goes down a little instead ([stuttered]).
             measured?.health?.buffers == true && troubled(measured, now) -> TvFit.LIKELY_NOT to BUFFERED
             dv != null -> TvFit.LIKELY_NOT to dv
-            cap != null && avg != null && avg > cap -> TvFit.LIKELY_NOT to "Over your $cap Mb/s limit"
-            facts.height != null && facts.height > plan.topHeight -> TvFit.LIKELY_NOT to null
+            over -> TvFit.LIKELY_NOT to mayBeOverLimit(cap!!)
+            tall -> TvFit.LIKELY_NOT to null
             measured?.spec != null -> TvFit.MEASURED_OK to null
             facts.height == null -> TvFit.UNKNOWN to null
             else -> TvFit.LIKELY to null
@@ -480,43 +578,43 @@ object SourceRank {
         val tvDv = plan.hdrOrder.any { Hdr.DOLBY_VISION in it }
         if (f.dvProfile == 7) return if (plan.dv7AsHdr10 == false && !tvDv) DV7_WORDS else null
         if (tvDv) return null
-        val base = Hdr.HDR10 in f.hdr || Hdr.HDR10_PLUS in f.hdr || Hdr.HLG in f.hdr
+        val base = Hdr.HDR10 in f.hdr || Hdr.HDR10_PLUS in f.hdr || Hdr.HLG in f.hdr || f.dvSignal > 0
         return if (f.dvProfile == 5 || (f.dvProfile == null && !base)) NEEDS_DV else null
     }
 
     /**
-     * [facts] as this TV played the file, by what FirePlayer [measured] when it played here: a Dolby Vision file played
-     * on a plain decoder (as its HDR10 base layer, or Media3's own way back to HEVC) is its base layer here, not Dolby
-     * Vision: HLG or SDR where the file's record said so ([MediaSpec.dvSignal]: 8.4, 8.2), else HDR10; its profile is
-     * filled in from the play; HDR10+ seen in the picture is added, and HDR10+ the play kept from the TV for a reason of
-     * the file's own ([MediaSpec.hdr10PlusHeld]: added to a Dolby Vision file, broken, or not on every frame) is the
-     * HDR10 inside, whatever its name says; a name that said no HDR takes the HDR the file played
-     * with ([playedHdr]: a WEB copy whose name leaves out its HDR10). The file's size and average rate as the play
-     * measured them replace the add-ons' (a season pack's total, or its share, isn't the episode's file: the pack's total
-     * stays beside it when it is known to be one, [SourceMerge.packBeside]). Otherwise [facts] as the add-ons have them.
+     * [facts] as the file is, by what FirePlayer [measured] when it played here, over what its name said: its picture's
+     * size ([heightOf]: a "2160p" that is 1080p is 1080p), the HDR its picture track declares (an "HDR10" that is SDR or
+     * HLG; HDR10+ named stays, its track declaring HDR10; a name that said no HDR takes the file's, [playedHdr]), the
+     * sound track heard (codec, Atmos, channels), and the file's size and average rate (a season pack's total, or its
+     * share, isn't the episode's file: the pack's total stays beside it when it is known to be one,
+     * [SourceMerge.packBeside]).
+     *
+     * A Dolby Vision file stays Dolby Vision whatever decoder played it: its profile is filled in from the play, and its
+     * base layer as read ([MediaSpec.dvSignal]: 8.1 HDR10, 8.4 HLG, 8.2 SDR; HDR10 when it played as its base layer
+     * without saying) is added ([SourceFacts.dvSignal]): a TV without Dolby Vision shows that ([shownHdr]), one with it
+     * the Dolby Vision, whichever TV it played on. HDR10+ seen in the picture is added; HDR10+ the play kept from the TV
+     * for a reason of the file's own ([MediaSpec.hdr10PlusHeld]: added to a Dolby Vision file, broken, or not on every
+     * frame) is the HDR10 inside, whatever its name says. Otherwise [facts] as the add-ons have them.
      */
     fun asPlayedHere(facts: SourceFacts, measured: Measured?): SourceFacts {
         val spec = measured?.spec ?: return facts
         var f = facts
+        heightOf(spec.width, spec.height)?.let { if (it != f.height) f = f.copy(height = it) }
         if (spec.sizeBytes > 0 && (f.sizeBytes != spec.sizeBytes || !f.sizeExact)) {
             // An episode's file of a season pack: its size, its pack's total beside it when it is known to be one.
             f = f.copy(sizeBytes = spec.sizeBytes, sizeExact = true, torrentTotal = false, sizeEstimated = false,
                 packBytes = SourceMerge.packBeside(spec.sizeBytes, f.packBytes, f.packUnclear), packEpisodes = null, packUnclear = false)
         }
         if (spec.overallBps > 0) f = f.copy(avgMbps = spec.overallBps / 1_000_000.0)
-        // A name that said no HDR: the HDR the file played with here (a WEB copy whose name leaves out its HDR10).
-        if (f.hdr.isEmpty()) {
-            val played = playedHdr(spec)
-            if (played.isNotEmpty()) f = f.copy(hdr = played, dvProfile = f.dvProfile ?: spec.dvProfile.takeIf { it > 0 })
-        }
+        declaredHdr(f.hdr, spec).let { if (it != f.hdr) f = f.copy(hdr = it) }
         if (Hdr.DOLBY_VISION in f.hdr) {
-            val plain = spec.dvBaseLayer > 0 || (spec.decoder == MediaSpec.Decoder.PLAIN && spec.dvProfile != 5)
-            val profile = spec.dvProfile.takeIf { it > 0 }
-            f = when {
-                plain -> f.copy(hdr = baseOf(f.hdr - Hdr.DOLBY_VISION, spec.dvSignal), dvProfile = null)
-                profile != null && f.dvProfile == null -> f.copy(dvProfile = profile)
-                else -> f
-            }
+            val profile = spec.dvProfile.takeIf { it > 0 } ?: spec.dvBaseLayer.takeIf { it > 0 } ?: f.dvProfile
+            val plain = spec.dvBaseLayer > 0 || (spec.decoder == MediaSpec.Decoder.PLAIN && profile != 5)
+            // Profile 5 has no picture without Dolby Vision: no base layer to show.
+            val signal = if (profile == 5) 0 else spec.dvSignal.takeIf { it > 0 } ?: if (plain) DvBaseLayer.SIGNAL_HDR10 else 0
+            f = f.copy(dvProfile = profile)
+            if (signal > 0) f = f.copy(hdr = baseOf(f.hdr, signal), dvSignal = signal)
         }
         f = when {
             // HDR10+ this TV isn't given for a reason of the file's own: the HDR10 inside is what plays here. Not on a
@@ -526,7 +624,42 @@ object SourceRank {
             spec.hdr10Plus && Hdr.HDR10_PLUS !in f.hdr -> f.copy(hdr = f.hdr + Hdr.HDR10_PLUS)
             else -> f
         }
+        spec.audioCodec?.let { codec ->
+            val n = spec.channels
+            val channels = if (n <= 0) f.channels else if (n >= 6) "${n - 1}.1" else "$n.0"
+            f = f.copy(audio = if (spec.atmos) "$codec Atmos" else codec, channels = channels)
+        }
         return f
+    }
+
+    /**
+     * [named], a name's HDR kinds, put right by what the file's picture track declared when it played here ([spec],
+     * only when it says which): an "HDR10" that is SDR or HLG; HDR10+ named stays, its track declaring HDR10; Dolby
+     * Vision the name left out is added; a name that said none takes the file's ([playedHdr]: a WEB copy whose name leaves
+     * out its HDR10).
+     */
+    private fun declaredHdr(named: Set<Hdr>, spec: MediaSpec): Set<Hdr> {
+        val played = playedHdr(spec)
+        return when {
+            named.isEmpty() -> played
+            Hdr.DOLBY_VISION in played -> named + Hdr.DOLBY_VISION
+            Hdr.DOLBY_VISION in named -> named
+            spec.hdr == "HDR10" -> if (Hdr.HDR10 in named || Hdr.HDR10_PLUS in named) named else setOf(Hdr.HDR10)
+            spec.hdr == "HLG" -> setOf(Hdr.HLG)
+            spec.hdr == "SDR" -> emptySet()
+            else -> named
+        }
+    }
+
+    /**
+     * The HDR kinds [facts]' file has, as Details says them: its name's put right by what a play here read of it
+     * ([declaredHdr]), HDR10+ seen in its picture added (kept from the TV or not: still in the file). The name's when
+     * never played.
+     */
+    fun fileHdr(facts: SourceFacts, spec: MediaSpec?): Set<Hdr> {
+        if (spec == null) return facts.hdr
+        val kinds = declaredHdr(facts.hdr, spec)
+        return if (spec.hdr10Plus && kinds.isNotEmpty()) kinds + Hdr.HDR10_PLUS else kinds
     }
 
     /**
@@ -541,11 +674,14 @@ object SourceRank {
         else -> emptySet()
     }
 
-    /** A Dolby Vision file's base layer, by its record's signal ([MediaSpec.dvSignal]): HLG, SDR, else HDR10. */
-    private fun baseOf(rest: Set<Hdr>, signal: Int): Set<Hdr> = when (signal) {
-        DvBaseLayer.SIGNAL_HLG -> rest - Hdr.HDR10 - Hdr.HDR10_PLUS + Hdr.HLG
-        DvBaseLayer.SIGNAL_SDR -> rest - Hdr.HDR10 - Hdr.HDR10_PLUS - Hdr.HLG
-        else -> rest + Hdr.HDR10
+    /**
+     * A Dolby Vision file's [kinds] with its base layer, by its record's signal ([MediaSpec.dvSignal]): HLG, SDR (no
+     * other kind), else HDR10 (HDR10+ already is).
+     */
+    private fun baseOf(kinds: Set<Hdr>, signal: Int): Set<Hdr> = when (signal) {
+        DvBaseLayer.SIGNAL_HLG -> kinds - Hdr.HDR10 - Hdr.HDR10_PLUS + Hdr.HLG
+        DvBaseLayer.SIGNAL_SDR -> kinds - Hdr.HDR10 - Hdr.HDR10_PLUS - Hdr.HLG
+        else -> if (Hdr.HDR10_PLUS in kinds) kinds else kinds + Hdr.HDR10
     }
 
     /**
@@ -554,7 +690,7 @@ object SourceRank {
      */
     fun dv8Unmeasured(f: SourceFacts, plan: TvPlan): Boolean =
         Hdr.DOLBY_VISION in f.hdr && f.dvProfile == 8 && Hdr.HDR10 !in f.hdr && Hdr.HDR10_PLUS !in f.hdr && Hdr.HLG !in f.hdr &&
-            plan.hdrOrder.none { Hdr.DOLBY_VISION in it }
+            f.dvSignal == 0 && plan.hdrOrder.none { Hdr.DOLBY_VISION in it }
 
     /**
      * The HDR this TV shows of [f] (as played here, [asPlayedHere]). Dolby Vision by what this TV does with each
@@ -572,13 +708,16 @@ object SourceRank {
 
     private fun dolbyVisionShown(f: SourceFacts, plan: TvPlan): Set<Hdr> {
         if (Hdr.DOLBY_VISION !in f.hdr) return f.hdr
-        val base = f.hdr - Hdr.DOLBY_VISION + Hdr.HDR10
+        val rest = f.hdr - Hdr.DOLBY_VISION
+        val base = rest + Hdr.HDR10
         if (f.dvProfile == 7 && plan.dv7AsHdr10 != false) return base
         if (plan.hdrOrder.any { Hdr.DOLBY_VISION in it }) return f.hdr
         val hlg = Hdr.HLG in f.hdr && Hdr.HDR10 !in f.hdr && Hdr.HDR10_PLUS !in f.hdr
         return when {
-            hlg && f.dvProfile != 5 -> f.hdr - Hdr.DOLBY_VISION
-            f.dvProfile == 8 -> base
+            // Its base layer read as SDR when it played (8.2): no HDR here.
+            f.dvSignal == DvBaseLayer.SIGNAL_SDR -> rest - Hdr.HDR10 - Hdr.HDR10_PLUS - Hdr.HLG
+            hlg && f.dvProfile != 5 -> rest
+            f.dvProfile == 8 || f.dvSignal > 0 -> base
             f.dvProfile == null && (Hdr.HDR10 in f.hdr || Hdr.HDR10_PLUS in f.hdr) -> base
             else -> f.hdr
         }
@@ -645,14 +784,15 @@ object SourceRank {
     // ---- Picture, source, sound, language ----
 
     /**
-     * The height a copy counts as: its stated one, or, starved of data for its frame ([CopyRank.starved]: the picture
-     * measured here, else the file's rate; codec from the name, HEVC for 4K), just under the class below (a starved 4K
-     * after every well-fed 1080p). An unknown rate ([mbpsOf]) is never starved.
+     * The height a copy counts as: its own (as a play here measured it, [asPlayedHere]), or, starved of data for its
+     * frame ([CopyRank.starved]: the picture's data measured here, else the file's rate measured or stated; codec from the
+     * name, HEVC for 4K), just under the class below (a starved 4K after every well-fed 1080p). A rough rate
+     * ([Rate.rough]) or an unknown one never starves a copy: a weak estimate doesn't move a resolution.
      */
-    private fun shownHeight(f: SourceFacts, spec: MediaSpec?, input: RankInput): Int {
+    private fun shownHeight(f: SourceFacts, spec: MediaSpec?, rate: Rate): Int {
         val height = f.height ?: return 0
         val played = spec?.takeIf { it.videoHow == MediaSpec.How.MEASURED && it.videoBps > 0 }?.videoBps
-        val bps = played ?: mbpsOf(f, spec, input)?.let { (it * 1_000_000).toLong() } ?: return height
+        val bps = played ?: rate.mbps?.takeIf { !rate.rough }?.let { (it * 1_000_000).toLong() } ?: return height
         val codec = f.codec ?: if (height >= 2160) "HEVC" else null
         val frame = MediaSpec(videoCodec = codec, width = widthOf(height), height = height, bitDepth = f.bitDepth ?: 0, overallBps = bps)
         if (!CopyRank.starved(frame, bits = bps)) return height
@@ -664,31 +804,43 @@ object SourceRank {
         }
     }
 
+    /** A copy's rate, Mb/s (null when not known), and whether it is [rough]: an estimate of a kind that can be far out. */
+    private class Rate(val mbps: Double?, val rough: Boolean)
+
     /**
-     * The file's rate, Mb/s: measured here (its exact size over its length), else the add-ons' size over the runtime,
-     * else over an assumed length ([FILM_MIN], [EPISODE_MIN]; ranking only). Null without a size.
+     * The file's rate: measured here (its exact size over its length), else the add-ons' size over the runtime (rough
+     * when that size was a season pack's share, estimated: [SourceFacts.sizeEstimated]), else their size over an
+     * assumed length ([FILM_MIN], [EPISODE_MIN]; rough, ranking only). Unknown without a size.
      */
-    private fun mbpsOf(f: SourceFacts, spec: MediaSpec?, input: RankInput): Double? =
-        spec?.overallBps?.takeIf { it > 0 }?.let { it / 1_000_000.0 } ?: f.avgMbps
-            ?: f.sizeBytes?.takeIf { it > 0 }?.let {
-                it * 8.0 / ((input.runtimeMin ?: if (input.episode) EPISODE_MIN else FILM_MIN) * 60.0) / 1_000_000.0
-            }
+    private fun rateOf(f: SourceFacts, spec: MediaSpec?, input: RankInput): Rate {
+        spec?.overallBps?.takeIf { it > 0 }?.let { return Rate(it / 1_000_000.0, false) }
+        f.avgMbps?.let { return Rate(it, f.sizeEstimated) }
+        val size = f.sizeBytes?.takeIf { it > 0 } ?: return Rate(null, false)
+        val runtime = input.runtimeMin
+        val min = runtime ?: if (input.episode) EPISODE_MIN else FILM_MIN
+        return Rate(size * 8.0 / (min * 60.0) / 1_000_000.0, runtime == null || f.sizeEstimated)
+    }
 
     /** The rate aimed at: the viewer's preferred bitrate, as set ([RankInput.preferredMbps]). */
     private fun target(input: RankInput): Double = input.preferredMbps
 
     /**
-     * How near [mbps] is to the [target], higher first: bands of [NEAR_SHARE] of it (2 Mb/s at 60), a Mb/s above it
-     * counting [HIGH_SIDE] of one below, so the nearest wins and only nearly equal distances tie. An unknown rate sits
-     * after copies within three bands (about 54 to 67 at 60) and before every copy known to be further off. Equal bands
-     * leave it to the steps after (size last: the higher rate).
+     * How near [rate] is to the [target], higher first. Within its range ([RANGE_SHARE] of it either side: 55–65 Mb/s at
+     * 60) every rate ties: the steps after decide (source, HDR10+, a smooth play here; size last, the bigger). A rough
+     * rate ties over [ROUGH_WIDER] that range, its doubt given to it near the target only. Outside, bands of [NEAR_SHARE]
+     * of it (2 Mb/s at 60) from the range's edge, a Mb/s above counting [HIGH_SIDE] of one below: the nearer first, a
+     * rough rate counted from the same edge (its doubt never brings it nearer). An unknown rate sits after copies within
+     * two bands of the range ([UNKNOWN_RATE]) and before every copy further off. A higher rate isn't taken as a better
+     * picture: the steps before (resolution, HDR) never move for it.
      */
-    private fun rateKey(mbps: Double?, input: RankInput): Long {
-        val r = mbps ?: return -5L
+    private fun rateKey(rate: Rate, input: RankInput): Long {
+        val r = rate.mbps ?: return UNKNOWN_RATE
         val t = target(input)
         if (t <= 0.0) return 0L
-        val d = if (r >= t) (r - t) * HIGH_SIDE else t - r
-        return -2L * floor(d / (t * NEAR_SHARE)).toLong()
+        val half = t * RANGE_SHARE
+        if (abs(r - t) <= half * if (rate.rough) ROUGH_WIDER else 1.0) return 0L
+        val d = if (r > t) (r - t - half) * HIGH_SIDE else t - half - r
+        return -2L * ceil(d / (t * NEAR_SHARE)).toLong()
     }
 
     fun widthOf(height: Int): Int = when {
@@ -810,11 +962,8 @@ object SourceRank {
         return out
     }
 
-    /**
-     * Picked by itself: not a cinema recording or uncached ([PlaybackSource.automatic]), and not one that showed no
-     * picture here or wasn't the whole film ([app.fireplayer.player.CopyHealth.setAside]).
-     */
-    private fun pickable(s: PlaybackSource): Boolean = s.automatic && s.measured?.health?.setAside != true
+    /** Picked by itself ([PlaybackSource.eligible]): Best's, Play's, the next episode's and a switch's one rule. */
+    private fun pickable(s: PlaybackSource): Boolean = s.eligible
 
     /** How many groups the Sources window lists ([listPlace]). */
     const val LIST_PLACES = 9
@@ -843,7 +992,7 @@ object SourceRank {
     fun likeness(a: PlaybackSource, like: PlaybackSource): Int {
         var score = 0
         val groups = like.offers.mapNotNull { it.bingeGroup }.toSet()
-        if (a.offers.any { it.bingeGroup != null && it.bingeGroup in groups }) score += 100
+        if (a.offers.any { it.bingeGroup != null && it.bingeGroup in groups }) score += SAME_RELEASE
         if (a.addons.any { it in like.addons }) score += 16
         if (a.facts.height != null && a.facts.height == like.facts.height) score += 8
         if (a.facts.hdr == like.facts.hdr) score += 4
@@ -857,6 +1006,23 @@ object SourceRank {
 
     /** Same add-on and same resolution at least: below this a source isn't "the same kind". */
     const val SAME_KIND = 24
+
+    /** The same release (Torrentio's binge group: one release group's episodes) at least ([likeness]). */
+    const val SAME_RELEASE = 100
+
+    /**
+     * The next episode's copy most like the last one's ([like]) among [candidates] (ranked, best first, each one that
+     * may be picked by itself), only where it plays as well here as the first ([PlaybackSource.fitTier]: as likely to
+     * play, as cached, its language as known) and, for anything less than its release going on, is as good a picture
+     * ([PlaybackSource.tier]: resolution and the HDR this TV shows too). So a release group goes on at 1080p beside a
+     * 4K Best, but not when its copy buffered here; and the same add-on alone never beats a better picture. Null when
+     * none is (then the caller takes the first).
+     */
+    fun keepOn(candidates: List<PlaybackSource>, like: PlaybackSource): PlaybackSource? {
+        val first = candidates.firstOrNull() ?: return null
+        mostLike(candidates.filter { it.fitTier == first.fitTier && likeness(it, like) >= SAME_RELEASE }, like)?.let { return it }
+        return mostLike(candidates.filter { it.tier == first.tier }, like)
+    }
 
     /**
      * The source most like [like] among [candidates] (ranked, best first), or null when none is the same kind (then

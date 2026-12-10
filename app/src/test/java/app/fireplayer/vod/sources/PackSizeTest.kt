@@ -401,45 +401,19 @@ class PackSizeTest {
     }
 
     @Test
-    fun aPlaysMeasuredFiguresRankTheListOncePerPlayWhateverAnEarlierPlayKept() {
+    fun aPlayFindingItsHdr10PlusWantingBeforeAnyFigureRanksTheListOnceForEach() {
+        // Avatar's copy, never measured: its HDR10+ found wanting before any rate was, and kept at once. The list ranks
+        // again then, once; the play's first figures, kept after, once more; nothing more for the same finding.
+        val gaps = app.fireplayer.player.Hdr10PlusWatch.GAPS
         val r = MeasuredRerank()
-        r.newPlay()
-        assertTrue(r.kept(sized = true))
-        assertFalse(r.kept(sized = true))
-        // Played again (its record kept by the play before): its figures rank the list again, once.
-        r.newPlay()
-        assertTrue(r.kept(sized = true))
-        assertFalse(r.kept(sized = true))
-        // The picture's rate first, the file's size later: once for each.
-        r.newPlay()
-        assertTrue(r.kept(sized = false))
-        assertFalse(r.kept(sized = false))
-        assertTrue(r.kept(sized = true))
-        assertFalse(r.kept(sized = true))
-    }
-
-    @Test
-    fun aPlayFindingItsHdr10PlusWantingRanksTheListOnceMore() {
-        // Avatar's 64.5 GB copy: its HDR10+ went to the TV until a frame came without it, minutes in. The list, ranked as
-        // the play's figures were first kept, ranks again with the copy as HDR10, once.
-        val r = MeasuredRerank()
-        r.newPlay()
-        assertTrue(r.kept(sized = true))
-        assertFalse(r.kept(sized = true, held = 0))
-        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertFalse(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        // Played again, held from its first frame: one ranking, as for any play.
-        r.newPlay()
-        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertFalse(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        // Found wanting before any rate was measured, and kept at once: the list ranks again then, once; the rate,
-        // measured after, still ranks it as a play's first figures do, and nothing more for the same finding.
-        r.newPlay()
-        assertTrue(r.held(app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertFalse(r.held(app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertTrue(r.kept(sized = false, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertFalse(r.kept(sized = false, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
-        assertTrue(r.kept(sized = true, held = app.fireplayer.player.Hdr10PlusWatch.GAPS))
+        r.newPlay(null)
+        assertTrue(r.held(gaps))
+        assertFalse(r.held(gaps))
+        val spec = MediaSpec(width = 3840, height = 2160, hdr = "HDR10", hdr10Plus = true, hdr10PlusHeld = gaps,
+            videoBps = 40_000_000, videoHow = MediaSpec.How.MEASURED)
+        assertTrue(r.kept(MeasuredRerank.Facts.of(spec, null, 0L)))
+        assertFalse(r.kept(MeasuredRerank.Facts.of(spec, null, 0L)))
+        assertFalse(r.held(gaps))
     }
 
     // ---- (B) What MediaFusion's one size is ----

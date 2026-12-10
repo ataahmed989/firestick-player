@@ -70,6 +70,19 @@ object SourcesModel {
     /** The key of [s]'s row under [section]. */
     fun rowKey(section: Section, s: PlaybackSource): String = "src:${section.name}:${s.key}"
 
+    /**
+     * The row to keep focus on once the list is shown again ([before] → [after]), focus on [focused]: the same row,
+     * else the same copy's row where it moved (a play here measured its 4K as 1080p: from the 4K kind to 1080p), by its
+     * stable key; null when it's gone (the list then keeps the place on screen).
+     */
+    fun focusKey(focused: String, before: List<Item>, after: List<Item>): String? {
+        if (after.any { it.key == focused }) return focused
+        val copy = before.firstOrNull { it.key == focused }?.source?.key ?: return null
+        return after.firstOrNull {
+            it.kind == Kind.SOURCE && it.source?.key == copy && it.key != BEST_KEY && it.key != PLAYING_KEY && it.key != NEXT_KEY
+        }?.key
+    }
+
     /** Rows an open kind shows before "Show N more". */
     const val FIRST_ROWS = 5
 
@@ -86,8 +99,6 @@ object SourcesModel {
     const val BEST_KEY = "src:best"
     const val NEXT_KEY = "src:next"
 
-    /** The words [SourceRank.fit] gives a copy this connection was measured too slow for ("Needs 69 Mb/s · this connection brought 72"). */
-    private const val SLOW_LINE_WORDS = "this connection brought"
 
     /** The section [s] is listed under ([SourceRank.listPlace]); 4K IMAX for a [film]'s IMAX copies only ([SourceRank.isImaxCopy]). */
     fun sectionOf(s: PlaybackSource, film: Boolean = true): Section = Section.entries[SourceRank.listPlace(s, film)]
@@ -288,26 +299,26 @@ object SourcesModel {
     /**
      * Why [best] is the copy Play uses, in plain words: what it is (quality, the HDR this TV shows of it, what it was
      * made from), then [decided]: "4K · HDR10+ · Remux · cached · ahead of the IMAX copy (no HDR10+)". When even the
-     * best likely won't play well here, its warning comes before what it beat. A list without the engine's why (made by
-     * hand) says "Lighter 4K: your connection keeps up with it" when a heavier copy was passed over for this connection.
+     * best likely won't play well here, its warning comes before what it beat.
      */
     fun reason(best: PlaybackSource, list: SourceList): String {
         val why = why(best, list)
         val quality = PlayRules.quality(best, film(list))
-        if (why == null && lighter(best, list)) return "Lighter $quality: your connection keeps up with it"
-        val hdr = PlayRules.hdrWords(if (why != null) best.facts.copy(hdr = why.hdr) else SourceRank.asPlayedHere(best.facts, best.measured))
+        // The HDR this TV shows of it, as the engine said it ([BestWhy.hdr]), else as its row says it for the list's plan.
+        val shown = why?.hdr ?: SourceRank.asPlayedHere(best.facts, best.measured).let { f ->
+            list.plan?.takeUnless { SourceRank.dv8Unmeasured(f, it) }?.let { SourceRank.shownHdr(f, it) } ?: f.hdr
+        }
+        val hdr = PlayRules.hdrWords(best.facts.copy(hdr = shown))
         val warning = best.warning?.takeIf { best.fit == TvFit.LIKELY_NOT }?.let { "⚠ $it" }
         return listOfNotNull(quality, hdr, PlayRules.kind(best.facts.origin), stateOf(best), warning, ahead(best, list, why)).joinToString(" · ")
     }
 
     /**
      * What decided the Best, after what it is: cached or played here, and what it beat ("cached", "ahead of the IMAX copy
-     * (no HDR10+)"); "Lighter 4K: your connection keeps up with it" for a list without the engine's why. Empty when
-     * nothing more is known.
+     * (no HDR10+)"). Empty when nothing more is known.
      */
     fun decided(best: PlaybackSource, list: SourceList): List<String> {
         val why = why(best, list)
-        if (why == null && lighter(best, list)) return listOf("Lighter ${PlayRules.quality(best, film(list))}: your connection keeps up with it")
         return listOfNotNull(stateOf(best), ahead(best, list, why))
     }
 
@@ -326,22 +337,12 @@ object SourcesModel {
         return "ahead of ${nameOf(beaten, best, film(list))}" + (why.lacks?.let { " ($it)" } ?: "")
     }
 
-    /** A heavier copy of at least its height was set aside for this connection, and the Best wasn't. */
-    private fun lighter(best: PlaybackSource, list: SourceList): Boolean {
-        val height = best.facts.height ?: 0
-        return PlayRules.quality(best) != null && best.facts.avgMbps != null && !slowLine(best) &&
-            list.sources.any { it.key != best.key && slowLine(it) && (it.facts.height ?: 0) >= height }
-    }
-
     /** A copy beaten, by what tells it from the Best: "the IMAX copy", "the 1080p Remux", "the 81.4 GB Remux". */
     private fun nameOf(b: PlaybackSource, best: PlaybackSource, film: Boolean): String {
         if (PlayRules.imax(b, film) && !PlayRules.imax(best, film)) return "the IMAX copy"
         val what = if (b.facts.height != best.facts.height) PlayRules.resolution(b.facts.height) else PlayRules.sizeShort(b.facts)
         return "the " + listOfNotNull(what, PlayRules.kind(b.facts.origin) ?: "copy").joinToString(" ")
     }
-
-    /** Set aside because this connection was measured too slow for it. */
-    private fun slowLine(s: PlaybackSource): Boolean = s.fit == TvFit.LIKELY_NOT && s.warning?.contains(SLOW_LINE_WORDS) == true
 
     /**
      * Details' size: [measured] by a play here, as Picture & sound says it, with its season pack's total when it is known
@@ -381,13 +382,15 @@ object SourcesModel {
         val spec = s.measured?.spec
         val played = SourceRank.asPlayedHere(f, s.measured)
         val out = ArrayList<Pair<String, String>>()
-        // The HDR its name gives, else the one its file played with here (a WEB copy whose name leaves out its HDR10).
-        val nameHdr = Hdr.entries.filter { it in f.hdr }.joinToString(" ") { it.label }.ifEmpty { null }
-        val playedHdr = if (nameHdr == null && spec != null) {
-            Hdr.entries.filter { it in SourceRank.playedHdr(spec) || (it == Hdr.HDR10_PLUS && spec.hdr10Plus) }.joinToString(" ") { it.label }
-                .ifEmpty { null }?.let { "$it (measured here)" }
-        } else null
-        out += "Picture" to (listOfNotNull(PlayRules.resolution(f.height), nameHdr ?: playedHdr,
+        // The HDR its name gives, put right by what its file declared when it played here (an "HDR10" that is SDR; a
+        // name that leaves out its HDR10).
+        val fileHdr = SourceRank.fileHdr(f, spec)
+        val pictureHdr = when {
+            fileHdr == f.hdr -> Hdr.entries.filter { it in f.hdr }.joinToString(" ") { it.label }.ifEmpty { null }
+            fileHdr.isEmpty() -> "SDR (measured here)"
+            else -> Hdr.entries.filter { it in fileHdr }.joinToString(" ") { it.label } + " (measured here)"
+        }
+        out += "Picture" to (listOfNotNull(PlayRules.resolution(played.height), pictureHdr,
             f.codec, f.bitDepth?.let { "$it-bit" }).joinToString(" · ").ifEmpty { "Not stated" })
         // HDR10+ only where it reaches the TV: elsewhere the TV gets the HDR10 inside.
         // Not for a profile 8 file not played yet: what its base layer is shows once it plays.
@@ -414,12 +417,13 @@ object SourcesModel {
             out += "Dolby Vision" to "Profile $p$how"
         }
         val stated = listOfNotNull(f.audio, f.channels).joinToString(" ").ifEmpty { null }
-        // What the add-ons didn't state, a play here measured ("DD+ 5.1 · measured here"), as the row's sound word does.
-        val measuredSound = if (stated == null) spec?.soundLine() else null
+        // The track a play here heard ("DD+ 5.1 · measured here") when the add-ons' words say otherwise or nothing, as the
+        // row's sound word and ranking take it.
+        val heardOther = spec?.takeIf { it.audioCodec != null }?.soundLine()?.takeIf { it != stated }
         val heard = PlayRules.soundWord(s, plan)
-        val atmos = if (stated != null) f.audio?.contains(PlayRules.ATMOS) == true else spec?.atmos == true && measuredSound != null
+        val atmos = if (heardOther != null) spec?.atmos == true else f.audio?.contains(PlayRules.ATMOS) == true
         val atmosLost = atmos && heard != PlayRules.ATMOS && plan != null
-        val sound = stated ?: measuredSound?.let { "$it · measured here" }
+        val sound = heardOther?.let { "$it · measured here" } ?: stated
         out += "Sound" to ((sound ?: "Not stated") + if (atmosLost) " · heard here as ${heard ?: "sound"}: Atmos not kept on this TV" else "")
         // The file's size and average rate as a play here measured them, else the add-ons' (a season pack's total never as
         // the file's: its share estimated, or the pack's own said as such).

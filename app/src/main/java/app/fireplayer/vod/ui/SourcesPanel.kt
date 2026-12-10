@@ -107,6 +107,7 @@ class SourcesPanel(private val activity: Activity, private val panel: SidePanel)
     }
 
     private fun entries(): LongList {
+        val before = items
         items = SourcesModel.items(list, android.os.SystemClock.elapsedRealtime(), opened, attempts, playingKey, smooth, next, ::time, ::day,
             VodSizes.SOURCES_LINE_CHARS, VodSizes.SOURCES_NOTE_CHARS)
         // The moved copy's new row is listed: Back lands on it by its key, or update() moves focus to it.
@@ -114,6 +115,9 @@ class SourcesPanel(private val activity: Activity, private val panel: SidePanel)
         val shown = items
         return object : LongList {
             override val size: Int get() = shown.size
+
+            // A copy whose row moved as the list ranked again (measured here as another resolution): focus follows it.
+            override fun standIn(key: String): String? = SourcesModel.focusKey(key, before, shown)
 
             override fun entry(index: Int): ListEntry {
                 val it = shown[index]
