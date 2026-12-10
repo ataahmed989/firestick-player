@@ -112,9 +112,10 @@ that value would have to be nudged.
 
 **A sound lead, not a control.** Copies without static metadata give the decoder generic 1000-nit values, so in HDR10
 a Samsung may tone-map for highlights that never come.
-- Giving the film's real values once, before the first frame (RPU level 6, or the peaks seen in an earlier play),
+- Giving the film's real values once, before the first frame (from the file itself: its container or RPU level 6),
   could make HDR10 brighter and correct, with no change during the play.
-- It needs an A/B with the owner watching. Proposed in `hdr/dv-hybrid-hdr10plus.md`; not done tonight.
+- It needs an A/B with the owner watching. Deferred (its benefit unproven, its coverage limited); the findings are in
+  `hdr/hdr10-static-metadata.md`.
 
 ## 3. On the TV (10 Dec, 07:55–09:10 UTC, nobody watching: visual behaviour unverified)
 
