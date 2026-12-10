@@ -37,10 +37,13 @@ own display listener, used during a play.
 - **No startup work added on the main thread, no new polling loop.**
 - **Tests:**
   - `TvRecheckTest` (12): includes 200 seeded flickering sequences. A loss is never taken from one reading.
-  - `ThisTvFollowTest` (8): a fake main loop covers bursts, sound routes, losses, a dark TV, resume, Custom, and a
-    change during a look.
+  - `ThisTvFollowTest` (9): a fake main loop covers bursts, sound routes, losses, a dark TV, resume, Custom, a change
+    during a look, and nothing read in the first 8 s after start (Media3's first sound report included).
+  - `TvWatchFrontsTest` (4): only a return after every screen has gone counts as coming back, also when the watcher
+    is made while Home is already showing.
   - Four mutations were each caught by 2–6 tests: believing a disconnected reading, taking a loss at once, always
     ranking again, and no coalescing.
+  - Full unit suite: 2,960 tests, 0 failures.
 - **Settings › This TV:** "FirePlayer notices a change by itself; if the reading above stays the same, Check again."
 
 ## 2. HDR brightness from HDR10+ metadata: not feasible under these constraints (no prototype built)
