@@ -270,7 +270,9 @@ internal class LiveRejoin(
     private fun pickUp(failed: String?): Boolean {
         val start = now()
         val ran = (start - since) / 1_000
-        val event = if (failed == null) "the provider ended the stream after $ran s" else "the stream failed after $ran s ($failed)"
+        val ended = if (failed == null) "the provider ended the stream after $ran s" else "the stream failed after $ran s ($failed)"
+        // What the player had to play on with meanwhile (for the log; a second try is timed by it).
+        val event = "$ended, ${secs(ahead())} s loaded ahead"
         quick = if (splice.run < minRunBytes) quick + 1 else 0
         if (quick > maxQuick) return gaveUp(event, "it ended again soon after each new connection")
         if (!splice.findable()) return gaveUp(event, "its last bytes can't be told apart")

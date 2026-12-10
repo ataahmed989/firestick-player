@@ -569,7 +569,7 @@ class LiveSpliceTest {
             if (opens == 2) {
                 assertArrayEquals(content.copyOfRange(0, 400_000), got)
                 val line = log.single()
-                assertTrue(line, line.contains("not picked up") && line.contains("before its end") && line.contains("loaded ahead"))
+                assertTrue(line, line.contains("not picked up") && line.contains("before its end") && line.contains("not tried again"))
             } else {
                 assertArrayEquals(content, got)
                 assertTrue(log.first(), log.first().contains("sent almost nothing"))
