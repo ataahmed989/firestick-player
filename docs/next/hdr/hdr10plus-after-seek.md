@@ -292,10 +292,13 @@ To see whether FirePlayer's memory or Fire OS's media processes' grow over a lon
 - No frames dropped; 4 repeated, in 117 ten-second counts.
 - The decoder's HDR10+ stuck (`FULL`) after the first round's quick jumps and stayed so to the end, as flushing does.
 
-What it shows: on main, FirePlayer's memory with its swap and the media processes' memory didn't grow over 20
-minutes and 24 jumps, and FirePlayer let go of it when the player was left. It doesn't show whether main would be
-stopped under the stopped session's load: this run had more room and far fewer kills. Still not split: FirePlayer's
-native and graphics memory, and the decoder's buffers, which are only in the unnamed total.
+What it shows: under its conditions, FirePlayer's memory with its swap and the media processes' memory didn't grow
+over 20 minutes and 24 jumps on main, and FirePlayer let go of it when the player was left. What it doesn't:
+- It didn't test this fix's decoder remakes: main flushes the decoder at every jump.
+- It didn't reproduce the earlier severe pressure. It had more swap free and far fewer kills, so whether main would be
+  stopped under that load is still unknown.
+- FirePlayer's native and graphics memory, and the decoder's buffers, aren't split out; they're only in the unnamed
+  total.
 
 ### Sound: the 5.1 AC3 track at some starts (seen during these runs; not in the fix's code)
 Avatar's starts with its 5.1 AC3 track instead of TrueHD 7.1, by build:
@@ -315,8 +318,8 @@ Avatar's starts with its 5.1 AC3 track instead of TrueHD 7.1, by build:
   TrueHD.
 - Media3 picks the tracks again whenever the sound output's capabilities change (checked in 1.8.0). FirePlayer keeps
   no per-film track choice, only the preferred language. So it isn't a remembered choice.
-- It is a fault already in main, not one the fix brought. The 1.0.465 and 1.0.468 captures lacked Fire OS's HDMI
-  lines, so the formats at those starts weren't seen.
+- It is a fault already in main, not one the fix brought: issue #135. The 1.0.465 and 1.0.468 captures lacked Fire
+  OS's HDMI lines, so the formats at those starts weren't seen.
 - The fix changes no sound code. A change to video only can still shift when the 24 Hz switch falls against the sound
   output's start, so an effect on the odds isn't excluded: 4 of 7 against 3 of 13 is too few to tell (p ≈ 0.15).
 
