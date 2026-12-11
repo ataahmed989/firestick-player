@@ -1,11 +1,12 @@
 # R8 experiment: minify and resource shrinking (11 Dec)
 
-**Status: an experiment on branch `claude/r8-experiment` (4b647a0, test build 1.0.466), from `main` at d85c797 (release
-1.0.464). Not merged. Compared on the TV with 1.0.464, then with 1.0.469 (unchanged main) in "Matched comparisons". It
-follows the audit in `docs/next/r8-audit-2026-12-10.md`, which is on `claude/memory-cleanup` (574ff00), not on main.**
+**Status: released on 11 Dec from branch `claude/r8-experiment`, with all four stages on as tested in 1.0.466
+(4b647a0, from `main` at d85c797, release 1.0.464). Compared on the TV with 1.0.464, then with 1.0.469 (unchanged main)
+in "Matched comparisons". It follows the audit in `docs/next/r8-audit-2026-12-10.md`, which is on
+`claude/memory-cleanup` (574ff00), not on main.**
 
-**11 Dec: no reproducible playback or memory regression found; the stronger candidate. Not released. See
-"Recommendation" at the end for the limits.**
+**No reproducible playback or memory regression was found. Each release keeps its `mapping.txt` as a release file.
+See "Release" at the end for what stays uncertain.**
 
 ## Switches
 Each stage has its own switch in `gradle.properties`. All four are `true` in this build. To turn one off for a single
@@ -184,7 +185,9 @@ R8 renames classes, so log lines that print a class name show the short name:
 - "extractor d" and "extractor a" above;
 - the exception's name in any "Couldn't …" line.
 
-To turn them back, run `retrace` with this build's `mapping.txt`, from the CI artifact `FirePlayer-466-r8`.
+To turn them back, run `retrace` with the build's `mapping.txt`:
+- a release: its file `FirePlayer-1.0.N-mapping.txt`, kept with the release for good;
+- any other CI build: its artifact `FirePlayer-N-r8`, kept 90 days (1.0.466's is `FirePlayer-466-r8`).
 
 ## Matched comparisons with unchanged main (10–11 Dec, night, TV idle)
 1.0.466 against 1.0.469: unchanged main (d85c797), built by CI with the release key and a higher versionCode, so it
@@ -274,28 +277,38 @@ The walk from "On the TV", twice per build: a cold start, Home, the title page f
 - **Title pages: not consistently worse.** A janky open came on both builds: R8 walk a's first and fourth, and main
   walk b's third. R8 walk b and main walk a had the same janky counts at every open.
 - Sound: in these cycles and walks, every start on both builds chose the film's TrueHD 7.1 track. Over all of R8's
-  Avatar starts, 1 of 10 took the 5.1 AC3 track (10 Dec), against 3 of 13 on main. That is a fault already in main:
-  Fire OS reports no HDMI sound formats for 1–2.5 s during the switch to 24 Hz, and Media3 picks the track again then
-  (the HDR10+ report on `claude/hdr10plus-seek-fix`).
+  Avatar starts, 1 of 10 took the 5.1 AC3 track (10 Dec), against 3 of 13 on main. That is a fault already in main
+  (issue #135): Fire OS reports no HDMI sound formats for 1–2.5 s during the switch to 24 Hz, and a track picked
+  inside that gap is AC3 or E-AC3 for the whole play.
 
 ### Not checked
 - Live TV and Multiview were compared once (above), not again.
 - How long the title page's first-open memory stays without a collection (each reading forces one; see above).
-- A long session under heavy memory pressure, like the one in which Fire OS stopped 1.0.468. Not run on any build,
-  and not to be run toward another stop.
+- A long session under heavy memory pressure, like the one in which Fire OS stopped 1.0.468. Not run on any build
+  (the 20-minute run on main, under lighter pressure, is in "Release"), and not to be run toward another stop.
 
-## Recommendation (11 Dec)
-R8 is the stronger candidate. A focused memory check of the existing captures found no reproducible playback or memory
-regression:
+## Release (11 Dec)
+Released on the owner's decision. A focused memory check of the existing captures found no reproducible playback or
+memory regression:
 - memory lower at Home, after play and at the end; the Java heap during play the same as main's;
 - faster cold starts; playback, the buffer, picture subtitles as text, VsyncFix, FFmpeg and styled ASS all working;
 - the one higher reading, the title page's first open, is temporary and comes without R8 too.
 
-Fit for a release when the owner decides. Its limits:
-- Long sessions under heavy memory pressure aren't tested on any build.
-- Live TV and Multiview were compared once.
-- The AC3-at-start fault is in main and stays with R8.
-- Crash traces and some log names need `retrace` with the build's `mapping.txt`. CI keeps it for 90 days, so a
-  release's copy has to be kept.
+What stays uncertain about memory:
+- Fire OS stopped FirePlayer once while it was in front: on 11 Dec, on a test build without R8 (1.0.468, the HDR10+
+  jump change), after 52 minutes of jumps with the whole TV out of swap. FirePlayer's Java memory didn't grow there;
+  its native and graphics memory and its own swap weren't measured, so what drove the stop isn't fully known.
+- A 20-minute run on unchanged main (1.0.469) afterwards, with the same start and jumps and a reading every minute,
+  showed no growth in FirePlayer's memory (with its swap) or in Fire OS's media processes, under its conditions.
+- That run didn't test the HDR10+ change's decoder remakes: main flushes the decoder at a jump.
+- It didn't reproduce the earlier severe pressure either. It started with more swap free (329 against 238 MiB), and
+  Fire OS stopped 3 cached apps, against 26 down to oom_adj 500.
+- R8 wasn't run that long. Long sessions under heavy memory pressure remain untested on any build.
 
-Not merged, not released.
+Other limits:
+- Live TV and Multiview were compared once.
+- The AC3-at-start fault (issue #135) is in main and stays in this release.
+- Crash traces and some log names need `retrace` with the build's `mapping.txt` (see "Names in the log").
+
+Not in this release: the HDR10+ jump change (`claude/hdr10plus-seek-fix`, on hold), the Live TV frozen-picture
+proposal (`claude/live-freeze-proposal`) and the pending auto sync changes.

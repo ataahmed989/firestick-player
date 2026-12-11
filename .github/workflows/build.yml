@@ -31,7 +31,12 @@ jobs:
       - name: R8 check
         run: if [ -f app/build/outputs/mapping/release/seeds.txt ]; then sh app/r8/check-seeds.sh app/build/outputs/mapping/release/seeds.txt; fi
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk FirePlayer.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk FirePlayer.apk
+          # With R8 on, this build's mapping.txt goes with its release for good, to retrace crash traces and log names.
+          if grep -qx 'fireplayer.r8.shrink=true' gradle.properties; then
+            cp app/build/outputs/mapping/release/mapping.txt "FirePlayer-1.0.${BUILD_NUMBER}-mapping.txt"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FirePlayer-${{ env.BUILD_NUMBER }}
@@ -49,5 +54,7 @@ jobs:
         with:
           tag_name: v1.0.${{ env.BUILD_NUMBER }}
           name: FirePlayer 1.0.${{ env.BUILD_NUMBER }}
-          files: FirePlayer.apk
+          files: |
+            FirePlayer.apk
+            FirePlayer-1.0.${{ env.BUILD_NUMBER }}-mapping.txt
           make_latest: true
