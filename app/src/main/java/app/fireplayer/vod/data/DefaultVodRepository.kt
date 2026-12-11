@@ -312,6 +312,17 @@ class DefaultVodRepository(
         return req
     }
 
+    override fun ageRating(title: Title, onRating: (String) -> Unit): Cancel {
+        val req = Req()
+        // Kept for every profile once known ([ratingMap], read from its store here); else one look-up, as a row's.
+        lookups.execute {
+            if (req.cancelled) return@execute
+            val rating = ratingOf(title) ?: return@execute
+            post(req) { onRating(rating) }
+        }
+        return req
+    }
+
     /** [title] completed from [meta], to [onTitle] when that added anything. */
     private fun factsTo(req: Req, title: Title, meta: Title, onTitle: (Title) -> Unit) {
         val whole = TitleFacts.complete(title, meta)

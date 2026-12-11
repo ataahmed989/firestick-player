@@ -55,7 +55,8 @@ import app.fireplayer.ui.Perf
  *
  * A title made from TMDB's lists (a service's rows; My List entries added from them) has only its year and story: its
  * other facts (a series' years, genres, rating, length) are asked for once ([completeFacts], the page's repository),
- * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come.
+ * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come. So is
+ * every title's parental rating ([findRating]), shown after the year as the details window's badge.
  */
 @SuppressLint("ViewConstructor")
 class VodHeader(
@@ -103,6 +104,13 @@ class VodHeader(
     private val withFacts = HashMap<String, Title>()
     /** Titles whose facts were asked for (answered or not: asked once while the banner holds its pictures). */
     private val factsAsked = HashMap<String, Cancel?>()
+
+    /** Finds a title's parental rating ([app.fireplayer.vod.VodRepository.ageRating]); null: none is shown. */
+    var findRating: ((Title, (String) -> Unit) -> Cancel?)? = null
+    /** Parental ratings known, by kind and id ("" for none): shown so from then on. */
+    private val ratings = HashMap<String, String>()
+    /** Titles whose rating was asked for (answered or not: asked once while the banner holds its pictures). */
+    private val ratingsAsked = HashMap<String, Cancel?>()
 
     /**
      * The picture fills the card, or is a box at its right whose left edge is eased away (every page's card now; at
@@ -531,6 +539,8 @@ class VodHeader(
         title.release()
         for (c in factsAsked.values) c?.cancel()
         factsAsked.clear()
+        for (c in ratingsAsked.values) c?.cancel()
+        ratingsAsked.clear()
     }
 
     /**
@@ -567,6 +577,7 @@ class VodHeader(
     }
 
     private fun askFacts(t: Title) {
+        askRating(t)
         if (!TitleFacts.lacks(t)) return
         val key = factsKey(t)
         if (withFacts.containsKey(key) || factsAsked.containsKey(key)) return
@@ -584,6 +595,23 @@ class VodHeader(
         shown = whole
         facts.set(factsOf(whole, shownCaption))
         if (story.text.isNullOrEmpty()) story.text = whole.description.orEmpty()
+    }
+
+    /** [t]'s parental rating, asked for once (unless known): the facts change in place when it comes. */
+    private fun askRating(t: Title) {
+        val key = factsKey(t)
+        if (ratings.containsKey(key) || ratingsAsked.containsKey(key)) return
+        val find = findRating ?: return
+        // Marked before asking, as the facts are: a second ask never goes out.
+        ratingsAsked[key] = null
+        ratingsAsked[key] = find(t) { rating -> onRating(key, rating) }
+    }
+
+    private fun onRating(key: String, rating: String) {
+        ratings[key] = rating
+        val now = shown ?: return
+        if (factsKey(now) != key) return
+        facts.set(factsOf(now, shownCaption))
     }
 
     private fun factsKey(t: Title) = "${t.kind.type}|${t.id}"
@@ -667,7 +695,7 @@ class VodHeader(
     }
 
     private fun factsOf(title: Title?, caption: String?): List<InfoPods.Fact> =
-        title?.let { RowRules.factList(it, caption) }.orEmpty()
+        title?.let { RowRules.factList(it, caption, ratings[factsKey(it)]) }.orEmpty()
 
     private fun now() = SystemClock.uptimeMillis()
 

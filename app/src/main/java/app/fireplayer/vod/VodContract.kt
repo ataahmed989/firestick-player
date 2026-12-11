@@ -581,6 +581,14 @@ interface VodRepository {
      */
     fun headerTitle(title: Title, onTitle: (Title) -> Unit): Cancel = Cancel {}
 
+    /**
+     * [title]'s parental rating as a banner shows it ("TV-14", "PG-13"; "" for none): TMDB's US one, as kids profiles and
+     * the title page have it, kept for every profile once known, else looked up once (a stand-in's or an IMDb id's TMDB
+     * id first). [onRating] is called once, on the main thread, when it's known; not at all when it can't be (no TMDB
+     * key, offline: asked again the next time the banner shows the title).
+     */
+    fun ageRating(title: Title, onRating: (String) -> Unit): Cancel = Cancel {}
+
     /** Whether a TMDB key is set (Top 10, age ratings, cast photos, More Like This); a key TMDB refused counts as none. */
     fun hasTmdbKey(): Boolean
 

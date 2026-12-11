@@ -1,5 +1,7 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.ui.DetailsLook
+import app.fireplayer.ui.InfoPods
 import app.fireplayer.ui.InfoPods.Fact
 import app.fireplayer.vod.Day
 import app.fireplayer.vod.Episode
@@ -27,10 +29,14 @@ class TitlePodsTest {
             for (case in cases.keys()) {
                 val e = cases.getJSONObject(case)
                 val line = e.getString("facts")
-                val pods = TitleRules.factList(detailsFor(case, if (e.isNull("age_rating")) null else e.getString("age_rating")))
-                // The pods read as the line; the line, split, gives the same pods (the page hands the header the line).
+                val age = if (e.isNull("age_rating")) null else e.getString("age_rating")
+                val pods = TitleRules.factList(detailsFor(case, age))
+                // The pods read as the line; the line, split, gives the same pods (the line doesn't say which is the
+                // parental rating's badge).
                 assertEquals(case, line, Fact.line(pods))
-                assertEquals(case, pods, Fact.of(line))
+                assertEquals(case, pods.map { it.copy(badge = false) }, Fact.of(line))
+                // The parental rating, when there is one, is the one badge (the details window's).
+                assertEquals(case, listOfNotNull(age?.trim()?.takeIf { it.isNotEmpty() }), pods.filter { it.badge }.map { it.text })
                 // The rating is a star and its number; no pod's words carry the star or a fact's separator.
                 assertEquals(case, "★" in line, pods.any { it.star })
                 assertTrue(case, pods.none { "★" in it.text || Fact.BETWEEN in it.text })
@@ -42,7 +48,7 @@ class TitlePodsTest {
     fun aFilmsGenresAreOnePod() {
         val d = TitleFixtures.details("cinemeta_meta_film.json", "PG-13")
         assertEquals(
-            listOf(Fact("2024"), Fact("2h 47m"), Fact("8.4", star = true), Fact("PG-13"), Fact("Action, Adventure, Drama")),
+            listOf(Fact("2024"), Fact("2h 47m"), Fact("8.4", star = true), Fact("PG-13", badge = true), Fact("Action, Adventure, Drama")),
             TitleRules.factList(d),
         )
     }
@@ -79,5 +85,38 @@ class TitlePodsTest {
         assertEquals("2014–2019 · Drama · Crime · ★ 8.4 · 49 min", RowRules.facts(t, null))
         // Nothing to say: no pods.
         assertEquals(emptyList<Fact>(), RowRules.factList(Title("tt2", Kind.MOVIE, "Bare", imdbRating = "", genres = listOf(" ")), " "))
+    }
+
+    @Test
+    fun theBannersParentalRatingIsABadgeAfterTheYear() {
+        val t = Title("tt1", Kind.SERIES, "Show", year = "2014–2019", genres = listOf("Drama", "Crime"), imdbRating = "8.4", runtime = "49 min")
+        assertEquals(
+            listOf(
+                Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("TV-MA", badge = true), Fact("Drama, Crime"),
+                Fact("8.4", star = true), Fact("49 min"),
+            ),
+            RowRules.factList(t, "S2 E5 · 12m left", ageRating = "TV-MA"),
+        )
+        // Not known yet, or none at all (""): no badge, the rest as they were.
+        assertEquals(RowRules.factList(t, null), RowRules.factList(t, null, ageRating = null))
+        assertEquals(RowRules.factList(t, null), RowRules.factList(t, null, ageRating = ""))
+        assertEquals(RowRules.factList(t, null), RowRules.factList(t, null, ageRating = " "))
+        // Read out as any fact.
+        assertEquals("2014–2019 · TV-MA · Drama, Crime · ★ 8.4 · 49 min", Fact.line(RowRules.factList(t, null, ageRating = "TV-MA")))
+        // With no year it comes first.
+        assertEquals(Fact("PG", badge = true), RowRules.factList(t.copy(year = null), null, ageRating = "PG").first())
+    }
+
+    @Test
+    fun podsAreRoundedBoxesAndTheRatingIsTheDetailsWindowsBadge() {
+        // Rounded rectangles, as the concept's (not capsules): the details window's badge's corners, a fifth of a pod's
+        // height or less.
+        for (spec in listOf(VodSizes.HEADER_PODS, TitleHeader.PODS)) {
+            assertEquals(DetailsLook.BADGE_CORNER_DP, spec.corner, 0f)
+            assertTrue(spec.corner > 0f && spec.corner <= spec.height / 5f)
+        }
+        // The badge: the details window's outline, its colour and width, and no fill; its words bold.
+        assertEquals(DetailsLook.BADGE_STROKE, InfoPods.BADGE_RIM)
+        assertEquals(DetailsLook.BADGE_STROKE_DP, InfoPods.BADGE_RIM_DP, 0f)
     }
 }

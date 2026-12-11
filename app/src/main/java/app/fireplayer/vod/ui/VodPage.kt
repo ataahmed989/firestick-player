@@ -424,6 +424,7 @@ class VodPage(
         header.listener = this
         // A title made from TMDB's lists shows Cinemeta's facts too (a series' years, genres, rating, length).
         header.completeFacts = { title, onTitle -> repo?.headerTitle(title, onTitle) }
+        header.findRating = { title, onRating -> repo?.ageRating(title, onRating) }
         when {
             // My List: the header holds still above the rows, which glide under it.
             myList -> {

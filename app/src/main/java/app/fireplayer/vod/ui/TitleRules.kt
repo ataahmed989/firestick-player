@@ -60,13 +60,13 @@ internal object TitleRules {
 
     /**
      * The facts line's facts ([facts]), one info pod each, in its order: the rating a star and its number ("8.4"), the
-     * genres together in one ("Action, Adventure, Drama").
+     * parental rating the details window's badge ("PG-13"), the genres together in one ("Action, Adventure, Drama").
      */
     fun factList(d: TitleDetails): List<InfoPods.Fact> {
         val t = d.title
         val out = ArrayList<InfoPods.Fact>()
-        fun add(words: String?, star: Boolean = false) {
-            if (!words.isNullOrBlank()) out += InfoPods.Fact(words, star)
+        fun add(words: String?, star: Boolean = false, badge: Boolean = false) {
+            if (!words.isNullOrBlank()) out += InfoPods.Fact(if (badge) words.trim() else words, star, badge)
         }
         add(t.year)
         if (t.kind == Kind.MOVIE) {
@@ -77,7 +77,8 @@ internal object TitleRules {
             add(d.status?.takeIf { it.equals("Ended", ignoreCase = true) }?.let { "Ended" })
         }
         add(t.imdbRating, star = true)
-        add(d.ageRating)
+        // The parental rating: the details window's badge.
+        add(d.ageRating, badge = true)
         add(t.genres.filter { it.isNotBlank() }.take(MAX_GENRES).joinToString(", "))
         return out
     }
