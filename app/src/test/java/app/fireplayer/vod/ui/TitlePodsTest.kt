@@ -30,11 +30,14 @@ class TitlePodsTest {
                 val e = cases.getJSONObject(case)
                 val line = e.getString("facts")
                 val age = if (e.isNull("age_rating")) null else e.getString("age_rating")
-                val pods = TitleRules.factList(detailsFor(case, age))
+                val pods = TitleRules.factList(detailsFor(case, age), genresApart = false)
                 // The pods read as the line; the line, split, gives the same pods (the line doesn't say which is the
                 // parental rating's badge).
                 assertEquals(case, line, Fact.line(pods))
                 assertEquals(case, pods.map { it.copy(badge = false) }, Fact.of(line))
+                // On the page each genre is a pod of its own (the concept's): the line's genres pod, split.
+                val shown = TitleRules.factList(detailsFor(case, age))
+                assertEquals(case, pods.flatMap { p -> if (p.text.contains(", ") && !p.star && !p.badge) p.text.split(", ").map { Fact(it) } else listOf(p) }, shown)
                 // The parental rating, when there is one, is the one badge (the details window's).
                 assertEquals(case, listOfNotNull(age?.trim()?.takeIf { it.isNotEmpty() }), pods.filter { it.badge }.map { it.text })
                 // The rating is a star and its number; no pod's words carry the star or a fact's separator.
@@ -45,19 +48,25 @@ class TitlePodsTest {
     }
 
     @Test
-    fun aFilmsGenresAreOnePod() {
+    fun aFilmsGenresAreAPodEach() {
         val d = TitleFixtures.details("cinemeta_meta_film.json", "PG-13")
+        // As the owner's concept art: "2025", "2h 48m", a star and "7.8", the "PG-13" badge, "Sci-Fi", "Adventure".
         assertEquals(
-            listOf(Fact("2024"), Fact("2h 47m"), Fact("8.4", star = true), Fact("PG-13", badge = true), Fact("Action, Adventure, Drama")),
+            listOf(
+                Fact("2024"), Fact("2h 47m"), Fact("8.4", star = true), Fact("PG-13", badge = true),
+                Fact("Action"), Fact("Adventure"), Fact("Drama"),
+            ),
             TitleRules.factList(d),
         )
+        // The facts line keeps them together.
+        assertEquals("2024 · 2h 47m · ★ 8.4 · PG-13 · Action, Adventure, Drama", TitleRules.facts(d))
     }
 
     @Test
     fun aShowsSeasonsAndEndAreOnePodEach() {
         val d = TitleFixtures.details("cinemeta_meta_show_unsorted.json")
         assertEquals(
-            listOf(Fact("2008–2013"), Fact("5 seasons"), Fact("Ended"), Fact("9.5", star = true), Fact("Crime, Drama, Thriller")),
+            listOf(Fact("2008–2013"), Fact("5 seasons"), Fact("Ended"), Fact("9.5", star = true), Fact("Crime"), Fact("Drama"), Fact("Thriller")),
             TitleRules.factList(d),
         )
     }
@@ -74,15 +83,17 @@ class TitlePodsTest {
     }
 
     @Test
-    fun theBannersFactsArePodsWithItsGenresTogether() {
+    fun theBannersFactsArePodsWithAPodPerGenre() {
         val t = Title("tt1", Kind.SERIES, "Show", year = "2014–2019", genres = listOf("Drama", "Crime", "Thriller"), imdbRating = "8.4", runtime = "49 min")
+        // As the owner's concept banner: "S2 E4", "41m left", "2025", "TV-14", "Sci-Fi", "Thriller", the first two genres.
         assertEquals(
-            listOf(Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("Drama, Crime"), Fact("8.4", star = true), Fact("49 min")),
+            listOf(Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("Drama"), Fact("Crime"), Fact("8.4", star = true), Fact("49 min")),
             RowRules.factList(t, "S2 E5 · 12m left"),
         )
-        assertEquals(listOf(Fact("2014–2019"), Fact("Drama, Crime"), Fact("8.4", star = true), Fact("49 min")), RowRules.factList(t, null))
-        // Its line stays as it was, the genres apart there.
+        assertEquals(listOf(Fact("2014–2019"), Fact("Drama"), Fact("Crime"), Fact("8.4", star = true), Fact("49 min")), RowRules.factList(t, null))
+        // Its line reads the same, the genres apart there too.
         assertEquals("2014–2019 · Drama · Crime · ★ 8.4 · 49 min", RowRules.facts(t, null))
+        assertEquals(RowRules.facts(t, null), Fact.line(RowRules.factList(t, null)))
         // Nothing to say: no pods.
         assertEquals(emptyList<Fact>(), RowRules.factList(Title("tt2", Kind.MOVIE, "Bare", imdbRating = "", genres = listOf(" ")), " "))
     }
@@ -92,7 +103,7 @@ class TitlePodsTest {
         val t = Title("tt1", Kind.SERIES, "Show", year = "2014–2019", genres = listOf("Drama", "Crime"), imdbRating = "8.4", runtime = "49 min")
         assertEquals(
             listOf(
-                Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("TV-MA", badge = true), Fact("Drama, Crime"),
+                Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("TV-MA", badge = true), Fact("Drama"), Fact("Crime"),
                 Fact("8.4", star = true), Fact("49 min"),
             ),
             RowRules.factList(t, "S2 E5 · 12m left", ageRating = "TV-MA"),
@@ -102,7 +113,7 @@ class TitlePodsTest {
         assertEquals(RowRules.factList(t, null), RowRules.factList(t, null, ageRating = ""))
         assertEquals(RowRules.factList(t, null), RowRules.factList(t, null, ageRating = " "))
         // Read out as any fact.
-        assertEquals("2014–2019 · TV-MA · Drama, Crime · ★ 8.4 · 49 min", Fact.line(RowRules.factList(t, null, ageRating = "TV-MA")))
+        assertEquals("2014–2019 · TV-MA · Drama · Crime · ★ 8.4 · 49 min", Fact.line(RowRules.factList(t, null, ageRating = "TV-MA")))
         // With no year it comes first.
         assertEquals(Fact("PG", badge = true), RowRules.factList(t.copy(year = null), null, ageRating = "PG").first())
     }

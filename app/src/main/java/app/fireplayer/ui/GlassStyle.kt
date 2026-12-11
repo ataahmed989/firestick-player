@@ -302,6 +302,11 @@ object GlassStyle {
      * tab's bar ([Glass.Kind.CELL_BAR]). The history pods under the bar keep fully round ends ([Glass.Kind.CELL]).
      */
     const val RADIUS_CELL = 8f
+    /**
+     * A page's main action ([Glass.Kind.BUTTON]: the title page's Play / Resume): a rounded box, not a pill, as the
+     * owner's concept art has it (its corners about a quarter of its height).
+     */
+    const val RADIUS_BUTTON = 12f
 
     /** The hairline's width, px: [HAIRLINE_DP], a whole pixel at least. */
     fun hairlinePx(density: Float): Float = maxOf(HAIRLINE_DP * density, 1f)

@@ -83,7 +83,7 @@ object Glass {
      * softer corners ([GlassStyle.RADIUS_CELL]: the Search tab's bar). Selected they're the white row, as [ROW];
      * classic, the solid row.
      */
-    enum class Kind { PANEL, POPUP, DIALOG_POPUP, CIRCLE, PILL, CHIP, MORE_ICON, ROW, CELL, CELL_BAR }
+    enum class Kind { PANEL, POPUP, DIALOG_POPUP, CIRCLE, PILL, BUTTON, CHIP, MORE_ICON, ROW, CELL, CELL_BAR }
 
     /** A row of any glass: it sits on its page or window and has no film of its own. */
     internal fun isRow(kind: Kind): Boolean = kind == Kind.ROW || kind == Kind.CELL || kind == Kind.CELL_BAR
@@ -97,6 +97,7 @@ object Glass {
         Kind.CHIP -> R.drawable.bg_chip
         Kind.MORE_ICON -> R.drawable.bg_more_icon
         Kind.ROW, Kind.CELL, Kind.CELL_BAR -> R.drawable.bg_row
+        Kind.BUTTON -> R.drawable.bg_button_matte
     }
 
     /**
@@ -141,7 +142,7 @@ object Glass {
     /**
      * The corner radius, px, a [kind] surface [w] x [h] px has in the look now on ([glass]): the glass shape's own
      * ([GlassBakes.radius]) or the classic drawable's (res/drawable/bg_*.xml, whose corners are the radius_* dimens read
-     * here: panels and popups 15 dp, pills 20 dp, chips 5 dp, rows 9 dp; circles round; never more than half the
+     * here: panels and popups 15 dp, pills 20 dp, main buttons 12 dp, chips 5 dp, rows 9 dp; circles round; never more than half the
      * shorter side). For something drawn to follow a surface's corners (a header's picture inside its card).
      */
     fun cornerRadius(context: Context, kind: Kind, w: Int, h: Int, glass: Boolean = on): Float {
@@ -153,6 +154,7 @@ object Glass {
             Kind.POPUP, Kind.DIALOG_POPUP -> R.dimen.radius_popup
             Kind.PILL -> R.dimen.radius_pill
             Kind.CHIP -> R.dimen.radius_chip
+            Kind.BUTTON -> R.dimen.radius_button
             Kind.ROW, Kind.CELL, Kind.CELL_BAR -> R.dimen.radius_row
             Kind.CIRCLE, Kind.MORE_ICON -> return half
         }

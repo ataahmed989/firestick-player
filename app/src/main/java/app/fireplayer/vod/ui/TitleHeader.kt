@@ -19,7 +19,8 @@ import app.fireplayer.ui.InfoPods
 /**
  * The title page's text block (Design-References/redesign-2026-11-19, concept 3), at fixed sizes so new words only
  * redraw it: the large title (its logo, or its name in 40 sp, 28 sp when long), the title's facts as a row of info pods
- * with at most one callout as the last pod ([InfoPods], sized by [PODS]), two lines of story, and the source line (one
+ * with at most one callout as the last pod ([InfoPods], sized by [PODS]), three lines of story (the owner's concept
+ * art's; a longer one ends in "…"), and the source line (one
  * compact line, a small quiet caption set a little apart from the story: which source Play would start, or the wait
  * for the add-ons; its height reserved, so nothing under it moves). Each step down reads quieter than the one above;
  * the other sizes, gaps and colours are [VodSizes]' (FACTS_ROW_H, TITLE_STORY, SOURCE and the gaps between). The cast
@@ -78,7 +79,11 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
     private val name = t.label(context, VodSizes.TITLE_NAME).apply { gravity = Gravity.BOTTOM or Gravity.START }
     /** The facts, one pod each, and the callout after them. */
     private val pods = InfoPods(context, t, PODS)
-    private val story = t.label(context, VodSizes.TITLE_STORY).apply { setLines(VodSizes.STORY_LINES) }
+    private val story = t.label(context, VodSizes.TITLE_STORY).apply {
+        setLines(VodSizes.STORY_LINES)
+        // A story longer than its lines ends in "…" on the last, not cut in a word.
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
     /** Which source Play would start, or the wait for the add-ons; empty until then, its height kept. */
     val source = t.label(context, VodSizes.SOURCE)
 

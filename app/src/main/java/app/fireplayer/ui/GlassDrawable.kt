@@ -72,7 +72,7 @@ class GlassDrawable(
 
     private val density = context.resources.displayMetrics.density
     private val focusable = !edgeOnly && (style == Glass.Kind.CIRCLE || style == Glass.Kind.PILL ||
-        style == Glass.Kind.MORE_ICON || Glass.isRow(style))
+        style == Glass.Kind.BUTTON || style == Glass.Kind.MORE_ICON || Glass.isRow(style))
     /** Which of [GlassBakes]' drawings the plain look is: a window over the page is a pane ([GlassBakes.PANE]). */
     private val variant = when {
         edgeOnly -> GlassBakes.EDGE
@@ -84,7 +84,7 @@ class GlassDrawable(
     /** Which film this shape shows. Rows have none: they sit on the glass of their window. */
     private val source: GlassBackdrop.Kind? = when (style) {
         Glass.Kind.PANEL, Glass.Kind.POPUP, Glass.Kind.DIALOG_POPUP -> GlassBackdrop.Kind.PANEL
-        Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.CHIP, Glass.Kind.MORE_ICON -> GlassBackdrop.Kind.CONTROL
+        Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.BUTTON, Glass.Kind.CHIP, Glass.Kind.MORE_ICON -> GlassBackdrop.Kind.CONTROL
         Glass.Kind.ROW, Glass.Kind.CELL, Glass.Kind.CELL_BAR -> null
     }
     private val windowLike = source == GlassBackdrop.Kind.PANEL
@@ -691,9 +691,10 @@ internal object GlassBakes {
     fun shaded(kind: Glass.Kind, variant: Int): Boolean =
         (isWindow(kind) && variant != EDGE) || (variant == CALM && isControl(kind))
 
-    /** A button, a circle, a "more" button or a pod (chip): what a page has besides its windows and rows. */
+    /** A button (a pill or a main one), a circle, a "more" button or a pod (chip): what a page has besides its windows and rows. */
     fun isControl(kind: Glass.Kind): Boolean =
-        kind == Glass.Kind.PILL || kind == Glass.Kind.CIRCLE || kind == Glass.Kind.MORE_ICON || kind == Glass.Kind.CHIP
+        kind == Glass.Kind.PILL || kind == Glass.Kind.BUTTON || kind == Glass.Kind.CIRCLE || kind == Glass.Kind.MORE_ICON ||
+            kind == Glass.Kind.CHIP
 
     /**
      * The colour layer [kind]'s plain glass in [variant] lays over what shows through it ([GlassStyle.Shade.color]), by
@@ -726,7 +727,7 @@ internal object GlassBakes {
             Glass.Kind.CHIP -> if (calm) CALM_CHIP_SHADOW.reach else CHIP_SHADOW.reach
             // The selected row's glow stays inside the row: no room may be added around it.
             Glass.Kind.ROW, Glass.Kind.CELL, Glass.Kind.CELL_BAR -> 0f
-            Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.MORE_ICON -> when {
+            Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.BUTTON, Glass.Kind.MORE_ICON -> when {
                 focused -> max(FOCUS_GLOW.reach, FOCUS_SHADOW.reach)
                 calm -> CALM_CONTROL_SHADOW.reach
                 else -> CONTROL_SHADOW.reach
@@ -744,6 +745,7 @@ internal object GlassBakes {
             Glass.Kind.PANEL -> min(GlassStyle.RADIUS_WINDOW * density, half)
             Glass.Kind.POPUP, Glass.Kind.DIALOG_POPUP -> min(GlassStyle.RADIUS_POPUP * density, half)
             Glass.Kind.CIRCLE, Glass.Kind.MORE_ICON, Glass.Kind.PILL, Glass.Kind.CHIP -> half
+            Glass.Kind.BUTTON -> min(GlassStyle.RADIUS_BUTTON * density, half)
             // A pill while one line high; taller rows (search results) keep soft corners instead of round ends.
             Glass.Kind.ROW -> min(GlassStyle.RADIUS_ROW * density, half)
             // The Search tab's history pods: fully round ends, a pill whatever their height.

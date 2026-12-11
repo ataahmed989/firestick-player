@@ -16,16 +16,17 @@ import app.fireplayer.ui.Rows
 import app.fireplayer.vod.ui.TitleRules.Dir
 
 /**
- * The title page's action column (Design-References/redesign-2026-11-19 and its TUNING-1; design-brief.md §6.4 for
- * what each does), top to bottom: Play / Resume (its words carry the state, a thin progress line inside when it
- * resumes), Play from beginning (only with a resume point), Sources, then the round (+) My List (a blue ✓ while the
- * title is on it) and the round (⋯) side by side, from the column's left edge. The three pills are alike: as wide as
- * the column ([VodSizes.ACTIONS_W], sized from the widest words a state shows), one icon size and one style of words,
- * the icon and words centred together. Play is the main action and reads as one before it has focus (brighter glass,
- * [Buttons.PillSpec.primary]); in "Sources · 18" the count is quieter than the word. Words are never cut short: ones
- * wider than the column have a shorter form ([TitleRules.fitWords]). Buttons a title doesn't have are GONE, so the
- * others close up; Play that can't play yet ("Coming Mar 6") stays, dimmed, without its icon, and passed by. Made from
- * the app's shared buttons ([Buttons]: glass pills and circles, blue on white when focused, growing 1.04 and 1.08).
+ * The title page's action column (the owner's concept art; design-brief.md §6.4 for what each does), top to bottom:
+ * Play / Resume (its words carry the state, its progress line under them when it resumes), Play from beginning (only
+ * with a resume point), Sources, then the round (+) My List (a blue ✓ while the title is on it) and the round (⋯) side
+ * by side, from the column's left edge. Play is the main action: a rounded box, taller than the pills
+ * ([Glass.Kind.BUTTON], [VodSizes.MAIN_BUTTON_H]), that reads as the main one before it has focus too (brighter glass,
+ * [Buttons.PillSpec.primary]). Every button is as wide as the column ([VodSizes.ACTIONS_W]), its icon and words from
+ * its left end ([VodSizes.ACTIONS_PAD]), one icon size and one style of words; in "Sources · 18" the count is quieter
+ * than the word. Words are never cut short: ones wider than the room have a shorter form ([TitleRules.fitWords]).
+ * Buttons a title doesn't have are GONE, so the others close up; Play that can't play yet ("Coming Mar 6") stays,
+ * dimmed, without its icon, and passed by. Made from the app's shared buttons ([Buttons]: glass pills and circles,
+ * Icy Mist + Sky Rim when focused, growing 1.04 and 1.08).
  *
  * Up and Down move between the rows, Left and Right between the circles, without wrapping ([TitleRules.buttonStep]);
  * a press that leaves the column is the page's ([Listener]: Left to the rail, Right to what's beside the column, Down
@@ -48,17 +49,30 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
         fun onLeftEdge()
     }
 
-    private fun spec(primary: Boolean) = Buttons.PillSpec(
-        height = VodSizes.BUTTON_H,
-        pad = VodSizes.ACTIONS_PAD,
-        text = VodSizes.BUTTON,
-        icon = VodSizes.BUTTON_ICON,
-        iconGap = VodSizes.BUTTON_ICON_GAP,
-        progressH = VodSizes.PILL_PROGRESS_H,
-        progressBottom = VodSizes.PILL_PROGRESS_BOTTOM,
-        primary = primary,
-        progressSide = VodSizes.PILL_PROGRESS_SIDE,
-    )
+    private fun spec(primary: Boolean) = if (primary) {
+        Buttons.PillSpec(
+            height = VodSizes.MAIN_BUTTON_H,
+            pad = VodSizes.ACTIONS_PAD,
+            text = VodSizes.BUTTON,
+            icon = VodSizes.BUTTON_ICON,
+            iconGap = VodSizes.BUTTON_ICON_GAP,
+            progressH = VodSizes.MAIN_PROGRESS_H,
+            progressBottom = VodSizes.MAIN_PROGRESS_BOTTOM,
+            primary = true,
+            progressSide = VodSizes.MAIN_PROGRESS_SIDE,
+            shape = Glass.Kind.BUTTON,
+            classic = R.drawable.bg_button_matte,
+            wordsLift = VodSizes.MAIN_WORDS_LIFT,
+        )
+    } else {
+        Buttons.PillSpec(
+            height = VodSizes.BUTTON_H,
+            pad = VodSizes.ACTIONS_PAD,
+            text = VodSizes.BUTTON,
+            icon = VodSizes.BUTTON_ICON,
+            iconGap = VodSizes.BUTTON_ICON_GAP,
+        )
+    }
 
     val play = pill(primary = true)
     private val restart = pill()
@@ -91,7 +105,8 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
         val h = t.dp(VodSizes.BUTTON_H)
         val gap = t.dp(VodSizes.BUTTON_GAP)
         listOf<View>(play, restart, sources).forEachIndexed { i, v ->
-            addView(v, LayoutParams(LayoutParams.MATCH_PARENT, h).apply { if (i > 0) topMargin = gap })
+            val height = if (v === play) t.dp(VodSizes.MAIN_BUTTON_H) else h
+            addView(v, LayoutParams(LayoutParams.MATCH_PARENT, height).apply { if (i > 0) topMargin = gap })
         }
         circles.addView(myList, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         circles.addView(more, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
@@ -109,9 +124,9 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
         words(sources, "Sources", R.drawable.ic_sources)
     }
 
-    /** A pill of the column: its icon and words centred together, the words on one line. */
+    /** A button of the column: its icon and words from its left end, the words on one line. */
     private fun pill(primary: Boolean = false) = Buttons.ActionPill(context, t, spec(primary)).apply {
-        gravity = Gravity.CENTER
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
         label.maxLines = 1
         // Never reached by a state's words ([TitleRules.fitWords]); a line that still can't fit ends in "…", not cut.
         label.ellipsize = TextUtils.TruncateAt.END
@@ -281,13 +296,16 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
 
     companion object {
         /**
-         * The glass its buttons draw, px: each kind and its size (the pills fill the column, [VodSizes.ACTIONS_W]
-         * wide; the round buttons are [VodSizes.BUTTON_H] across), so spare time can bake them ahead
-         * ([app.fireplayer.ui.GlassPrebake]).
+         * The glass its buttons draw, px: each kind and its size (the main button and the pills fill the column,
+         * [VodSizes.ACTIONS_W] wide; the round buttons are [VodSizes.BUTTON_H] across), so spare time can bake them
+         * ahead ([app.fireplayer.ui.GlassPrebake]).
          */
         fun glassShapes(t: Tokens): List<Triple<Glass.Kind, Int, Int>> {
             val h = t.dp(VodSizes.BUTTON_H)
-            return listOf(Triple(Glass.Kind.PILL, t.dp(VodSizes.ACTIONS_W), h), Triple(Glass.Kind.CIRCLE, h, h))
+            val w = t.dp(VodSizes.ACTIONS_W)
+            return listOf(
+                Triple(Glass.Kind.BUTTON, w, t.dp(VodSizes.MAIN_BUTTON_H)), Triple(Glass.Kind.PILL, w, h), Triple(Glass.Kind.CIRCLE, h, h),
+            )
         }
     }
 }

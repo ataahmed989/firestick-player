@@ -37,7 +37,9 @@ object Buttons {
     /**
      * A pill's sizes, dp, and its words' style. [primary]: the page's main action (Play on a title's page), which reads
      * as the main one before it has focus too ([ActionPill.primary]). [progressSide]: how far the progress line stays
-     * from the pill's ends (a pill with round ends keeps it in its straight part); unset, the pill's padding.
+     * from the pill's ends (a pill with round ends keeps it in its straight part); unset, the pill's padding. [shape]:
+     * a pill, or a page's main action's rounded box ([Glass.Kind.BUTTON]), with [classic] its surface in the classic
+     * look. [wordsLift]: how far the icon and words rise while the progress line shows, so the two read as two lines.
      */
     class PillSpec(
         val height: Float,
@@ -49,6 +51,9 @@ object Buttons {
         val progressBottom: Float = 0f,
         val primary: Boolean = false,
         val progressSide: Float = -1f,
+        val shape: Glass.Kind = Glass.Kind.PILL,
+        val classic: Int = R.drawable.bg_pill_matte,
+        val wordsLift: Float = 0f,
     )
 
     // The main action's pill in the glass look, while it isn't focused: the same glass with a faint light inside it and
@@ -121,6 +126,10 @@ object Buttons {
             set(v) {
                 if (field == v) return
                 field = v
+                // The words rise over the line (a move, not a layout).
+                val lift = if (v != null) -t.dpf(spec.wordsLift) else 0f
+                icon.translationY = lift
+                label.translationY = lift
                 invalidate()
             }
 
@@ -174,8 +183,8 @@ object Buttons {
             contentDescription = text
         }
 
-        /** The pages' pill (banners, title pages): glass, or in the classic look the dark matte at rest. */
-        fun applyLook() = Glass.background(this, Glass.Kind.PILL, R.drawable.bg_pill_matte)
+        /** The pages' pill (banners, title pages) or main button: glass, or in the classic look the dark matte at rest. */
+        fun applyLook() = Glass.background(this, spec.shape, spec.classic)
 
         /** Over the pill's glass, under its icon and words: the main action's light and hairline. */
         override fun onDraw(canvas: Canvas) {
@@ -184,7 +193,7 @@ object Buttons {
             val rim = primaryRim ?: return
             if (!primary || isFocused || !Glass.on || width <= 0 || height <= 0) return
             body.set(0f, 0f, width.toFloat(), height.toFloat())
-            val r = minOf(width, height) / 2f
+            val r = Glass.cornerRadius(context, spec.shape, width, height, glass = true)
             canvas.drawRoundRect(body, r, r, fill)
             val half = rim.strokeWidth / 2f
             body.inset(half, half)

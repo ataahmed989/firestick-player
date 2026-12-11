@@ -291,9 +291,11 @@ class TitlePage(
             over.addView(seasonList, FrameLayout.LayoutParams(wrap, wrap))
             root.addView(over, FrameLayout.LayoutParams(fill, fill))
         }
-        // The backdrop covers the whole screen: its part under the rail's strip lies left of the page.
+        // The backdrop is the screen's size, drawn [VodSizes.TITLE_ART_SHIFT] right of its left edge (its part under the
+        // rail's strip lies left of the page; its right part is off screen), so the words stand on its dark side.
         backdrop.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
-            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL), 0f, (r - l).toFloat(), (b - tp).toFloat())
+            val shift = t.dpf(VodSizes.TITLE_ART_SHIFT)
+            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL) + shift, 0f, (r - l).toFloat() + shift, (b - tp).toFloat())
             if (v.width > 0) v.invalidate()
         }
         header.logo.onArrived = { onLogo() }

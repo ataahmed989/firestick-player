@@ -56,13 +56,15 @@ internal object TitleRules {
      * The facts line, the parts that exist. A film: "2024 · 2h 47m · ★ 8.4 · PG-13 · Action, Adventure, Drama"; a show:
      * "2012–2014 · 4 seasons · Ended · ★ 8.3 · TV-Y7 · Animation, Action, Adventure". The age rating is TMDB's only.
      */
-    fun facts(d: TitleDetails): String = InfoPods.Fact.line(factList(d))
+    fun facts(d: TitleDetails): String = InfoPods.Fact.line(factList(d, genresApart = false))
 
     /**
      * The facts line's facts ([facts]), one info pod each, in its order: the rating a star and its number ("8.4"), the
-     * parental rating the details window's badge ("PG-13"), the genres together in one ("Action, Adventure, Drama").
+     * parental rating the details window's badge ("PG-13"), then each genre a pod of its own ("Action", "Adventure",
+     * "Drama"), as the owner's concept art has them; [genresApart] false: the genres together in one, as the line has
+     * them ("Action, Adventure, Drama").
      */
-    fun factList(d: TitleDetails): List<InfoPods.Fact> {
+    fun factList(d: TitleDetails, genresApart: Boolean = true): List<InfoPods.Fact> {
         val t = d.title
         val out = ArrayList<InfoPods.Fact>()
         fun add(words: String?, star: Boolean = false, badge: Boolean = false) {
@@ -79,7 +81,8 @@ internal object TitleRules {
         add(t.imdbRating, star = true)
         // The parental rating: the details window's badge.
         add(d.ageRating, badge = true)
-        add(t.genres.filter { it.isNotBlank() }.take(MAX_GENRES).joinToString(", "))
+        val genres = t.genres.filter { it.isNotBlank() }.take(MAX_GENRES)
+        if (genresApart) genres.forEach { add(it) } else add(genres.joinToString(", "))
         return out
     }
 

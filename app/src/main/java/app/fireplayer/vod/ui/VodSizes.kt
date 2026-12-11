@@ -550,7 +550,8 @@ internal object VodSizes {
     // ---- The title page (Design-References/redesign-2026-11-19: concept 3 without its Episodes button) ----
 
     /** The text block: the title box, the facts row and its callout, the story, the source line (fixed, so words only redraw). */
-    const val TITLE_TOP = 30f
+    /** 6 dp higher than it was, so the story's third line costs the stage under it only 12 dp. */
+    const val TITLE_TOP = 24f
     const val TITLE_BOX_W = 560f
     const val TITLE_BOX_H = 84f
     /** The logo fits inside this box (left and bottom aligned in the title box); decoded at most this size, px. */
@@ -573,9 +574,13 @@ internal object VodSizes {
     const val CALLOUT_PAD = 9f
     const val CALLOUT_GAP = 10f
     const val STORY_GAP = 6f
-    const val STORY_LINES = 2
-    /** The story's measure: about 80 letters a line, clear of the picture's subject. */
-    const val TITLE_TEXT_W = 480f
+    /** Three lines, as the owner's concept art's summary (a longer story ends in "…" on the third). */
+    const val STORY_LINES = 3
+    /**
+     * The story's measure: about 73 letters a line, mostly over the backdrop's solid side ([TITLE_FADE_LEFT_FROM]): its
+     * lines end where the picture has come about half way in.
+     */
+    const val TITLE_TEXT_W = 460f
     /**
      * The source line: one compact line set apart from the story (a wider gap than between the story's lines and the
      * facts), smaller and quieter than it: the pods' second-line grey ([POD_META]'s).
@@ -583,7 +588,7 @@ internal object VodSizes {
     const val SOURCE_GAP = 10f
     val SOURCE = TextStyle(11f, Weight.REGULAR, Ink.OWN, 0xFFA9B1BA.toInt())
     /** The text block's height (its lines, and about 8 dp under the source line), and the gap under it. */
-    const val TITLE_HEADER_H = 216f
+    const val TITLE_HEADER_H = 228f
     const val TITLE_HEADER_GAP = 0f
 
     // Sources: the window opened from the title page's Sources pill and the player, in the wide settings window (0.44 of
@@ -601,17 +606,20 @@ internal object VodSizes {
     // The stage under the text block: the action column on the left; right of it a show's season dropdown, the
     // "Episodes" heading and the episode pods, or a film's More Like This.
     /**
-     * The action column: Play / Resume, Play from beginning and Sources (pills as wide as it), then (+) and (⋯). As wide
-     * as its widest words need at the buttons' size ("Play from beginning", "Resume · 1h 52m left") beside the icon,
-     * with 16 dp or more left at each end ([pillTextW]); words wider than that have a shorter form
-     * ([TitleRules.Play.compact]), so nothing is cut.
+     * The action column, as the owner's concept art has it: Play / Resume (a rounded box, [MAIN_BUTTON_H]), Play from
+     * beginning and Sources (pills), all as wide as the column, then (+) and (⋯). As wide for its words as the concept's
+     * (its "Play from beginning" about half its pill's width); words wider than the room ([pillTextW]) have a shorter
+     * form ([TitleRules.Play.compact]), so nothing is cut.
      */
-    const val ACTIONS_W = 176f
+    const val ACTIONS_W = 224f
     /**
-     * A button's height and the gap between two (the cards' gap): four rows of the column (with a resume point) are
-     * exactly as tall as an episode pod beside them, 4 x 39.5 + 3 x 14 = 200 ([podH]); whole pixels on the TV (79, 28).
+     * A pill's (and a circle's) height and the gap between two (the cards' gap): with the main button, four rows of the
+     * column (with a resume point) are exactly as tall as an episode pod beside them, 50 + 3 x 36 + 3 x 14 = 200
+     * ([podH]); whole pixels on the TV (72, 100, 28).
      */
-    const val BUTTON_H = 39.5f
+    const val BUTTON_H = 36f
+    /** Play / Resume: taller than the pills (the concept's about 1.4 times), its words over its progress line. */
+    const val MAIN_BUTTON_H = 50f
     const val BUTTON_GAP = GAP
     /** A button's words: one style for every pill (the banner's too). */
     val BUTTON = TextStyle(13f, Weight.SEMIBOLD)
@@ -619,20 +627,20 @@ internal object VodSizes {
     val BUTTON_LONG = TextStyle(11.5f, Weight.SEMIBOLD)
     /** The side padding of a pill as wide as its words (the banner's Watch now and Details): about half its height. */
     const val BUTTON_PAD = 18f
-    /** A column pill's words are centred in it and never come nearer to its ends than this. */
-    const val ACTIONS_PAD = 12f
+    /** A column button's icon and words start this far in from its left end (the concept's), and its words end as far from its right. */
+    const val ACTIONS_PAD = 16f
     /** A pill's icon (one size: Play, Play from beginning, Sources; the banner's Watch now) and the gap to its words. */
     const val BUTTON_ICON = 14f
-    const val BUTTON_ICON_GAP = 7f
+    const val BUTTON_ICON_GAP = 9f
     const val CIRCLE_ICON = 18f
     /**
-     * A resuming pill's progress line: its height, how far it is above the pill's bottom (the words' line then has
-     * about as much room under it as the line has under itself), and from the pill's ends (in the pill's straight
-     * part: its ends are round, half its height in radius).
+     * The main button's progress line (Resume, or a wait): its height, how far it is above the button's bottom and from
+     * its ends (level with the icon), and how far the icon and words rise over it, as the concept has them.
      */
-    const val PILL_PROGRESS_H = 2f
-    const val PILL_PROGRESS_BOTTOM = 5f
-    const val PILL_PROGRESS_SIDE = 20f
+    const val MAIN_PROGRESS_H = 3f
+    const val MAIN_PROGRESS_BOTTOM = 14f
+    const val MAIN_PROGRESS_SIDE = ACTIONS_PAD
+    const val MAIN_WORDS_LIFT = 5f
     /** The circles' names hang under them while one is chosen: their room under the column. */
     const val CIRCLE_NAME_ROOM = 20f
     /** From the column to what's right of it. */
@@ -706,9 +714,16 @@ internal object VodSizes {
     const val TITLE_PREVIEW_W = 320
     const val TITLE_PREVIEW_H = 180
     const val TITLE_ART_FADE_MS = Tokens.FADE_MS
-    /** The baked fade (fractions of the backdrop): clear → solid from the left, solid → clear towards the bottom. */
-    const val TITLE_FADE_LEFT_FROM = 0.15f
-    const val TITLE_FADE_LEFT_TO = 0.70f
+    /**
+     * The baked fade (fractions of the backdrop): clear → solid from the left, solid → clear towards the bottom. The
+     * title page draws it [TITLE_ART_SHIFT] right of the screen's left edge, so the text block stands on the dark side
+     * (clear to 380 dp, half in at about the story's right end, whole from 716 dp) and the picture's middle (620 dp) is
+     * about 80% in, as the owner's concept art has its art on the right.
+     */
+    const val TITLE_FADE_LEFT_FROM = 0.25f
+    const val TITLE_FADE_LEFT_TO = 0.60f
+    /** How far right of the screen's left edge the title page draws its backdrop (its right part then off screen), dp. */
+    const val TITLE_ART_SHIFT = 140f
     const val TITLE_FADE_BOTTOM_FROM = 0.36f
     const val TITLE_FADE_BOTTOM_TO = 0.60f
     /** The logo is used if it's ready this soon after opening; otherwise the name, for the whole visit. */
@@ -1163,7 +1178,7 @@ internal object VodSizes {
     /** The facts row's top: under the title box. */
     fun titleFactsTop(): Float = TITLE_TOP + TITLE_BOX_H + FACTS_GAP
 
-    /** The story's top and height: two 13 sp lines with their 2 dp gaps (Figtree's line is 1.2 x its size). */
+    /** The story's top and height: [STORY_LINES] 13 sp lines with their 2 dp gaps (Figtree's line is 1.2 x its size). */
     fun titleStoryTop(): Float = titleFactsTop() + FACTS_ROW_H + STORY_GAP
     fun titleStoryH(): Float = STORY_LINES * (TITLE_STORY.lineSp + TITLE_STORY.lineGap)
 
@@ -1175,8 +1190,8 @@ internal object VodSizes {
     /** The room for a pill's words in the column: inside [ACTIONS_PAD] at each end, after its icon when it has one. */
     fun pillTextW(icon: Boolean): Float = ACTIONS_W - 2 * ACTIONS_PAD - if (icon) BUTTON_ICON + BUTTON_ICON_GAP else 0f
 
-    /** The action column with all it can hold: three pills and the circles, [BUTTON_GAP] apart. */
-    fun actionsH(): Float = 4 * BUTTON_H + 3 * BUTTON_GAP
+    /** The action column with all it can hold: the main button, two pills and the circles, [BUTTON_GAP] apart. */
+    fun actionsH(): Float = MAIN_BUTTON_H + 3 * BUTTON_H + 3 * BUTTON_GAP
 
     /** A pod: its still and its base; from one pod's left edge to the next one's; how far the next ones make room. */
     fun podH(): Float = POD_PICTURE_H + POD_BASE_H
