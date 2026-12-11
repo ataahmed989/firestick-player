@@ -160,6 +160,18 @@ internal object VodSizes {
      */
     fun rowsCutRoundPip(myList: Boolean, scrolled: Boolean): Boolean = myList || scrolled
 
+    /**
+     * Rows cut round the live picture ([rowsCutRoundPip]) are drawn in plain rectangles, which the graphics chip clips
+     * for nothing (left of it the whole height, below it the rest of the width), but for two thin bands across its
+     * columns, where they meet its rounded corners and take its shape (which it pays for at every spot it covers):
+     * the band over its bottom corners starts here (the viewport's px, whole ones, the picture's [bottom] too)...
+     */
+    fun pipLowBandTop(bottom: Float, radius: Float): Float = kotlin.math.floor(bottom - radius).coerceAtLeast(0f)
+
+    /** ...and the band from the viewport's top past its top corners ends here: none when this isn't below 0. */
+    fun pipHighBandBottom(top: Float, radius: Float, lowTop: Float): Float =
+        kotlin.math.ceil(top + radius).coerceAtMost(lowTop)
+
     // The Search tab: its bar (the Settings tab's row, [PageRow]) where the header would be, the round trash button
     // beside it (the title page's round buttons, at the bar's height), the history list under it (Settings rows too),
     // and the wait after the last key before the results are asked for.

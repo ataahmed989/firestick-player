@@ -491,3 +491,12 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
      layer.
    - Only translations and alphas change; nothing is laid out again.
    - Every other page's banner is unchanged: its words fade out together, as before.
+5. **A lighter cut round the picture (test build 1.0.480).** On the TV, 1.0.479's first scroll on Home under the live
+   picture made the graphics chip take about 1 ms more a frame than 1.0.478, which put it at the 16.7 ms frame time
+   (see below). 1.0.479 clipped nearly all the rows with the picture's rounded shape. The rows are drawn in pieces:
+   - left of the picture the whole height, and below it the rest of the width, are plain rectangles again, as in
+     1.0.478. The graphics chip clips those for free;
+   - only two thin bands across the picture's columns, 12 dp tall at its corners (`VodSizes.pipLowBandTop`,
+     `pipHighBandBottom`), take its rounded shape. That is about 2% of the screen instead of nearly all of it;
+   - the rows still meet the rounded corners exactly as in 1.0.479. A test checks every spot of the screen for five
+     places of the picture: each spot is drawn once or not at all, as the rounded cut wants.

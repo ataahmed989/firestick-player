@@ -2644,9 +2644,10 @@ class VodPage(
 
     /**
      * The viewport's children drawn round the live picture's place while [viewportCut], so the rows going up never
-     * cover the picture: in two clips, as before, up to its right edge the whole height but the picture's own rounded
-     * shape, and right of it only below it. The rows meet the picture's rounded corners, so no corner of the page's
-     * ground shows beside them; true when that's done (the caller draws nothing more).
+     * cover the picture: as before, left of it the whole height and below it the rest of the width (plain clips, free),
+     * then only in two thin bands across its corners its own rounded shape ([VodSizes.pipLowBandTop]): the rows meet
+     * its rounded corners, so no corner of the page's ground shows beside them. True when that's done (the caller
+     * draws nothing more).
      */
     private fun clipOutPip(canvas: Canvas, v: View, draw: () -> Unit): Boolean {
         val box = pipBox ?: return false
@@ -2663,7 +2664,24 @@ class VodPage(
             pipCut.addRoundRect(pipCutBox, radius, radius, android.graphics.Path.Direction.CW)
         }
         canvas.save()
-        canvas.clipRect(0f, 0f, right, v.height.toFloat())
+        canvas.clipRect(0f, 0f, left, v.height.toFloat())
+        draw()
+        canvas.restore()
+        canvas.save()
+        canvas.clipRect(left, bottom, v.width.toFloat(), v.height.toFloat())
+        draw()
+        canvas.restore()
+        val lowTop = VodSizes.pipLowBandTop(bottom, radius)
+        if (bottom > lowTop) drawRoundBand(canvas, left, lowTop, right, bottom, draw)
+        val highBottom = VodSizes.pipHighBandBottom(top, radius, lowTop)
+        if (highBottom > 0f) drawRoundBand(canvas, left, 0f, right, highBottom, draw)
+        return true
+    }
+
+    /** [draw] in one band across the picture's columns, all but its rounded shape ([pipCut]): see [clipOutPip]. */
+    private fun drawRoundBand(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, draw: () -> Unit) {
+        canvas.save()
+        canvas.clipRect(left, top, right, bottom)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             canvas.clipOutPath(pipCut)
         } else {
@@ -2672,11 +2690,6 @@ class VodPage(
         }
         draw()
         canvas.restore()
-        canvas.save()
-        canvas.clipRect(right, bottom, v.width.toFloat(), v.height.toFloat())
-        draw()
-        canvas.restore()
-        return true
     }
 
     /** Focus to the picture's strip, on Volume (Right from the banner's Details, Search's bin; Up from My List's rows). */
