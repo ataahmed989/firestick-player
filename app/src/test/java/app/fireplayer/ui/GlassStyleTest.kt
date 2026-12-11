@@ -167,6 +167,14 @@ class GlassStyleTest {
         return FloatArray(3) { c[it] * a + b * (1f - a) }
     }
 
+    /** What the screen shows where [top] (ARGB) is laid over the colour [rgb], per channel, unrounded. */
+    private fun shows3(top: Int, rgb: Int): FloatArray {
+        val a = (top ushr 24) / 255f
+        val c = channels(top)
+        val b = channels(rgb)
+        return FloatArray(3) { c[it] * a + b[it] * (1f - a) }
+    }
+
     /**
      * The model itself, two layers over grey [b]: the tint's colour (the background's own, or [charcoal]% of the way to
      * charcoal) at the tint's strength, then black at the dimness's.
@@ -281,9 +289,15 @@ class GlassStyleTest {
     }
 
     @Test fun theDefaults() {
-        // Rail, cards & header: exactly the glass before it took the wallpaper's colour, charcoal at 0x94.
-        assertEquals(GlassStyle.Shade(58, charcoal = 100), GlassStyle.RAIL_SHADE)
-        assertEquals(0x940C0E12.toInt(), GlassStyle.RAIL_SHADE.color)
+        // Rail, cards & header: charcoal at 58%, 70% of the way to the concept's gray glass.
+        assertEquals(GlassStyle.Shade(58, charcoal = 100, gray = 70), GlassStyle.RAIL_SHADE)
+        assertEquals(0x94373E44.toInt(), GlassStyle.RAIL_SHADE.color)
+        // With no gray it's exactly the glass before it took the wallpaper's colour, charcoal at 0x94.
+        assertEquals(0x940C0E12.toInt(), GlassStyle.Shade(58, charcoal = 100).color)
+        // Over the concept's background (#0C1117) it shows the concept's rail, #24292F, within a step.
+        val concept = shows3(GlassStyle.RAIL_SHADE.color, 0x0C1117)
+        val rail = channels(0x24292F)
+        for (i in 0..2) assertEquals("channel $i", rail[i], concept[i], 3f)
         // App glass: the background's own colour at 58%, then darkened by 15%, laid as one colour.
         assertEquals(GlassStyle.Shade(58, dim = 15), GlassStyle.APP_SHADE)
         assertEquals(0, GlassStyle.APP_SHADE.charcoal)
@@ -299,6 +313,43 @@ class GlassStyleTest {
         assertEquals(0, GlassStyle.PLAYBACK_SHADE.charcoal)
         // Laid as one colour: 1 - 0.95 x 0.85 of the way to it, about 19% (49 of 255).
         assertEquals(49, GlassStyle.PLAYBACK_SHADE.color ushr 24)
+    }
+
+    @Test fun grayMovesTheTintsColourFromCharcoalsTowardsTheConceptsGray() {
+        // 0%: the tint's colour as its charcoal has it; 100%: the gray glass's own colour, whatever the charcoal.
+        for (charcoal in intArrayOf(0, 50, 100)) {
+            assertEquals(GlassStyle.charcoalColor(charcoal), GlassStyle.tintColor(charcoal, 0))
+            assertEquals(GlassStyle.GRAY, GlassStyle.tintColor(charcoal, 100))
+        }
+        // Solid at full tint.
+        assertEquals(GlassStyle.GRAY or (0xFF shl 24), GlassStyle.Shade(100, charcoal = 100, gray = 100).color)
+        // Each step lighter, and never bluer than the wallpaper's own colour.
+        val w = channels(GlassStyle.WALLPAPER)
+        var last = -1f
+        for (g in 0..100 step GlassStyle.SHADE_STEP) {
+            val c = channels(GlassStyle.tintColor(100, g))
+            assertTrue("$g%", c.sum() > last)
+            last = c.sum()
+            assertTrue("$g%", c[2] - c[0] <= w[2] - w[0])
+        }
+        // Gray is only the tint's colour: with no tint it lays nothing.
+        assertEquals(GlassStyle.CLEAR, GlassStyle.Shade(0, charcoal = 100, gray = 100).color)
+        // The banner's shading leaves the gray out: the page's own dark, as it was before Gray.
+        for (g in intArrayOf(0, 70, 100)) {
+            assertEquals(GlassStyle.Shade(58, charcoal = 100).solid, GlassStyle.Shade(58, charcoal = 100, gray = g).solid)
+        }
+        // Out of range is read as the nearest end.
+        assertEquals(GlassStyle.GRAY, GlassStyle.tintColor(100, 300))
+        assertEquals(GlassStyle.CHARCOAL, GlassStyle.tintColor(100, -5))
+        // The model with the gray: the tint's colour is the gray's mix, laid as one colour as before.
+        for (tint in intArrayOf(0, 30, 58, 100)) for (gray in intArrayOf(0, 35, 70, 100)) {
+            val color = GlassStyle.Shade(tint, charcoal = 100, gray = gray).color
+            val t = tint / 100f
+            val c = channels(GlassStyle.tintColor(100, gray))
+            for (b in intArrayOf(0, 128, 255)) {
+                assertShows("$tint% $gray% over $b", FloatArray(3) { c[it] * t + b * (1f - t) }, shows(color, b))
+            }
+        }
     }
 
     @Test fun overTheWallpaperTheCardsGlassIsItsOwnColourSolid() {
@@ -387,8 +438,19 @@ class GlassStyleTest {
             } finally {
                 Glass.on = look
             }
-            // Nothing else has a layer of the user's: controls, rows (and so the focus highlight) and outlines.
-            assertEquals(0, GlassBakes.tintOf(Glass.Kind.PILL, GlassBakes.CALM))
+            // The pages' own buttons, circles and pods (the calm glass) are Rail, cards & header's glass too, as the
+            // rail has it, so their bakes follow its changes.
+            for (kind in listOf(Glass.Kind.PILL, Glass.Kind.CIRCLE, Glass.Kind.MORE_ICON, Glass.Kind.CHIP)) {
+                assertEquals("$kind", r.color, GlassBakes.tintOf(kind, GlassBakes.CALM))
+                assertTrue("$kind", GlassBakes.shaded(kind, GlassBakes.CALM))
+            }
+            // Nothing else has a layer of the user's: the player's controls, rows (and so the focus highlight) and
+            // outlines.
+            assertEquals(0, GlassBakes.tintOf(Glass.Kind.PILL, GlassBakes.FILM))
+            assertFalse(GlassBakes.shaded(Glass.Kind.PILL, GlassBakes.FILM))
+            assertEquals(0, GlassBakes.tintOf(Glass.Kind.ROW, GlassBakes.CALM))
+            assertEquals(0, GlassBakes.tintOf(Glass.Kind.CELL, GlassBakes.CALM))
+            assertEquals(0, GlassBakes.tintOf(Glass.Kind.PILL, GlassBakes.EDGE))
             assertEquals(0, GlassBakes.tintOf(Glass.Kind.ROW, GlassBakes.FILM))
             assertEquals(0, GlassBakes.tintOf(Glass.Kind.ROW, GlassBakes.PANE))
             assertEquals(0, GlassBakes.tintOf(Glass.Kind.PANEL, GlassBakes.EDGE))

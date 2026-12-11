@@ -12,8 +12,8 @@ import kotlin.math.roundToInt
  * Three glasses take their layer from Settings › Look ([Shade]): App glass (the windows over the app's pages: the
  * settings window, hold windows, pickers, notices) and Playback glass (the windows over full-screen films and Live TV),
  * each a Tint of the background's own colour and a Dimness that darkens it; and Rail, cards & header (the glass in the
- * pages themselves: the rail, the logo and studio cards, Recent channels, the banner's card and its shading), a Tint
- * whose colour its Charcoal moves from the background's own towards charcoal.
+ * pages themselves: the rail, the logo and studio cards, Recent channels, the pages' buttons and pods), a Tint whose
+ * colour its Charcoal moves from the background's own towards charcoal, and its Gray on towards the concept's gray glass.
  *
  * A window (the settings window, a hold window, a small dialog) is one frosted pane: what's behind it blurred, its colour
  * layer by what it's over ([paneTint]: App glass on pages, Playback glass over playback), a reflective rim (RIM_*) and a
@@ -58,11 +58,20 @@ object GlassStyle {
      */
     const val CHARCOAL = 0x0C0E12
     /**
+     * Gray: the colour of Rail, cards & header's tint at full Gray ([Shade.gray]), the owner's concept art's gray glass
+     * (its rail #24292F over #0C1117 is this 70% of the way from [CHARCOAL], at 58%). A cool gray, no bluer than the
+     * wallpaper's own colour.
+     */
+    const val GRAY = 0x4A5259
+    /**
      * The wallpaper's colour with nothing showing through: Classic's banner backing and its picture's eased edge (Glass
      * has the banner card's own, [Shade.solid]), and where glass has no picture to show (the widened rail's fallback).
      */
     const val WINDOW_SOLID = WALLPAPER or 0xFF000000.toInt()
-    /** Buttons, pills, circles and chips: a little lighter, so one reads as a surface on the dark wallpaper too. */
+    /**
+     * Live TV guide's tiles ([app.fireplayer.live.ui.PatchLook]): a little lighter, so one reads as a surface on the dark
+     * wallpaper too. (The pages' buttons, circles and pods were this; they're Rail, cards & header's glass now.)
+     */
     const val CONTROL_TINT = 0x9E1B1F26.toInt()
     /** A faint light from above, fading out by [SHEEN_SHARE] of the way down. */
     const val SHEEN = 0x0DFFFFFF
@@ -85,19 +94,20 @@ object GlassStyle {
      *   glass whatever the tint, even with none.
      * - [charcoal] (Charcoal: Rail, cards & header): where the tint's colour sits between the background's own (0%) and
      *   charcoal (100%), more neutral and darker. It shows only with some tint.
+     * - [gray] (Gray: Rail, cards & header): how far that colour moves on to the concept's gray glass ([GRAY]): none (0%)
+     *   to all (100%), lighter and grayer ([tintColor]). It too shows only with some tint.
      *
      * Per colour channel, with B what shows through, T the tint's colour and t, d the tint and the dimness (0 to 1):
      *
      *     out = ((1 − t)·B + t·T)·(1 − d) = (1 − A)·B + A·C,   A = 1 − (1 − t)(1 − d),   C = T·t(1 − d) / A
      *
      * so the two layers are laid as one colour, [color]: C at alpha A, worked out once here ([shadeColor]), and what the
-     * screen shows is the two layers to the level. [solid] is that glass with only the wallpaper behind it: the colour a
-     * banner's picture is eased into, and what backs it, so they meet the card's see-through glass round them without a
-     * line.
+     * screen shows is the two layers to the level. [solid] is that glass without its Gray, with only the wallpaper behind
+     * it: the dark a banner's picture and shading ease into, which the gray glass of the rail and buttons doesn't lighten.
      */
-    data class Shade(val tint: Int, val dim: Int = 0, val charcoal: Int = 0) {
-        val color: Int = shadeColor(tint, dim, charcoal)
-        val solid: Int = over(color, WINDOW_SOLID)
+    data class Shade(val tint: Int, val dim: Int = 0, val charcoal: Int = 0, val gray: Int = 0) {
+        val color: Int = shadeColor(tint, dim, charcoal, gray)
+        val solid: Int = over(shadeColor(tint, dim, charcoal), WINDOW_SOLID)
     }
 
     /** The steps of a tint, a dimness or a charcoal, and the most of any, percent. */
@@ -112,10 +122,10 @@ object GlassStyle {
     val APP_SHADE = Shade(tint = 58, dim = 15)
     /**
      * Rail, cards & header: the glass in the pages themselves (the rail, the logo and studio cards, Recent channels, the
-     * banner's card and its shading, the episode pods). Charcoal at 58%, 0x940C0E12: exactly the look they had before
-     * the glass took the wallpaper's colour.
+     * episode pods, and the pages' buttons, circles and pods). Charcoal (the look before the glass took the wallpaper's
+     * colour, 0x940C0E12 with no Gray), 70% of the way on to the concept's gray glass, at 58%: 0x94373E44.
      */
-    val RAIL_SHADE = Shade(tint = 58, charcoal = 100)
+    val RAIL_SHADE = Shade(tint = 58, charcoal = 100, gray = 70)
     /**
      * Playback glass: windows over full-screen films and Live TV. A faint tint of the background's own colour (5%), then
      * darkened by 15%: the frosted picture a little deeper, so the words on it stand out. It's the players' dimness
@@ -123,7 +133,7 @@ object GlassStyle {
      */
     val PLAYBACK_SHADE = Shade(tint = 5, dim = 15)
 
-    /** A tint, dimness or charcoal kept within 0% and [SHADE_MAX]. */
+    /** A tint, dimness, charcoal or gray kept within 0% and [SHADE_MAX]. */
     fun clampShade(percent: Int): Int = percent.coerceIn(0, SHADE_MAX)
 
     /**
@@ -140,17 +150,17 @@ object GlassStyle {
     }
 
     /**
-     * [Shade.color]: the one colour (ARGB) laid over the frosted glass for [tint]%, [dim]% and [charcoal]% (see [Shade]):
-     * nothing at all ([CLEAR]) with neither a tint nor a dimness; black alone at no tint.
+     * [Shade.color]: the one colour (ARGB) laid over the frosted glass for [tint]%, [dim]%, [charcoal]% and [gray]% (see
+     * [Shade]): nothing at all ([CLEAR]) with neither a tint nor a dimness; black alone at no tint.
      */
-    fun shadeColor(tint: Int, dim: Int = 0, charcoal: Int = 0): Int {
+    fun shadeColor(tint: Int, dim: Int = 0, charcoal: Int = 0, gray: Int = 0): Int {
         val t = clampShade(tint) / SHADE_MAX.toFloat()
         val d = clampShade(dim) / SHADE_MAX.toFloat()
         val alpha = ((1f - (1f - t) * (1f - d)) * 255f).roundToInt()
         if (alpha == 0) return CLEAR
         // C against the alpha as it's stored, so what the screen shows is the two layers to the level.
         val k = t * (1f - d) * 255f / alpha
-        val rgb = charcoalColor(charcoal)
+        val rgb = tintColor(charcoal, gray)
         return (alpha shl 24) or (scale(rgb, 16, k) shl 16) or (scale(rgb, 8, k) shl 8) or scale(rgb, 0, k)
     }
 
@@ -158,6 +168,14 @@ object GlassStyle {
     fun charcoalColor(charcoal: Int): Int {
         val d = clampShade(charcoal) / SHADE_MAX.toFloat()
         return (lerp(WALLPAPER, CHARCOAL, d, 16) shl 16) or (lerp(WALLPAPER, CHARCOAL, d, 8) shl 8) or lerp(WALLPAPER, CHARCOAL, d, 0)
+    }
+
+    /** The tint's colour (RGB) at [charcoal]% and [gray]%: [charcoalColor], then that far on to [GRAY]. */
+    fun tintColor(charcoal: Int, gray: Int): Int {
+        val from = charcoalColor(charcoal)
+        val g = clampShade(gray) / SHADE_MAX.toFloat()
+        if (g == 0f) return from
+        return (lerp(from, GRAY, g, 16) shl 16) or (lerp(from, GRAY, g, 8) shl 8) or lerp(from, GRAY, g, 0)
     }
 
     /** [top] (ARGB) laid over [base] (opaque): the colour that shows, opaque. */

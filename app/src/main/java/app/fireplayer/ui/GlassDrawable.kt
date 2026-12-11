@@ -685,15 +685,22 @@ internal object GlassBakes {
 
     /**
      * Whether [kind]'s plain glass in [variant] has one of the user's layers in it (Settings › Look, [GlassStyle.Shade]):
-     * a window's, over the page or over playback, or a window-shaped surface in the page.
+     * a window's, over the page or over playback, a window-shaped surface in the page, or a page's own button, circle or
+     * pod ([isControl], calm).
      */
-    fun shaded(kind: Glass.Kind, variant: Int): Boolean = isWindow(kind) && variant != EDGE
+    fun shaded(kind: Glass.Kind, variant: Int): Boolean =
+        (isWindow(kind) && variant != EDGE) || (variant == CALM && isControl(kind))
+
+    /** A button, a circle, a "more" button or a pod (chip): what a page has besides its windows and rows. */
+    fun isControl(kind: Glass.Kind): Boolean =
+        kind == Glass.Kind.PILL || kind == Glass.Kind.CIRCLE || kind == Glass.Kind.MORE_ICON || kind == Glass.Kind.CHIP
 
     /**
      * The colour layer [kind]'s plain glass in [variant] lays over what shows through it ([GlassStyle.Shade.color]), by
      * which of the three glasses it is: a window over the page App glass's ([PANE]), a window over playback Playback
-     * glass's ([FILM]; both [GlassStyle.paneTint]), and a window-shaped surface in the page itself (Recent channels, the
-     * banner's card: [CALM]) Rail, cards & header's. 0 for the rest, whose drawing has none.
+     * glass's ([FILM]; both [GlassStyle.paneTint]), and a window-shaped surface in the page itself (Recent channels:
+     * [CALM]) and the page's own buttons, circles and pods Rail, cards & header's, as the rail has it. 0 for the rest,
+     * whose drawing has none.
      */
     fun tintOf(kind: Glass.Kind, variant: Int): Int = when {
         !shaded(kind, variant) -> 0
@@ -843,16 +850,15 @@ private class Baker(private val density: Float) {
     }
 
     /**
-     * Unselected glass in the calm style ([GlassStyle]): a soft shadow outside, then one dark tint (a window-shaped
-     * surface's: Rail, cards & header's colour layer, [windowTint]), a faint light from above, the hairline and the top
-     * highlight. What shows through the tint (the blurred page, or whatever is behind) is drawn under this by
-     * [GlassDrawable], or is simply there.
+     * Unselected glass in the calm style ([GlassStyle]): a soft shadow outside, then one dark tint (Rail, cards & header's
+     * colour layer, [tint], for a window-shaped surface and the page's buttons and pods alike, as the rail has it), a
+     * faint light from above, the hairline and the top highlight. What shows through the tint (the blurred page, or
+     * whatever is behind) is drawn under this by [GlassDrawable], or is simply there.
      */
-    private fun calm(c: Canvas, kind: Glass.Kind, pad: Int, w: Int, h: Int, rect: RectF, r: Float, windowTint: Int) {
+    private fun calm(c: Canvas, kind: Glass.Kind, pad: Int, w: Int, h: Int, rect: RectF, r: Float, tint: Int) {
         val window = GlassBakes.isWindow(kind)
         val chip = kind == Glass.Kind.CHIP
         outside(c, pad, w, h, rect, r, if (window) WINDOW_SHADOW_LAYER else if (chip) CALM_CHIP_SHADOW else CALM_CONTROL_SHADOW)
-        val tint = if (window) windowTint else GlassStyle.CONTROL_TINT
         if (Color.alpha(tint) > 0) fill(c, rect, r, tint)
         val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
         sheen.shader = LinearGradient(

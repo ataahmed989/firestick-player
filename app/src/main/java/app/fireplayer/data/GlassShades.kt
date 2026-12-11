@@ -9,8 +9,8 @@ import app.fireplayer.ui.GlassStyle
 /**
  * Settings › Look's three glasses, saved with the other settings, one value each wherever its row shows: App glass (the
  * windows over the app's pages) and Playback glass (windows over full-screen films and Live TV), each with its Tint and
- * its Dimness, and Rail, cards & header (the glass in the pages themselves), with its Tint and its Charcoal; 0% to 100%
- * in 5% steps ([GlassStyle.Shade]). Playback glass is the players' dimness settings' Default preset ([Dimmer.default]):
+ * its Dimness, and Rail, cards & header (the glass in the pages themselves, their buttons and pods too), with its Tint,
+ * its Charcoal and its Gray; 0% to 100% in 5% steps ([GlassStyle.Shade]). Playback glass is the players' dimness settings' Default preset ([Dimmer.default]):
  * the same values, so a change in one shows in the other. The Playback glass in use is the preset on there
  * ([Dimmer.glass]: Default's, Look's, until a custom is picked). [apply] puts them on the glass ([Glass.useShades]). Only
  * the glass's own layers change: never text, icons or the focus highlight drawn on it.
@@ -24,13 +24,14 @@ class GlassShades(private val sp: () -> SharedPreferences) {
 
     /**
      * What a glass's dropdown opens to, its rows' names: [TINT], how strong its colour layer is; [DIMNESS], how much
-     * it's darkened after that; [CHARCOAL], where its tint's colour sits between the background's own and charcoal
-     * ([GlassStyle.Shade]).
+     * it's darkened after that; [CHARCOAL], where its tint's colour sits between the background's own and charcoal;
+     * [GRAY], how far that colour moves on to the concept's gray glass ([GlassStyle.Shade]).
      */
     enum class Control(val label: String) {
         TINT("Tint"),
         DIMNESS("Dimness"),
         CHARCOAL("Charcoal"),
+        GRAY("Gray"),
         ;
 
         /** Its value in [shade], percent. */
@@ -38,13 +39,14 @@ class GlassShades(private val sp: () -> SharedPreferences) {
             TINT -> shade.tint
             DIMNESS -> shade.dim
             CHARCOAL -> shade.charcoal
+            GRAY -> shade.gray
         }
     }
 
     /**
-     * The three glasses, in Settings › Look's order: their dropdown rows' names, the control each has after its Tint
-     * ([second]), their saved keys and their defaults ([GlassStyle]). The keys are their own (not the drafts'), so no
-     * value saved with another meaning is read.
+     * The three glasses, in Settings › Look's order: their dropdown rows' names, the controls each has after its Tint
+     * ([second], and Rail, cards & header's [third]), their saved keys and their defaults ([GlassStyle]). The keys are
+     * their own (not the drafts'), so no value saved with another meaning is read.
      */
     enum class Kind(
         val title: String,
@@ -52,14 +54,19 @@ class GlassShades(private val sp: () -> SharedPreferences) {
         val tintKey: String,
         val secondKey: String,
         val default: GlassStyle.Shade,
+        val third: Control? = null,
+        val thirdKey: String? = null,
     ) {
         APP("App glass", Control.DIMNESS, "glass_app_tint", "glass_app_dim", GlassStyle.APP_SHADE),
-        RAIL("Rail, cards & header", Control.CHARCOAL, "glass_rail_tint", "glass_rail_charcoal", GlassStyle.RAIL_SHADE),
+        RAIL(
+            "Rail, cards & header", Control.CHARCOAL, "glass_rail_tint", "glass_rail_charcoal", GlassStyle.RAIL_SHADE,
+            Control.GRAY, "glass_rail_gray",
+        ),
         PLAYBACK("Playback glass", Control.DIMNESS, "glass_playback_tint", "glass_playback_dim", GlassStyle.PLAYBACK_SHADE),
         ;
 
-        /** Its dropdown's rows, in order: Tint, then [second]. */
-        val controls: List<Control> = listOf(Control.TINT, second)
+        /** Its dropdown's rows, in order: Tint, then [second], then [third] where it has one. */
+        val controls: List<Control> = listOfNotNull(Control.TINT, second, third)
 
         /** Its dropdown in Settings › Look, open or closed ([app.fireplayer.ui.SidePanel.isPartOpen]). */
         val part: String get() = "glass_$name"
@@ -67,18 +74,23 @@ class GlassShades(private val sp: () -> SharedPreferences) {
         /** [control]'s saved key for this glass. */
         fun keyOf(control: Control): String {
             require(control in controls) { "$title has no ${control.label}" }
-            return if (control == Control.TINT) tintKey else secondKey
+            return when (control) {
+                Control.TINT -> tintKey
+                second -> secondKey
+                else -> requireNotNull(thirdKey)
+            }
         }
     }
 
-    /** [kind]'s tint and its second control as they show now: a change not saved yet ([hasUnsaved]), else as saved. */
+    /** [kind]'s values as they show now: a change not saved yet ([hasUnsaved]), else as saved. */
     operator fun get(kind: Kind): GlassStyle.Shade = draft?.get(kind) ?: saved(kind)
 
-    /** [kind] as saved (its defaults until saved). Only reads. */
+    /** [kind] as saved (its defaults until saved, each value apart: one never saved reads as its default). Only reads. */
     fun saved(kind: Kind): GlassStyle.Shade {
         val tint = read(kind.tintKey, kind.default.tint)
         val second = read(kind.secondKey, kind.second.of(kind.default))
-        return shade(kind, tint, second)
+        val third = kind.third?.let { read(requireNotNull(kind.thirdKey), it.of(kind.default)) } ?: 0
+        return shade(kind, tint, second, third)
     }
 
     /**
@@ -89,9 +101,12 @@ class GlassShades(private val sp: () -> SharedPreferences) {
     fun step(kind: Kind, control: Control, direction: Int): GlassStyle.Shade {
         val now = get(kind)
         val value = GlassStyle.stepShade(control.of(now), direction, stop = control.of(kind.default))
-        val tint = if (control == Control.TINT) value else now.tint
-        val second = if (control == Control.TINT) kind.second.of(now) else value
-        change(kind, shade(kind, tint, second))
+        fun valueOf(c: Control?): Int = when (c) {
+            null -> 0
+            control -> value
+            else -> c.of(now)
+        }
+        change(kind, shade(kind, valueOf(Control.TINT), valueOf(kind.second), valueOf(kind.third)))
         return get(kind)
     }
 
@@ -123,7 +138,10 @@ class GlassShades(private val sp: () -> SharedPreferences) {
         val now = kinds.associateWith { get(it) }
         val before = kinds.associateWith { saved(it) }
         val edit = sp().edit()
-        for ((kind, shade) in now) edit.putInt(kind.tintKey, shade.tint).putInt(kind.secondKey, kind.second.of(shade))
+        for ((kind, shade) in now) {
+            edit.putInt(kind.tintKey, shade.tint).putInt(kind.secondKey, kind.second.of(shade))
+            kind.third?.let { edit.putInt(requireNotNull(kind.thirdKey), it.of(shade)) }
+        }
         writer.post(Runnable {
             val onDisk = runCatching { edit.commit() }.getOrDefault(false)
             main(Runnable {
@@ -176,8 +194,9 @@ class GlassShades(private val sp: () -> SharedPreferences) {
 
     private fun read(key: String, default: Int): Int = GlassStyle.clampShade(sp().getInt(key, default))
 
-    private fun shade(kind: Kind, tint: Int, second: Int): GlassStyle.Shade =
-        if (kind.second == Control.CHARCOAL) GlassStyle.Shade(tint, charcoal = second) else GlassStyle.Shade(tint, dim = second)
+    private fun shade(kind: Kind, tint: Int, second: Int, third: Int): GlassStyle.Shade =
+        if (kind.second == Control.CHARCOAL) GlassStyle.Shade(tint, charcoal = second, gray = if (kind.third == Control.GRAY) third else 0)
+        else GlassStyle.Shade(tint, dim = second)
 
     companion object {
         /**
@@ -199,11 +218,12 @@ class GlassShades(private val sp: () -> SharedPreferences) {
         }
 
         /**
-         * What [kind]'s dropdown row says beside its name: its two values ("58% · 15%", Tint first), or "Clear" when it
-         * lays nothing over the frosted glass at all (no tint, and no dimness either).
+         * What [kind]'s dropdown row says beside its name: its values in its rows' order ("58% · 15%", Tint first;
+         * "58% · 100% · 70%" with a third), or "Clear" when it lays nothing over the frosted glass at all (no tint, and no
+         * dimness either).
          */
         fun badge(kind: Kind, shade: GlassStyle.Shade): String =
-            if (isClear(shade)) CLEAR else "${shade.tint}% · ${kind.second.of(shade)}%"
+            if (isClear(shade)) CLEAR else kind.controls.joinToString(" · ") { "${it.of(shade)}%" }
 
         /** Whether [shade] lays nothing over the frosted glass: the glass as it is. */
         fun isClear(shade: GlassStyle.Shade): Boolean = shade.color ushr 24 == 0
