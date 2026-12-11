@@ -1271,8 +1271,11 @@ object RailShape {
     const val MARK_WIDE_DP = 38
     const val NAME_SP = 24f
 
-    /** Classic: a little darker than the classic wallpaper along the screen's left edge (about #0C1117). */
-    const val CLASSIC_FILL = 0xFF080B0F.toInt()
+    /**
+     * Classic: a step lighter than the classic background ([app.fireplayer.ui.GlassStyle.CLASSIC_BG]), as the owner's
+     * concept art's rail is over its dark charcoal (#11121E and #0F1319 there).
+     */
+    const val CLASSIC_FILL = 0xFF10131A.toInt()
     /** The hairline down the strip's right edge, as at the groups column's edge, one per look; classic's also rounds its window. */
     const val CLASSIC_RULE = 0x14FFFFFF
     const val GLASS_RULE = 0x1FFFFFFF

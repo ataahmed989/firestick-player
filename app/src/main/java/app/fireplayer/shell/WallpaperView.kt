@@ -20,7 +20,8 @@ import app.fireplayer.ui.Perf
 
 /**
  * The stationary background shared by every tab (independent of the featured title), one per look ([glassLook]),
- * both the user's: glass — the foggy blue beach with its light spiral, blurred; classic — the dark blue-grey fog. It is decoded and scaled once per look,
+ * both the user's: glass — the foggy blue beach with its light spiral, blurred; classic — one flat dark charcoal
+ * ([app.fireplayer.ui.GlassStyle.CLASSIC_BG]). It is decoded and scaled once per look,
  * off the main thread; with glass, the same pass builds the blurred pictures glass shows ([StillGlass]), so glass on
  * these screens never copies or blurs anything per frame.
  *
@@ -226,8 +227,8 @@ class WallpaperView(context: Context) : View(context) {
 internal object WallpaperFit {
     /**
      * A [dw] x [dh] picture decoded in the screen's own format ([argb]) for a [w] x [h] screen: true when it's exactly
-     * the screen's size, so the centre-crop would copy it pixel for pixel (the glass look's 1920 x 1080 wallpaper on a
-     * 1080p screen). Any other size (the classic look's 1672 x 941, another screen) is scaled and cropped.
+     * the screen's size, so the centre-crop would copy it pixel for pixel (both looks' 1920 x 1080 wallpapers on a 1080p
+     * screen). Any other size (another screen) is scaled and cropped.
      */
     fun asDecoded(dw: Int, dh: Int, argb: Boolean, w: Int, h: Int): Boolean = argb && dw > 0 && dh > 0 && dw == w && dh == h
 }

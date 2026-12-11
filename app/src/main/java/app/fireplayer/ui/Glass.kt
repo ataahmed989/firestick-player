@@ -65,10 +65,10 @@ object Glass {
 
     /**
      * The colour a banner's picture is eased into and what backs it, in the look on: the banner card's glass (Rail,
-     * cards & header) with only the wallpaper behind it ([GlassStyle.Shade.solid]), or Classic's own
-     * ([GlassStyle.WINDOW_SOLID]).
+     * cards & header) with only the wallpaper behind it ([GlassStyle.Shade.solid]), or Classic's background
+     * ([GlassStyle.CLASSIC_SOLID]).
      */
-    val windowSolid: Int get() = if (on) railShade.solid else GlassStyle.WINDOW_SOLID
+    val windowSolid: Int get() = if (on) railShade.solid else GlassStyle.CLASSIC_SOLID
 
     /** [view] and everything in it drawn again: each piece of glass then reads the shades (or the dimmer) as it draws. */
     fun redraw(view: View) {

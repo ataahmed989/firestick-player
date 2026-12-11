@@ -428,13 +428,13 @@ class GlassStyleTest {
             assertFalse(GlassBakes.playbackPane(Glass.Kind.PILL, GlassBakes.FILM))
             assertFalse(GlassBakes.playbackPane(Glass.Kind.ROW, GlassBakes.FILM))
             assertEquals(0f, Glass.dim, 0f)
-            // The banner's backing and shading follow the card's glass (Classic keeps its own).
+            // The banner's backing and shading follow the card's glass (Classic's are its background's own colour).
             val look = Glass.on
             try {
                 Glass.on = true
                 assertEquals(r.solid, Glass.windowSolid)
                 Glass.on = false
-                assertEquals(GlassStyle.WINDOW_SOLID, Glass.windowSolid)
+                assertEquals(GlassStyle.CLASSIC_SOLID, Glass.windowSolid)
             } finally {
                 Glass.on = look
             }

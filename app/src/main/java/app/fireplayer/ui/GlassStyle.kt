@@ -64,10 +64,18 @@ object GlassStyle {
      */
     const val GRAY = 0x4A5259
     /**
-     * The wallpaper's colour with nothing showing through: Classic's banner backing and its picture's eased edge (Glass
-     * has the banner card's own, [Shade.solid]), and where glass has no picture to show (the widened rail's fallback).
+     * The glass wallpaper's colour with nothing showing through: what glass's solid colours are worked out over
+     * ([Shade.solid]), and where glass has no picture to show (the widened rail's fallback).
      */
     const val WINDOW_SOLID = WALLPAPER or 0xFF000000.toInt()
+    /**
+     * The classic look's background (wallpaper_classic.png, one flat colour): the owner's concept art's dark charcoal
+     * (#090C13 and #080B10 measured round its rail), darker than the classic rail ([app.fireplayer.shell.RailShape.CLASSIC_FILL])
+     * and buttons (colors.xml's matte_fill over it), as the concept's are.
+     */
+    const val CLASSIC_BG = 0x0A0C12
+    /** [CLASSIC_BG] solid: the classic banner's backing and its picture's eased edge, so they meet the background unseen. */
+    const val CLASSIC_SOLID = CLASSIC_BG or 0xFF000000.toInt()
     /**
      * Live TV guide's tiles ([app.fireplayer.live.ui.PatchLook]): a little lighter, so one reads as a surface on the dark
      * wallpaper too. (The pages' buttons, circles and pods were this; they're Rail, cards & header's glass now.)
