@@ -325,9 +325,10 @@ The same walk as above.
 - Startup and the walk with Glass on.
 - The other profile and a profile without Continue Watching.
 
-## Second design batch (2026-12-11, test build 1.0.476)
+## Second design batch (2026-12-11, test build 1.0.477)
 
-The user's list, as built (tests first; nothing tested on the TV yet):
+The user's list, as built (tests first; nothing tested on the TV yet). Build 1.0.476 (run #463) stopped at the unit
+tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 1.0.477 is the same code.
 
 1. **Matte controls.** The banner's Watch now, Details and pods, the clock, Recent channels, and Search's Movies /
    TV Shows / Live TV pills and its bin rest on the collapsed rail's matte, so the banner's picture no longer shows
