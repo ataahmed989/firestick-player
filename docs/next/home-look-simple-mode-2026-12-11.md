@@ -500,3 +500,55 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
      `pipHighBandBottom`), take its rounded shape. That is about 2% of the screen instead of nearly all of it;
    - the rows still meet the rounded corners exactly as in 1.0.479. A test checks every spot of the screen for five
      places of the picture: each spot is drawn once or not at all, as the rounded cut wants.
+
+### On the TV (1.0.479 and 1.0.480 against 1.0.478, glass look, live picture on)
+
+Each build was installed over the one before, with data kept.
+
+- **Cold start**, one each: 1,229 ms (1.0.479) and 1,340 ms (1.0.480). Earlier glass cold starts took 1,199 and 899 ms,
+  so the spread is about 400 ms. Graphics caches at Home after the start were 23.3 and 23.1 MB.
+- **Glass on the banner** (1.0.479): the clock pill shows the hero through it, (173, 173, 172) inside against
+  (233, 229, 220) behind; so does Details, (85, 89, 93) against (85, 89, 89).
+- **Screens:** the picture's corners meet the rows on Home and My List, with no ground showing. Hulu's shorter banner
+  keeps the title above Watch now. My List's chosen poster and its title show whole. 1.0.480 looks the same as 1.0.479.
+
+Home, Down from Continue Watching with the picture up (120 to 145 frames; medians in ms, 90th percentile after "/"):
+
+| Run | Janky | Total | Render | Graphics chip |
+|---|---|---|---|---|
+| 1.0.478, its one run (long-running app) | 16 of 138 | 6.2 | 3.3 | 14.5 / 15.5 |
+| 1.0.479, walk 1, just installed | 89 of 135 | 22.6 | 15.0 | 15.9 |
+| 1.0.479, walk 2 | | 22.7 | 15.1 | 15.9 |
+| 1.0.479, after 2 to 3 minutes of rest (2 runs) | | 22.8, 22.4 | 15.0, 15.5 | 15.8 / 17.1, 16.0 / 16.8 |
+| 1.0.479, at once again (2 runs) | | 6.5, 5.9 | 3.3, 3.3 | 15.3 / 16.7, 15.8 / 16.7 |
+| 1.0.480, walk 1, just installed | 102 of 136 | 22.6 | 15.5 | 14.8 / 15.6 |
+| 1.0.480, walk 2 | 1 of 145 | 6.3 | 3.3 | 14.4 / 15.6 |
+| 1.0.480, walk 3 (the picture was stuck by then) | 115 of 144 | 22.0 | 15.6 | 15.3 / 15.9 |
+
+- The graphics chip's time a frame is back at 1.0.478's level with 1.0.480. With 1.0.479 it sat at the frame time.
+- A slow render here is the render thread waiting for a free buffer: 12 ms of 15 in 1.0.479's measured runs. Some first
+  scrolls still wait with 1.0.480 (walks 1 and 3). 1.0.478 has one run, which didn't wait, so whether it waits in the
+  same conditions isn't known. The cause is not found.
+- Home's second Down: 0 or 1 janky frames on both builds.
+- Hulu, Down to the first row (the banner shortening): 4 of 36 janky on 1.0.480's walk 1 (10.3 ms), against 29 of 37
+  on 1.0.478 (26.4 ms) and 24.6 ms on 1.0.479's walk 1. Back up: 0 janky.
+- My List, Right along the row: 72 of 73 janky on 1.0.480's walk 1, just installed, against 64 of 72 on 1.0.479's
+  walk 1. 1.0.479's walk 2 was smooth (9.3 ms). 1.0.480's walk 2 stopped before My List, on a key press that wasn't
+  mine. Its walk 3 (61 of 72) ran with the picture stuck.
+- Graphics caches went up to 85.5 MB in 1.0.480's walk 3, against 75 MB in 1.0.479's walk 2. 1.0.478's long-running
+  app held 157 MB. These aren't comparable, because the app's age differs.
+- No crash or freeze report (ANR) from FirePlayer in either build.
+
+**The live picture stuck (6:34 to 6:44 PM).** It wasn't caused by these changes: nothing in this branch changes the live
+player.
+- The channel's provider kept ending the stream. FirePlayer reconnected 27 times in about 17 minutes, 4 times in the
+  last 30 s.
+- The hardware H.264 decoder then dropped about 20 frames a second. The picture stood still: on a solid red frame
+  from about 6:34, then a solid green one from about 6:40.
+- It is the stuck-decoder case of 10 Dec (`docs/next/live-frozen-picture.md` on `claude/live-freeze-proposal`). That
+  proposal is still not implemented. I closed the picture at the owner's request.
+
+Not tested on 1.0.480:
+- Home after a rest, and My List with the app already running: the picture was stuck.
+- The classic look on the TV: its code didn't change, and unit tests cover it.
+- 4K film playback and full-screen Live TV: no playback code changed.
