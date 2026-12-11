@@ -32,8 +32,9 @@ import app.fireplayer.ui.Perf
  * ([leftFade]) so it has no edge, and the banner's dark shading is drawn over it separately, by [VodHeader]); Home's,
  * Movies' and TV Shows' full-bleed hero ([ArtSpec.HERO]: the title page's size and its own fade, across the page from
  * the screen's top ([frame], [moveFrame]), round the live picture's place on Home ([setHole])); and the title page's
- * full-screen backdrop ([ArtSpec.TITLE]: decoded at 960 x 540 px, drawn over the whole screen ([frame]) and shown first
- * from a copy already in memory or a small one ([hold], [preview]) that the real one crossfades over in 140 ms).
+ * full-screen backdrop ([ArtSpec.TITLE]: the top band that's seen, decoded at 1280 x 432 px, drawn across the screen
+ * ([frame]) and shown first from a copy already in memory or a small one ([hold], [preview]) that the real one
+ * crossfades over in 140 ms). The hero's and the title page's frames are their band's shape ([ArtSpec.frameH]).
  */
 @SuppressLint("ViewConstructor")
 class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : View(context), ImageTarget {
@@ -44,6 +45,8 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
      * length. With [keep] false a picture leaves the decoded pictures' memory once another has faded in over it (a
      * banner's, 2 MB each: the rotation decodes the next one ahead anyway). [opaque]: nothing is baked clear in its
      * pictures, so the one before stays whole under the next while that fades in (the banner never dims between two).
+     * [frameH] (0: [decodeH]): the height of the 16:9 frame [decodeH] is the top band of, the rest never seen
+     * ([VodSizes.ART_BAND]); drawn into a frame of the band's shape.
      */
     class ArtSpec(
         val decodeW: Int,
@@ -55,6 +58,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         val half: Boolean = true,
         val keep: Boolean = true,
         val opaque: Boolean = false,
+        val frameH: Int = 0,
     ) {
         /**
          * Decodes [url]'s picture as this spec with its own size (the title page's backdrop) would show it, ahead and
@@ -63,7 +67,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
          */
         fun warmSpare(url: String?, ready: ((key: String, bitmap: Bitmap) -> Unit)? = null): String? {
             if (url.isNullOrEmpty() || decodeW <= 0 || decodeH <= 0) return null
-            val asked = ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, bake, keySuffix, cropY, spare = true, ready = ready)
+            val asked = ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, bake, keySuffix, cropY, spare = true, ready = ready, frameH = frameH)
             return if (asked) ImageLoader.keyOf(url, decodeW, decodeH, keySuffix) else null
         }
 
@@ -74,13 +78,16 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             )
 
             /**
-             * Home's, Movies' and TV Shows' full-bleed hero ([VodSizes.heroH]): the title page's decode size, its own
-             * lighter fade (seen dimly behind the words, whole past them), let go once the next has faded in.
+             * Home's, Movies' and TV Shows' full-bleed hero ([VodSizes.heroH]): the title page's decode size (its band),
+             * its own lighter fade (seen dimly behind the words, whole past them), let go once the next has faded in.
              */
             val HERO = ArtSpec(
                 VodSizes.TITLE_ART_W, VodSizes.TITLE_ART_H,
-                fade(VodSizes.HERO_FADE_LEFT_FROM, VodSizes.HERO_FADE_LEFT_TO, VodSizes.HERO_FADE_BOTTOM_FROM, VodSizes.HERO_FADE_BOTTOM_TO),
-                "|hero", VodSizes.ART_CROP_Y, VodSizes.HERO_FADE_MS, keep = false,
+                fade(
+                    VodSizes.HERO_FADE_LEFT_FROM, VodSizes.HERO_FADE_LEFT_TO,
+                    VodSizes.inBand(VodSizes.HERO_FADE_BOTTOM_FROM), VodSizes.inBand(VodSizes.HERO_FADE_BOTTOM_TO),
+                ),
+                "|hero", VodSizes.ART_CROP_Y, VodSizes.HERO_FADE_MS, keep = false, frameH = VodSizes.TITLE_ART_FRAME_H,
             )
 
             /** Step 1's page headers: clear at the left edge to solid over 45% (eased), solid to clear over the bottom 35%. */
@@ -90,16 +97,20 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
                 "|fade", VodSizes.ART_CROP_Y, VodSizes.HERO_FADE_MS,
             )
 
-            /** The title page's backdrop (design-brief.md §6.4): half the screen's pixels, the title page's fade. */
+            /** The title page's backdrop (design-brief.md §6.4): its band ([VodSizes.TITLE_ART_W]), the title page's fade. */
             val TITLE = ArtSpec(
                 VodSizes.TITLE_ART_W, VodSizes.TITLE_ART_H,
-                fade(VodSizes.TITLE_FADE_LEFT_FROM, VodSizes.TITLE_FADE_LEFT_TO, VodSizes.TITLE_FADE_BOTTOM_FROM, VodSizes.TITLE_FADE_BOTTOM_TO),
-                "|title", VodSizes.ART_CROP_Y, VodSizes.TITLE_ART_FADE_MS,
+                fade(
+                    VodSizes.TITLE_FADE_LEFT_FROM, VodSizes.TITLE_FADE_LEFT_TO,
+                    VodSizes.inBand(VodSizes.TITLE_FADE_BOTTOM_FROM), VodSizes.inBand(VodSizes.TITLE_FADE_BOTTOM_TO),
+                ),
+                "|title", VodSizes.ART_CROP_Y, VodSizes.TITLE_ART_FADE_MS, frameH = VodSizes.TITLE_ART_FRAME_H,
             )
 
-            /** The title page's small copy, shown until its backdrop comes: the same fade. */
+            /** The title page's small copy, shown until its backdrop comes: the same band and fade. */
             val TITLE_PREVIEW = ArtSpec(
                 VodSizes.TITLE_PREVIEW_W, VodSizes.TITLE_PREVIEW_H, TITLE.bake, "|title", VodSizes.ART_CROP_Y, 0L,
+                frameH = VodSizes.TITLE_PREVIEW_FRAME_H,
             )
 
             /**
@@ -373,13 +384,13 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             ImageLoader.release(this)
             return
         }
-        ImageLoader.load(url, this, decodeW, decodeH, Bitmap.Config.ARGB_8888, spec.bake, spec.keySuffix, spec.cropY)
+        ImageLoader.load(url, this, decodeW, decodeH, Bitmap.Config.ARGB_8888, spec.bake, spec.keySuffix, spec.cropY, frameH = spec.frameH)
     }
 
     /** Decodes [url]'s picture ahead (the next title), so its switch never waits. */
     fun warm(url: String?) {
         if (width <= 0 || height <= 0) return
-        ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, spec.bake, spec.keySuffix, spec.cropY)
+        ImageLoader.warm(url, decodeW, decodeH, Bitmap.Config.ARGB_8888, spec.bake, spec.keySuffix, spec.cropY, frameH = spec.frameH)
     }
 
     /**
@@ -400,7 +411,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         if (url == null || shown != null) return
         ImageLoader.load(
             url, previewTarget, preview.decodeW, preview.decodeH, Bitmap.Config.ARGB_8888, preview.bake,
-            preview.keySuffix, preview.cropY, diskOnly = true,
+            preview.keySuffix, preview.cropY, diskOnly = true, frameH = preview.frameH,
         )
     }
 

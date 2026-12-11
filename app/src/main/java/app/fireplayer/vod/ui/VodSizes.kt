@@ -528,8 +528,8 @@ internal object VodSizes {
 
     /**
      * Home's, Movies' and TV Shows' banner picture is the page's hero, as the owner's concept art has it: 16:9 at the
-     * screen's width from its top ([HERO_FRAME_W] x [HERO_FRAME_H]), decoded at the title page's size ([TITLE_ART_W] x
-     * [TITLE_ART_H] px, half the screen's pixels) with its own fade baked in once: clear at the page's left edge to
+     * screen's width from its top ([HERO_FRAME_W] x [HERO_FRAME_H]), decoded at the title page's size (its top
+     * [ART_BAND], [TITLE_ART_W] x [TITLE_ART_H] px) with its own fade baked in once: clear at the page's left edge to
      * whole at [HERO_FADE_LEFT_TO] of its width ([heroAlphaAcross]), so it's seen dimly behind the words and whole past
      * them, and whole down to [HERO_FADE_BOTTOM_FROM] of its height, clear at [HERO_FADE_BOTTOM_TO] ([heroH]), as the
      * first row's cards start. It lies behind the page's rows and Home's window (Recent channels, or the live picture,
@@ -783,11 +783,24 @@ internal object VodSizes {
 
     /** Gliding up on a show keeps the season dropdown's row this far from the top (no cut line of text above it). */
     const val GLIDE_KEEP_TOP = 14f
-    /** The backdrop: decoded at half the screen (px), the preview smaller; its crossfade. */
-    const val TITLE_ART_W = 960
-    const val TITLE_ART_H = 540
+    /**
+     * The backdrop (the title page's, and Home's, Movies' and TV Shows' hero): a 16:9 frame at the screen's width, of
+     * which only the top [ART_BAND] is ever seen (both bottom fades have cleared there, [TITLE_FADE_BOTTOM_TO],
+     * [HERO_FADE_BOTTOM_TO]), so only that band is decoded: [TITLE_ART_W] px across, two thirds of the screen's pixels
+     * (drawn 1.5 times its size: sharper than half, without decoding or keeping a whole screen's), [TITLE_ART_H] tall
+     * of the frame's [TITLE_ART_FRAME_H]; its fades baked in as shares of the band ([inBand]). The preview the same,
+     * smaller. The crossfade.
+     */
+    const val ART_BAND = 0.6f
+    const val TITLE_ART_W = 1280
+    const val TITLE_ART_FRAME_H = 720
+    const val TITLE_ART_H = 432
     const val TITLE_PREVIEW_W = 320
-    const val TITLE_PREVIEW_H = 180
+    const val TITLE_PREVIEW_FRAME_H = 180
+    const val TITLE_PREVIEW_H = 108
+
+    /** A share [frameShare] of the backdrop's whole frame's height, as a share of its band's ([ART_BAND]). */
+    fun inBand(frameShare: Float): Float = frameShare / ART_BAND
     const val TITLE_ART_FADE_MS = Tokens.FADE_MS
     /**
      * The baked fade (fractions of the backdrop): clear → solid from the left, solid → clear towards the bottom. The

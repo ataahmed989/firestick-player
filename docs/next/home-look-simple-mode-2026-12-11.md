@@ -382,3 +382,31 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
      narrows.
    - My List's rows still start under the window (288 dp) while it shows, so no poster is cut by it.
    - Home, Movies and TV Shows are unchanged: their banner narrows beside the window.
+
+2. **Artwork clarity** (the hero and the title page's backdrop).
+   - Checked first:
+     - metahub's `background/medium` is 1920 x 1080 for all 8 sampled titles (466-972 KB). Its `large` is the same
+       file, and `small` is 480 x 270.
+     - TMDB's `w1280` is 1280 x 720.
+     - Both were decoded to 960 x 540 ARGB (2.07 MB). The 1920 sources were halved while read.
+     - Both are drawn over a 1920 x 1080 px frame, so twice their size.
+     - Only the frame's top 60% is ever seen: both bottom fades have cleared there.
+   - Now only that top band is decoded, 1280 px across: 1280 x 432 ARGB, 2.21 MB (7% more), drawn 1.5 times its size.
+     - The same files are asked for. No original or 4K picture is requested.
+     - `ImageFit.band` reads only the band's rows (`BitmapRegionDecoder`). A 1920 x 1080 source's 1920 x 648 is read at
+       full size, about 5 MB for a moment, then scaled down. A whole read is the fallback.
+     - The fades are baked as shares of the band (`VodSizes.inBand`). The hero's and the title page's frames are the
+       band's shape.
+     - The preview is the same band at 320 x 108.
+   - On the desktop, simulated with the 8 backdrops and the TV's bilinear scaling over the hero's visible area:
+     - fine detail against the source went from 0.28 to 0.39;
+     - PSNR went from 33.4 to 35.7 dB;
+     - 1:1 crops are visibly sharper.
+   - Unchanged:
+     - posters and every size on screen;
+     - the cache budgets;
+     - the release paths: `ImageLoader.trim`/`trimLarger`, SpareRoom's `dropSpareKept`, and the hero dropping a
+       picture once the next has faded in;
+     - player buffers.
+   - Not yet checked on the TV: sharpness, navigation latency, peak graphics memory including crossfades, decode time,
+     and the release when playback starts. If the TV shows little gain, it goes back to 960 x 540.

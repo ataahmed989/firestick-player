@@ -292,10 +292,11 @@ class TitlePage(
             root.addView(over, FrameLayout.LayoutParams(fill, fill))
         }
         // The backdrop is the screen's size, drawn [VodSizes.TITLE_ART_SHIFT] right of its left edge (its part under the
-        // rail's strip lies left of the page; its right part is off screen), so the words stand on its dark side.
+        // rail's strip lies left of the page; its right part is off screen), so the words stand on its dark side; its
+        // frame the decoded band's shape, the top of the screen's (all that's ever seen of it).
         backdrop.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
             val shift = t.dpf(VodSizes.TITLE_ART_SHIFT)
-            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL) + shift, 0f, (r - l).toFloat() + shift, (b - tp).toFloat())
+            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL) + shift, 0f, (r - l).toFloat() + shift, (b - tp) * VodSizes.ART_BAND)
             if (v.width > 0) v.invalidate()
         }
         header.logo.onArrived = { onLogo() }

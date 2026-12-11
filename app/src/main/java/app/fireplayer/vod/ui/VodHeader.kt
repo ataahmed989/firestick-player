@@ -195,7 +195,8 @@ class VodHeader(
     private fun moveHero(p: Float) {
         // In the hero's own place: it starts at the page's left edge, right of the rail's strip.
         val left = t.dpf(VodSizes.heroShift(heroWindow, p) - VodSizes.RAIL)
-        art.moveFrame(left, 0f, left + t.dpf(VodSizes.HERO_FRAME_W), t.dpf(VodSizes.HERO_FRAME_H))
+        // Its decoded band's shape: the top of the 16:9 frame, all that's ever seen of it.
+        art.moveFrame(left, 0f, left + t.dpf(VodSizes.HERO_FRAME_W), t.dpf(VodSizes.HERO_FRAME_H * VodSizes.ART_BAND))
     }
 
     /** The page scrolled [px] down: the hero goes up with the banner (translations only). */

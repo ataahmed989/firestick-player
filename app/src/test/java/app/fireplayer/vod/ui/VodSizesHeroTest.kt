@@ -32,14 +32,33 @@ class VodSizesHeroTest {
     private fun homeWordsEnd(pip: Boolean) = s.HOME_HEADER_SCREEN_X + s.HEADER_INSET + s.storyW(s.homeHeaderW(pip))
 
     @Test fun theHeroIsTheTitlePagesPictureSizeAcrossTheScreen() {
-        // The title page's decode (half the screen's pixels), 16:9, drawn at the screen's width.
-        assertEquals(960, s.TITLE_ART_W)
-        assertEquals(540, s.TITLE_ART_H)
+        // The title page's decode: two thirds of the screen's pixels across (drawn 1.5 times its size, not twice), of
+        // a 16:9 frame drawn at the screen's width, only its top 60% (the band that's ever seen).
+        assertEquals(1280, s.TITLE_ART_W)
+        assertEquals(720, s.TITLE_ART_FRAME_H)
+        assertEquals(432, s.TITLE_ART_H)
+        assertEquals(s.TITLE_ART_FRAME_H * s.ART_BAND, s.TITLE_ART_H.toFloat(), 0.001f)
         assertEquals(s.SCREEN_W, s.HERO_FRAME_W)
-        assertEquals(s.HERO_FRAME_W * s.TITLE_ART_H / s.TITLE_ART_W, s.HERO_FRAME_H, 0.001f)
-        // 324 dp tall: where its baked fade has cleared.
+        assertEquals(s.HERO_FRAME_W * s.TITLE_ART_FRAME_H / s.TITLE_ART_W, s.HERO_FRAME_H, 0.001f)
+        // 324 dp tall: where its baked fade has cleared, the band's bottom.
         assertEquals(324f, s.heroH(), 0.001f)
+        assertEquals(s.HERO_FRAME_H * s.ART_BAND, s.heroH(), 0.001f)
         assertEquals(0f, s.heroAlphaDown(s.heroH()), 0.001f)
+    }
+
+    @Test fun nothingBelowTheBandIsEverSeen() {
+        // Both backdrops' bottom fades have cleared by the band's bottom: what's below it was decoded only to be clear.
+        assertEquals(s.ART_BAND, s.HERO_FADE_BOTTOM_TO, 0f)
+        assertEquals(s.ART_BAND, s.TITLE_FADE_BOTTOM_TO, 0f)
+        for (y in 0..20) assertEquals(0f, s.heroAlphaDown(s.HERO_FRAME_H * (s.ART_BAND + (1f - s.ART_BAND) * y / 20f)), 0.001f)
+        // The fades baked into the band are the same ones, as shares of the band's height.
+        assertEquals(2f / 3f, s.inBand(s.HERO_FADE_BOTTOM_FROM), 0.0001f)
+        assertEquals(1f, s.inBand(s.HERO_FADE_BOTTOM_TO), 0.0001f)
+        assertEquals(0.6f, s.inBand(s.TITLE_FADE_BOTTOM_FROM), 0.0001f)
+        assertEquals(1f, s.inBand(s.TITLE_FADE_BOTTOM_TO), 0.0001f)
+        // The preview is the same band, smaller.
+        assertEquals(s.TITLE_PREVIEW_FRAME_H * s.ART_BAND, s.TITLE_PREVIEW_H.toFloat(), 0.001f)
+        assertEquals(s.TITLE_ART_W * s.TITLE_PREVIEW_FRAME_H, s.TITLE_PREVIEW_W * s.TITLE_ART_FRAME_H)
     }
 
     @Test fun theHeroIsWholeBehindTheWordsAndButtonsAndGoneByTheFirstRow() {

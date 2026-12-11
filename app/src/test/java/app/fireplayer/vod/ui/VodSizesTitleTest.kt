@@ -392,9 +392,13 @@ class VodSizesTitleTest {
 
     @Test
     fun theTitlePagesPicturesStayInBudget() {
-        // The backdrop at half the screen in ARGB (its fade baked in); a pod's still at its shown size in RGB_565, and
-        // the handful bound at once (the one before the chosen pod, it, and the ones after) well under 2 MB.
-        assertEquals(2_073_600, VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4)
+        // The backdrop's band in ARGB (its fade baked in): two thirds of the screen's pixels across, the top 60% of its
+        // frame, so it's sharper (drawn 1.5 times its size, not twice) for at most 7% more than the whole frame at half
+        // the screen's pixels (960 x 540) it was. A pod's still at its shown size in RGB_565, and the handful bound at
+        // once (the one before the chosen pod, it, and the ones after) well under 2 MB.
+        assertEquals(2_211_840, VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4)
+        assertTrue(VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4 <= 2_073_600 * 1.07)
+        assertEquals(138_240, VodSizes.TITLE_PREVIEW_W * VodSizes.TITLE_PREVIEW_H * 4)
         val still = Math.ceil(VodSizes.POD_W * 2.0).toInt() * Math.ceil(VodSizes.POD_PICTURE_H * 2.0).toInt() * 2
         assertEquals(312_576, still)
         assertTrue(still * (2 + VodSizes.POD_BIND_AFTER) < 2_000_000)

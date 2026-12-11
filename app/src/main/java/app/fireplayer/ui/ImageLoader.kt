@@ -3,9 +3,11 @@ package app.fireplayer.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -19,6 +21,8 @@ import java.net.URL
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -137,7 +141,9 @@ object ImageLoader {
      * or down, 0.5 the middle), in [config]. [transform] runs on the image thread once, after the crop (the header's
      * fade); [keySuffix] names it in the memory key. A null [url] clears the target. With [Fit.INSIDE] the picture
      * keeps its shape and is at most that size (its key says so). [diskOnly]: only if its bytes are on disk already
-     * (a preview while the real picture loads); otherwise nothing comes and nothing is fetched.
+     * (a preview while the real picture loads); otherwise nothing comes and nothing is fetched. [frameH] taller than
+     * [heightPx]: the crop is [widthPx] x [frameH] and only its top [heightPx] rows are decoded and kept (a backdrop's
+     * band, the rest never seen; its [keySuffix] its own).
      */
     fun load(
         url: String?,
@@ -150,6 +156,7 @@ object ImageLoader {
         cropY: Float = 0.5f,
         fit: Fit = Fit.CROP,
         diskOnly: Boolean = false,
+        frameH: Int = 0,
     ) {
         (target as? View)?.let { init(it.context) }
         if (url.isNullOrEmpty() || widthPx <= 0 || heightPx <= 0) {
@@ -157,7 +164,7 @@ object ImageLoader {
             return
         }
         val key = keyOf(url, widthPx, heightPx, keySuffix + if (fit == Fit.INSIDE) INSIDE_SUFFIX else "")
-        start(target, key) { Job(key, url, widthPx, heightPx, config, transform, cropY, fit == Fit.INSIDE, diskOnly) }
+        start(target, key) { Job(key, url, widthPx, heightPx, config, transform, cropY, fit == Fit.INSIDE, diskOnly, frameH) }
     }
 
     /**
@@ -259,6 +266,7 @@ object ImageLoader {
         cropY: Float = 0.5f,
         spare: Boolean = false,
         ready: ((key: String, bitmap: Bitmap) -> Unit)? = null,
+        frameH: Int = 0,
     ): Boolean {
         if (url.isNullOrEmpty() || widthPx <= 0 || heightPx <= 0) return false
         val key = keyOf(url, widthPx, heightPx, keySuffix)
@@ -281,7 +289,7 @@ object ImageLoader {
             return false
         }
         if (!mayAsk(url)) return false
-        val job = Job(key, url, widthPx, heightPx, config, transform, cropY).apply {
+        val job = Job(key, url, widthPx, heightPx, config, transform, cropY, frameH = frameH).apply {
             warm = true
             this.spare = spare
             this.ready = ready
@@ -409,6 +417,8 @@ object ImageLoader {
         val inside: Boolean = false,
         /** Only from disk: nothing is downloaded. */
         val diskOnly: Boolean = false,
+        /** Taller than [h]: only the top [h] rows of a [w] x [frameH] crop ([load]'s). */
+        val frameH: Int = 0,
     ) : Runnable {
         /** False once nobody waits: the bytes still go to disk, but nothing is decoded. */
         @Volatile var wanted = true
@@ -435,7 +445,7 @@ object ImageLoader {
                         skipped = true
                     } else {
                         result = Perf.trace("image decode") {
-                            if (inside) decodeInside(bytes, w, h, config) else decode(bytes, w, h, config, cropY, mutable = transform != null)
+                            if (inside) decodeInside(bytes, w, h, config) else decode(bytes, w, h, config, cropY, mutable = transform != null, frameH = frameH)
                         }
                         if (result == null) {
                             block(url, FAILED_FOR_MS)
@@ -598,8 +608,9 @@ object ImageLoader {
      * Decodes [bytes]: with [h] 0, about [w] wide keeping its shape (an image view crops it); otherwise exactly
      * [w] x [h], the middle of the picture scaled to fill it ([cropY] moves the crop vertically). [mutable]: a transform
      * draws into it next (the backdrop's baked fade), so one decoded at exactly that size comes mutable (no copy).
+     * [frameH] taller than [h]: the crop is [w] x [frameH], and only its top [h] rows are made ([decodeBand]).
      */
-    private fun decode(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config, cropY: Float, mutable: Boolean = false): Bitmap? {
+    private fun decode(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config, cropY: Float, mutable: Boolean = false, frameH: Int = 0): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val sw = bounds.outWidth
@@ -613,23 +624,60 @@ object ImageLoader {
                 inPreferredConfig = Bitmap.Config.RGB_565
             })
         }
-        val sample = ImageFit.sampleSize(sw, sh, w, h)
+        val fh = max(frameH, h)
+        if (fh > h) decodeBand(bytes, sw, sh, w, h, fh, config, cropY)?.let { return it }
+        val sample = ImageFit.sampleSize(sw, sh, w, fh)
         val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = if (config == Bitmap.Config.ARGB_8888) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             inMutable = mutable
         }) ?: return null
-        if (source.width == w && source.height == h && source.config == config) return source
+        if (fh == h && source.width == w && source.height == h && source.config == config) return source
         val out = Bitmap.createBitmap(w, h, config)
-        val scale = max(w / source.width.toFloat(), h / source.height.toFloat())
+        val scale = max(w / source.width.toFloat(), fh / source.height.toFloat())
         val dx = (w - source.width * scale) / 2f
-        val dy = (h - source.height * scale) * cropY.coerceIn(0f, 1f)
+        val dy = (fh - source.height * scale) * cropY.coerceIn(0f, 1f)
         val m = Matrix().apply {
             setScale(scale, scale)
             postTranslate(dx, dy)
         }
         Canvas(out).drawBitmap(source, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         source.recycle()
+        return out
+    }
+
+    /**
+     * [decode]'s band: the top [h] rows of the [sw] x [sh] picture's [w] x [fh] crop, reading only the part of it they
+     * show ([ImageFit.band]: a backdrop's top 60%, so its rows below are never decoded), mutable for the fade baked in
+     * next. Null if the picture can't be read in part: [decode] then reads it whole, to the same band.
+     */
+    private fun decodeBand(bytes: ByteArray, sw: Int, sh: Int, w: Int, h: Int, fh: Int, config: Bitmap.Config, cropY: Float): Bitmap? {
+        val at = ImageFit.band(sw, sh, w, h, fh, cropY)
+        val part = try {
+            @Suppress("DEPRECATION")
+            val reader = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false) ?: return null
+            try {
+                reader.decodeRegion(Rect(at.left, at.top, at.right, at.bottom), BitmapFactory.Options().apply {
+                    inSampleSize = ImageFit.sampleSize(sw, sh, w, fh)
+                    inPreferredConfig = if (config == Bitmap.Config.ARGB_8888) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+                })
+            } finally {
+                reader.recycle()
+            }
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        // The part's pixels placed where [decode] would put the whole picture's: scaled to fill [w] x [fh].
+        val scale = max(w / sw.toFloat(), fh / sh.toFloat())
+        val dx = (w - sw * scale) / 2f
+        val dy = (fh - sh * scale) * cropY.coerceIn(0f, 1f)
+        val out = Bitmap.createBitmap(w, h, config)
+        val m = Matrix().apply {
+            setScale((at.right - at.left) / part.width.toFloat() * scale, (at.bottom - at.top) / part.height.toFloat() * scale)
+            postTranslate(at.left * scale + dx, at.top * scale + dy)
+        }
+        Canvas(out).drawBitmap(part, m, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        part.recycle()
         return out
     }
 
@@ -675,6 +723,26 @@ object ImageFit {
         var sample = 1
         while (cropW / (sample * 2) >= w && cropH / (sample * 2) >= h) sample *= 2
         return sample
+    }
+
+    /** A part of a picture, in its pixels: [left], [top] to [right], [bottom] (those two not in it). */
+    data class Part(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+    /**
+     * The part of a [sw] x [sh] picture that the top [h] rows of its [w] x [frameH] crop show (centred across, [cropY]
+     * of the way down, as [sampleSize]'s), with a pixel more round it for smoothing at its edges, inside the picture:
+     * all a backdrop's band ([ImageLoader.load]'s frameH) needs read.
+     */
+    fun band(sw: Int, sh: Int, w: Int, h: Int, frameH: Int, cropY: Float): Part {
+        val s = max(w / sw.toFloat(), frameH / sh.toFloat())
+        val left = (sw - w / s) / 2f
+        val top = (sh - frameH / s) * cropY.coerceIn(0f, 1f)
+        return Part(
+            (floor(left).toInt() - 1).coerceIn(0, sw - 1),
+            (floor(top).toInt() - 1).coerceIn(0, sh - 1),
+            (ceil(left + w / s).toInt() + 1).coerceIn(1, sw),
+            (ceil(top + h / s).toInt() + 1).coerceIn(1, sh),
+        )
     }
 
     /** A [sw] x [sh] picture kept whole inside [w] x [h]: its size, its shape kept, never enlarged (at least 1 px). */
