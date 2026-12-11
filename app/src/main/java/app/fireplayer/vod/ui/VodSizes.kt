@@ -512,6 +512,67 @@ internal object VodSizes {
     const val HEADER_SHADE_BOTTOM_FROM = 0.68f
     val HEADER_SHADE_BOTTOM_ALPHAS = intArrayOf(0x00, 0x0D, 0x29, 0x4D)
 
+    /**
+     * Home's, Movies' and TV Shows' banner picture is the page's hero, as the owner's concept art has it: 16:9 at the
+     * screen's width from its top ([HERO_FRAME_W] x [HERO_FRAME_H]), decoded at the title page's size ([TITLE_ART_W] x
+     * [TITLE_ART_H] px, half the screen's pixels) with its own fade baked in once: clear at the page's left edge to
+     * whole at [HERO_FADE_LEFT_TO] of its width ([heroAlphaAcross]), so it's seen dimly behind the words and whole past
+     * them, and whole down to [HERO_FADE_BOTTOM_FROM] of its height, clear at [HERO_FADE_BOTTOM_TO] ([heroH]), as the
+     * first row's cards start. It lies behind the page's rows and Home's window (Recent channels, or the live picture,
+     * whose window keeps its size), and the banner's shading darkens it round the words as before.
+     */
+    const val HERO_FRAME_W = SCREEN_W
+    const val HERO_FRAME_H = SCREEN_W * 9f / 16f
+    const val HERO_FADE_LEFT_FROM = RAIL / SCREEN_W
+    const val HERO_FADE_LEFT_TO = 0.5f
+    const val HERO_FADE_BOTTOM_FROM = 0.4f
+    const val HERO_FADE_BOTTOM_TO = 0.6f
+    /** Beside Recent channels the hero's frame starts this far right of the screen's left edge: its middle at 540 dp. */
+    const val HERO_SHIFT_RECENT = 60f
+
+    /** The hero's height from the screen's top, dp (324): where its baked fade has cleared. */
+    fun heroH(): Float = HERO_FRAME_H * HERO_FADE_BOTTOM_TO
+
+    /**
+     * How far right of the screen's left edge the hero's frame starts, dp ([pip]: Home's top right from Recent
+     * channels' layout (0) to the live picture's (1)). Without a window, the title page's [TITLE_ART_SHIFT], so a title
+     * opened from it has its picture where it was; beside Recent channels [HERO_SHIFT_RECENT], its middle between the
+     * words and the window; beside the live picture none, its middle at the screen's centre, between the words and the
+     * picture's window. Never left of the screen's edge, so the frame always reaches the right edge.
+     */
+    fun heroShift(window: Boolean, pip: Float = 0f): Float = if (!window) TITLE_ART_SHIFT else mix(HERO_SHIFT_RECENT, 0f, pip)
+
+    /** The hero's strength (0..1) [x] dp from the screen's left edge, its frame [shift] dp right: its baked left fade. */
+    fun heroAlphaAcross(x: Float, shift: Float): Float =
+        fadeEased(((x - shift) / HERO_FRAME_W - HERO_FADE_LEFT_FROM) / (HERO_FADE_LEFT_TO - HERO_FADE_LEFT_FROM))
+
+    /** The hero's strength (0..1) [y] dp down from the screen's top: its baked bottom fade. */
+    fun heroAlphaDown(y: Float): Float =
+        (1f - (y / HERO_FRAME_H - HERO_FADE_BOTTOM_FROM) / (HERO_FADE_BOTTOM_TO - HERO_FADE_BOTTOM_FROM)).coerceIn(0f, 1f)
+
+    /** The baked fades' easing ([FADE_ALPHAS] at [FADE_STOPS], straight between): the strength [s] of the way along. */
+    fun fadeEased(s: Float): Float {
+        val c = s.coerceIn(0f, 1f)
+        for (i in 1 until FADE_STOPS.size) {
+            if (c <= FADE_STOPS[i]) {
+                val f = (c - FADE_STOPS[i - 1]) / (FADE_STOPS[i] - FADE_STOPS[i - 1])
+                return (FADE_ALPHAS[i - 1] + (FADE_ALPHAS[i] - FADE_ALPHAS[i - 1]) * f) / 255f
+            }
+        }
+        return 1f
+    }
+
+    /**
+     * A backdrop with its fades baked in crossfading to the next ([f] of the way): the one before stays nearly whole
+     * and goes over the last part, so the page shows through by at most 8% between the two (a plain crossfade, the one
+     * before fading out as the next fades in, shows it through by a quarter at its middle).
+     */
+    fun artBeforeAlpha(f: Float): Float {
+        val c = f.coerceIn(0f, 1f)
+        val c2 = c * c
+        return 1f - c2 * c2
+    }
+
     // ---- Text styles (one place; Tokens.label makes the views) ----
 
     val PAGE_NAME = TextStyle(20f, Weight.BOLD)

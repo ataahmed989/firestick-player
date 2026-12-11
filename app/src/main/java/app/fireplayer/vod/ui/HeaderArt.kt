@@ -26,11 +26,13 @@ import app.fireplayer.ui.Perf
  * is under it shows through and nothing is blurred or masked per frame. A new title's picture crossfades in over the
  * old one ([ArtSpec.fadeMs]): one view redrawn, nothing laid out.
  *
- * Two uses, one part: the page banner's picture ([ArtSpec.BANNER]: sharp and whole, decoded at the size it's shown,
+ * Three uses, one part: the page banner's picture ([ArtSpec.BANNER]: sharp and whole, decoded at the size it's shown,
  * crossfading in 650 ms, Glass Home's hero fade; where its box is narrower than the card its left edge is covered
- * ([leftFade]) so it has no edge, and the banner's dark shading is drawn over it separately, by [VodHeader]) and
- * the title page's full-screen backdrop ([ArtSpec.TITLE]: decoded at 960 x 540 px, drawn over the whole screen
- * ([frame]) and shown first from a small copy ([hold], [preview]) that the real one crossfades over in 140 ms).
+ * ([leftFade]) so it has no edge, and the banner's dark shading is drawn over it separately, by [VodHeader]); Home's,
+ * Movies' and TV Shows' full-bleed hero ([ArtSpec.HERO]: the title page's size and its own fade, across the page from
+ * the screen's top ([frame], [moveFrame]), round the live picture's place on Home ([setHole])); and the title page's
+ * full-screen backdrop ([ArtSpec.TITLE]: decoded at 960 x 540 px, drawn over the whole screen ([frame]) and shown first
+ * from a copy already in memory or a small one ([hold], [preview]) that the real one crossfades over in 140 ms).
  */
 @SuppressLint("ViewConstructor")
 class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : View(context), ImageTarget {
@@ -68,6 +70,16 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             /** A page banner's picture: sharp (decoded at the size it's shown) and whole. */
             val BANNER = ArtSpec(
                 0, 0, { it }, "|banner", VodSizes.ART_CROP_Y, VodSizes.HERO_FADE_MS, half = false, keep = false, opaque = true,
+            )
+
+            /**
+             * Home's, Movies' and TV Shows' full-bleed hero ([VodSizes.heroH]): the title page's decode size, its own
+             * lighter fade (seen dimly behind the words, whole past them), let go once the next has faded in.
+             */
+            val HERO = ArtSpec(
+                VodSizes.TITLE_ART_W, VodSizes.TITLE_ART_H,
+                fade(VodSizes.HERO_FADE_LEFT_FROM, VodSizes.HERO_FADE_LEFT_TO, VodSizes.HERO_FADE_BOTTOM_FROM, VodSizes.HERO_FADE_BOTTOM_TO),
+                "|hero", VodSizes.ART_CROP_Y, VodSizes.HERO_FADE_MS, keep = false,
             )
 
             /** Step 1's page headers: clear at the left edge to solid over 45% (eased), solid to clear over the bottom 35%. */
@@ -192,6 +204,52 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             makeEdges()
             invalidate()
         }
+
+    /**
+     * Where nothing is drawn: the live picture's place (a SurfaceView behind the window, [app.fireplayer.shell.WallpaperView.setHole]),
+     * in this view's coordinates, its corners [holeRadius] round, only below [holeCut] (y). Empty: none.
+     */
+    private val hole = RectF()
+    private var holeRadius = 0f
+    private var holeCut = 0f
+    /** The hole's corners: a thick rounded outline of the picture whose inner edge is the hole's, as the wallpaper's. */
+    private val ring = RectF()
+    private var ringRadius = 0f
+    private var ringWidth = 0f
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { style = Paint.Style.STROKE }
+
+    /**
+     * The live picture's place, as the wallpaper's hole ([rect] null: none): called every frame while it moves, so it
+     * makes nothing, and the same hole again draws nothing again.
+     */
+    fun setHole(rect: RectF?, radius: Float, cutAbove: Float) {
+        val same = radius == holeRadius && cutAbove == holeCut && (if (rect == null || rect.isEmpty) hole.isEmpty else rect == hole)
+        if (same) return
+        if (rect == null) hole.setEmpty() else hole.set(rect)
+        holeRadius = radius
+        holeCut = cutAbove
+        val k = if (hole.isEmpty) 0f else minOf(radius, hole.width() / 2, hole.height() / 2)
+        ringWidth = if (k > 0f) maxOf(k, 2f) else 0f
+        if (ringWidth > 0f) {
+            val half = ringWidth / 2
+            ring.set(hole.left - half, hole.top - half, hole.right + half, hole.bottom + half)
+            ringRadius = k + half
+        }
+        invalidate()
+    }
+
+    /** [frame] moved to [left], [top], [right], [bottom] (px), nothing made for it: a motion's frames (the hero's). */
+    fun moveFrame(left: Float, top: Float, right: Float, bottom: Float) {
+        val f = frame
+        if (f == null) {
+            frame = RectF(left, top, right, bottom)
+            return
+        }
+        if (f.left == left && f.top == top && f.right == right && f.bottom == bottom) return
+        f.set(left, top, right, bottom)
+        makeEdges()
+        invalidate()
+    }
 
     /**
      * The share of the picture's width, from its left edge, over which it's covered by the card's own dark colour
@@ -387,9 +445,12 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
 
     override fun onDraw(canvas: Canvas) {
         val b = before
-        // Opaque pictures: the one before stays whole under the next (an exact crossfade); others fade out as it comes.
+        // Opaque pictures: the one before stays whole under the next (an exact crossfade); others go over the last part
+        // of it ([VodSizes.artBeforeAlpha]), so the page never shows through much between the two.
         // (Not drawn with the bench build's "nobannerold" flag, to measure what it costs.)
-        if (b != null && fade < 1f && !Perf.noBannerOld) draw(canvas, b, beforeShader, if (spec.opaque) 1f else 1f - fade, beforeCover)
+        if (b != null && fade < 1f && !Perf.noBannerOld) {
+            draw(canvas, b, beforeShader, if (spec.opaque) 1f else VodSizes.artBeforeAlpha(fade), beforeCover)
+        }
         shown?.let { draw(canvas, it, shownShader, fade, shownCover) }
         // With or without a picture: the card's dark side (the banner's backing) always eases out the same way.
         if (leftFade > 0f && coverColor != Glass.windowSolid) makeCover()
@@ -416,6 +477,35 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         shader.setLocalMatrix(m)
         paint.shader = withEdges(shader)
         paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
-        canvas.drawRoundRect(f, radius, radius, paint)
+        if (hole.isEmpty) canvas.drawRoundRect(f, radius, radius, paint) else drawRound(canvas, f)
+    }
+
+    /**
+     * The picture round the live picture's place ([setHole]), in four plain strips (above, below, left and right of
+     * it) and its rounded corners, as the wallpaper is drawn round it: square frames only (the hero's).
+     */
+    private fun drawRound(canvas: Canvas, f: RectF) {
+        val l = maxOf(f.left, 0f)
+        val t = maxOf(f.top, 0f)
+        val r = minOf(f.right, width.toFloat())
+        val b = minOf(f.bottom, height.toFloat())
+        if (r <= l || b <= t) return
+        val hl = hole.left.coerceIn(l, r)
+        val hr = hole.right.coerceIn(hl, r)
+        val ht = maxOf(hole.top, holeCut).coerceIn(t, b)
+        val hb = hole.bottom.coerceIn(ht, b)
+        if (ht > t) canvas.drawRect(l, t, r, ht, paint)
+        if (b > hb) canvas.drawRect(l, hb, r, b, paint)
+        if (hl > l && hb > ht) canvas.drawRect(l, ht, hl, hb, paint)
+        if (r > hr && hb > ht) canvas.drawRect(hr, ht, r, hb, paint)
+        if (ringWidth <= 0f || hr <= hl || hb <= ht) return
+        // Only inside the hole's box (the strips are drawn already): its corners, square where it's cut.
+        ringPaint.shader = paint.shader
+        ringPaint.alpha = paint.alpha
+        ringPaint.strokeWidth = ringWidth
+        canvas.save()
+        canvas.clipRect(hl, ht, hr, hb)
+        canvas.drawRoundRect(ring, ringRadius, ringRadius, ringPaint)
+        canvas.restore()
     }
 }

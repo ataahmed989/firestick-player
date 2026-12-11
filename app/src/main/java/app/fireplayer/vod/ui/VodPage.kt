@@ -184,16 +184,12 @@ class VodPage(
     private val clockText = t.label(ctx, VodSizes.CLOCK)
     /**
      * Home, Movies and TV Shows: no name line of their own (the rail names them; See all still names its grid), and
-     * their borderless banner's picture reaches the screen's top ([viewportLift]). The other pages (My List, a
-     * service's, a studio's, Search) keep their name or logo at the top left.
+     * their banner's picture is the page's full-bleed hero, behind the rows from the screen's top ([VodHeader.placeHero]).
+     * The other pages (My List, a service's, a studio's, Search) keep their name or logo at the top left.
      */
     private val mainPage = !myList && !search && service == null && studio == null
     /** The date and time in a pill floating at the top right of every page. */
     private val clockPill = FrameLayout(ctx)
-    /** How far above the rows' old top the viewport starts, px: the banner's picture shows to the screen's top. */
-    private val viewportLift = if (mainPage) t.dp(VodSizes.VIEWPORT_TOP) else 0
-    private val viewportClip = android.graphics.Rect()
-    private var viewportClipTop = -1
     /** Under the name line; clips, so nothing shows above it. */
     private val viewport = FrameLayout(ctx)
     private val column = if (search) PageColumn(ctx, t, VodSizes.searchTopH(), VodSizes.SEARCH_GAP) else PageColumn(ctx, t)
@@ -205,6 +201,7 @@ class VodPage(
     private val header = VodHeader(
         ctx, t, headerW, headerH, actions = !myList,
         narrowW = if (homeCorner) VodSizes.homeHeaderW(pip = true) else headerW,
+        hero = mainPage,
     )
     /** OK on one of the banner's buttons: its release acts on the title that showed when it went down. */
     private val headerPress = HeaderPress<VodHeader.Button, Card>()
@@ -257,7 +254,7 @@ class VodPage(
     /** The column's upward offset, px: 0 shows the header. */
     private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "page scroll") {
         column.translationY = -it
-        clipViewport(it)
+        header.scrollHero(it)
         // The banner's words keep clear of its top while the page hides a little of it (My List's holds still).
         if (!myList && !search) header.setHiddenTop(it)
         // The live picture goes up and down with the banner (or the bar), frame by frame (translations only).
@@ -265,6 +262,7 @@ class VodPage(
             placePipBox()
             host.pipFollow(-it)
         }
+        if (pipOn) holeHero()
     }
 
     /**
@@ -397,6 +395,10 @@ class VodPage(
         nameLine.addView(nameText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // Home, Movies and TV Shows have no name there (See all shows its own: [updateName]).
         if (mainPage) nameText.visibility = View.GONE
+        // Home's, Movies' and TV Shows' hero, behind everything: the page's width from the screen's top, its own height.
+        for (v in header.heroViews) {
+            root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, t.dp(VodSizes.heroH())))
+        }
         root.addView(nameLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             leftMargin = pageX
             topMargin = t.dp(VodSizes.NAME_TOP)
@@ -406,6 +408,7 @@ class VodPage(
         headerBand.clipChildren = false
         // Home's reaches out towards the rail, its words in line with the rows' titles ([VodSizes.HOME_HEADER_X]).
         val headerX = if (homeCorner) t.dp(VodSizes.HOME_HEADER_X) else pageX
+        header.placeHero(headerX, t.dp(VodSizes.VIEWPORT_TOP), window = homeCorner)
         // Full-bleed: without Home's window the banner (and its picture) reaches the screen's right edge; beside the
         // window its picture eases away at its right instead.
         val bleedRight = if (homeCorner) 0 else t.dp(VodSizes.RIGHT_MARGIN)
@@ -451,17 +454,13 @@ class VodPage(
             else -> column.header = headerBand
         }
         column.onRowsMoved = { onRowsMoved() }
-        // Home, Movies and TV Shows: the viewport starts at the screen's top with its column where it always was, so
-        // the banner's picture shows up to the top; what scrolls up past the old top is still cut there ([clipViewport]).
-        viewport.clipChildren = viewportLift == 0
-        if (viewportLift > 0) header.liftArt(viewportLift)
-        viewport.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = viewportLift
-        })
+        // What scrolls up past the viewport's top is cut there; Home's, Movies' and TV Shows' hero is behind it (in the
+        // page), so it shows to the screen's top and scrolls away whole.
+        viewport.clipChildren = true
+        viewport.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(viewport, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            topMargin = t.dp(if (myList) VodSizes.fixedRowsTop() else VodSizes.VIEWPORT_TOP) - viewportLift
+            topMargin = t.dp(if (myList) VodSizes.fixedRowsTop() else VodSizes.VIEWPORT_TOP)
         })
-        clipViewport(0f)
         // The live picture's box, over the rows (which never reach it) and under the page's windows; the picture's
         // place is its margins ([pipSpot]).
         pipBox?.let { box ->
@@ -585,18 +584,11 @@ class VodPage(
         if (clockPill.visibility != v) clockPill.visibility = v
     }
 
-    /**
-     * Home, Movies and TV Shows: what's scrolled up past the rows' old top is cut there, as it always was; at rest
-     * nothing is, so the banner's picture shows to the screen's top. A clip on the viewport (a property: nothing is
-     * drawn again for it).
-     */
-    private fun clipViewport(scroll: Float) {
-        if (viewportLift <= 0) return
-        val top = scroll.coerceIn(0f, viewportLift.toFloat()).toInt()
-        if (top == viewportClipTop) return
-        viewportClipTop = top
-        viewportClip.set(0, top, CLIP_FAR, CLIP_FAR)
-        viewport.clipBounds = viewportClip
+    /** The rows (and the hero behind them) show or hide: a title page or See all over them. */
+    private fun showViewport(on: Boolean) {
+        val v = if (on) View.VISIBLE else View.INVISIBLE
+        viewport.visibility = v
+        header.heroVisibility(v)
     }
 
     /** The name line shows the service's logo, and the page's name over See all. */
@@ -1405,7 +1397,7 @@ class VodPage(
         val v = if (on) View.INVISIBLE else View.VISIBLE
         nameLine.visibility = v
         showClock()
-        viewport.visibility = if (on || seeAll?.isOpen == true) View.INVISIBLE else View.VISIBLE
+        showViewport(!on && seeAll?.isOpen != true)
         seeAll?.cover(on)
         if (empty.visibility != View.GONE) empty.visibility = v
         updateListHeader()
@@ -1478,7 +1470,7 @@ class VodPage(
         // Focus into the grid before the rows hide (a hidden row holding focus would hand it anywhere).
         sa.takeFocus()
         if (pageSpring.moving) pageSpring.snap(pageSpring.target)
-        viewport.visibility = View.INVISIBLE
+        showViewport(false)
         // "Popular · Movies"; My List's rows name it already ("My List · Movies").
         // A studio's whole collection keeps the studio page's name ("Marvel · Disney+").
         nameText.text = when {
@@ -1500,7 +1492,7 @@ class VodPage(
         if (!sa.isOpen) return
         val from = seeAllFrom
         seeAllFrom = null
-        viewport.visibility = if (covered) View.INVISIBLE else View.VISIBLE
+        showViewport(!covered)
         if (focusBack) {
             // Back on the card it was opened from, else the row chosen last, else the first: while the grid still
             // holds focus (closed first, it would hand focus to the rail's first tab).
@@ -2517,6 +2509,7 @@ class VodPage(
         // the picture is put there below).
         shapeTopRight(pip = true)
         syncPip()
+        holeHero()
     }
 
     /**
@@ -2548,6 +2541,7 @@ class VodPage(
         box.clipBounds = null
         // Home: Recent channels narrows back from the picture's window as the banner widens, then its channels show.
         shapeTopRight(pip = false)
+        holeHero()
     }
 
     /** The strip's Volume shows the picture's sound off ([muted]) or on. */
@@ -2752,7 +2746,22 @@ class VodPage(
         val left = windowLeftPx(p)
         w.drawFrom(left - t.dp(VodSizes.windowX(pip = false)))
         pipBox?.drawFrom(left - t.dp(VodSizes.windowX(pip = true)))
+        holeHero()
         if (follow && pipOn) host.pipResize()
+    }
+
+    /** Where Home's hero leaves the live picture's place clear ([holeHero]); made once. */
+    private val heroHole = RectF()
+
+    /**
+     * Home's hero leaves the live picture's place clear while it plays here (the picture is behind the window, as the
+     * wallpaper's hole: [pipSpotNow], its corners, cut where the page has taken it up to, [pipClipTop]); called each
+     * frame the place moves. The hero goes up with the page, so in it the place stays where it is; the line moves down.
+     */
+    private fun holeHero() {
+        if (!mainPage || window == null) return
+        if (!pipSpotNow(heroHole)) return header.setHeroHole(null, 0f, 0f)
+        header.setHeroHole(heroHole, pipRadius(), pipClipTop() + pageSpring.value)
     }
 
     /**
@@ -2797,8 +2806,6 @@ class VodPage(
     }
 
     companion object {
-        /** The viewport clip's right and bottom: well past the screen. */
-        private const val CLIP_FAR = 1 shl 20
         /** Cards in a row (then See all). */
         const val ROW_CARDS = RowRules.ROW_CARDS
         /** My List with nothing in it. */

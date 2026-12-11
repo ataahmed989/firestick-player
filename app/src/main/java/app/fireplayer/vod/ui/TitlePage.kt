@@ -915,7 +915,8 @@ class TitlePage(
 
     /**
      * The backdrop, decided once ([url] the first known): never swapped mid-visit. Shown at once from memory when it's
-     * there; else a smaller copy first (this page's preview, or the page header's crop of it), crossfaded over.
+     * there; else what's in memory of it first (the hero's picture of it, the same size and shape, or this page's
+     * preview), crossfaded over; else the preview from disk.
      */
     private fun startArt(url: String?) {
         if (backdropUrl != null || url == null) return
@@ -923,23 +924,15 @@ class TitlePage(
         if (ImageLoader.cached(backdrop.keyFor(url)) == null) {
             val small = VodArt.backgroundAt(url, VodArt.Size.SMALL)
             val preview = HeaderArt.ArtSpec.TITLE_PREVIEW
-            val held = small?.let { ImageLoader.cached(ImageLoader.keyOf(it, preview.decodeW, preview.decodeH, preview.keySuffix)) }
-            if (held != null) {
-                backdrop.hold(held, cover = false)
-            } else {
-                headerCrop(url)?.let { backdrop.hold(it, cover = true) } ?: backdrop.preview(small, preview)
-            }
+            val held = heroArt(url)
+                ?: small?.let { ImageLoader.cached(ImageLoader.keyOf(it, preview.decodeW, preview.decodeH, preview.keySuffix)) }
+            if (held != null) backdrop.hold(held, cover = false) else backdrop.preview(small, preview)
         }
         backdrop.show(url)
     }
 
-    /** The bitmap a page header (Home's, or Movies' and TV Shows') already decoded for [url], if it's in memory. */
-    private fun headerCrop(url: String) = listOf(VodSizes.homeHeaderW(), VodSizes.tabHeaderW()).firstNotNullOfOrNull { cardW ->
-        val inset = t.dp(VodSizes.HEADER_ART_INSET)
-        val w = (t.dp(VodSizes.backdropW(cardW)) - inset) / 2
-        val h = (t.dp(VodSizes.HEADER_H) - 2 * inset) / 2
-        ImageLoader.cached(ImageLoader.keyOf(url, w.coerceAtLeast(1), h.coerceAtLeast(1), HeaderArt.ArtSpec.HEADER.keySuffix))
-    }
+    /** The picture Home's, Movies' or TV Shows' hero already decoded for [url], if it's in memory ([HeaderArt.ArtSpec.HERO]). */
+    private fun heroArt(url: String) = HeaderArt.ArtSpec.HERO.let { ImageLoader.cached(ImageLoader.keyOf(url, it.decodeW, it.decodeH, it.keySuffix)) }
 
     private fun logoKey(url: String) =
         ImageLoader.keyOf(url, VodSizes.LOGO_DECODE_W, VodSizes.LOGO_DECODE_H, "|in")

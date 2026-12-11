@@ -31,6 +31,7 @@ import app.fireplayer.vod.Title
 import app.fireplayer.vod.data.TitleFacts
 import app.fireplayer.vod.data.type
 import app.fireplayer.ui.Perf
+import kotlin.math.min
 
 /**
  * A page's banner ([VodSizes.HEADER_H]; My List's 186): the title's picture, sharp ([HeaderArt]), in a box at the
@@ -57,6 +58,10 @@ import app.fireplayer.ui.Perf
  * other facts (a series' years, genres, rating, length) are asked for once ([completeFacts], the page's repository),
  * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come. So is
  * every title's parental rating ([findRating]), shown after the year as the details window's badge.
+ *
+ * On Home, Movies and TV Shows ([hero]) its picture is the page's full-bleed hero ([VodSizes.heroH],
+ * [HeaderArt.ArtSpec.HERO]): it and its shading are the page's to lay out behind its rows ([heroViews], [placeHero]),
+ * across the whole page from the screen's top, scrolling with the banner ([scrollHero]).
  */
 @SuppressLint("ViewConstructor")
 class VodHeader(
@@ -69,6 +74,8 @@ class VodHeader(
     private val actions: Boolean = true,
     /** Home's: its width beside the live picture ([setNarrow], [drawAt]); every other banner's never changes. */
     private val narrowW: Float = wideW,
+    /** Home's, Movies' and TV Shows': the picture is the page's full-bleed hero ([placeHero]). */
+    private val hero: Boolean = false,
 ) : FrameLayout(context) {
 
     /** The width it's laid out at now, dp. */
@@ -117,7 +124,7 @@ class VodHeader(
      * both of Home's widths the same box, so the picture isn't decoded again as it changes).
      */
     private val whole = VodSizes.backdropW(wideW) >= wideW
-    private val art = HeaderArt(context, HeaderArt.ArtSpec.BANNER)
+    private val art = HeaderArt(context, if (hero) HeaderArt.ArtSpec.HERO else HeaderArt.ArtSpec.BANNER)
 
     /**
      * Borderless and full-bleed: no card behind it (no surface, outline or backing in either look); its picture, the
@@ -127,6 +134,8 @@ class VodHeader(
     private var artRightFade = 0f
 
     private fun applyArtEdges() {
+        // The hero's fades are baked into it.
+        if (hero) return
         art.setClearFades(if (whole) 0f else VodSizes.BANNER_FADE_LEFT_TO, artRightFade, VodSizes.BANNER_FADE_BOTTOM)
     }
 
@@ -137,11 +146,56 @@ class VodHeader(
         applyArtEdges()
     }
 
-    /** How far above the banner its picture reaches, px (a translation only: nothing is laid out or decoded again). */
-    fun liftArt(px: Int) {
-        art.translationY = -px.toFloat()
-    }
     private val shade = Shade(context, t, wideW)
+
+    /** The hero's picture and its shading, for the page to lay out behind its rows ([placeHero]); none for other banners. */
+    val heroViews: List<View> get() = if (hero) listOf(art, shade) else emptyList()
+    /** Whether Home's window is beside the hero (its frame then moves with the live picture's coming: [drawAt]). */
+    private var heroWindow = false
+
+    /**
+     * The hero laid out by the page ([heroViews]: from the page's top left, its width, [VodSizes.heroH] tall), the
+     * banner's top left [cardLeft], [cardTop] px from there; [window]: Home's window is beside it.
+     */
+    fun placeHero(cardLeft: Int, cardTop: Int, window: Boolean) {
+        if (!hero) return
+        heroWindow = window
+        shade.bleedFrom(cardLeft.toFloat(), cardTop.toFloat())
+        moveHero(if (window && cardW == narrowW && narrowW != wideW) 1f else 0f)
+    }
+
+    /** The hero's frame for Home's top right [p] of the way to the live picture's layout ([VodSizes.heroShift]). */
+    private fun moveHero(p: Float) {
+        // In the hero's own place: it starts at the page's left edge, right of the rail's strip.
+        val left = t.dpf(VodSizes.heroShift(heroWindow, p) - VodSizes.RAIL)
+        art.moveFrame(left, 0f, left + t.dpf(VodSizes.HERO_FRAME_W), t.dpf(VodSizes.HERO_FRAME_H))
+    }
+
+    /** The page scrolled [px] down: the hero goes up with the banner (translations only). */
+    fun scrollHero(px: Float) {
+        if (!hero) return
+        val y = -px
+        if (art.translationY != y) {
+            art.translationY = y
+            shade.translationY = y
+        }
+    }
+
+    /**
+     * The live picture's place on Home, in the page at rest ([rect], null: it isn't there), its corners [radius] round,
+     * only below [cutAbove] (where the page has taken it up to): the hero leaves it clear (the picture is behind the
+     * window). Drawing only.
+     */
+    fun setHeroHole(rect: android.graphics.RectF?, radius: Float, cutAbove: Float) {
+        if (hero) art.setHole(rect, radius, cutAbove)
+    }
+
+    /** The hero shows and hides with the page's rows. */
+    fun heroVisibility(v: Int) {
+        if (!hero) return
+        art.visibility = v
+        shade.visibility = v
+    }
 
     /**
      * The card's surface (glass or classic) and, over everything, its glass outline: drawn here rather than as the
@@ -218,8 +272,11 @@ class VodHeader(
     init {
         clipChildren = true
         setWillNotDraw(false)
-        addView(art)
-        addView(shade)
+        // The hero's are the page's to lay out ([heroViews]).
+        if (!hero) {
+            addView(art)
+            addView(shade)
+        }
         // The bench build's "noshadow" flag: none, to measure what it costs.
         val shadow = if (Perf.noShadow) 0f else t.dpf(VodSizes.HEADER_TEXT_SHADOW)
         val shadowDy = t.dpf(VodSizes.HEADER_TEXT_SHADOW_DY)
@@ -293,10 +350,14 @@ class VodHeader(
         // behind the words but the page.
         art.radius = 0f
         shade.radius = 0f
-        val h = t.dp(heightDp)
-        val artW = t.dp(VodSizes.backdropW(cardW))
-        place(art, artW, h, 0)
-        place(shade, t.dp(cardW), h, 0)
+        if (hero) {
+            moveHero(if (heroWindow && cardW == narrowW && narrowW != wideW) 1f else 0f)
+        } else {
+            val h = t.dp(heightDp)
+            val artW = t.dp(VodSizes.backdropW(cardW))
+            place(art, artW, h, 0)
+            place(shade, t.dp(cardW), h, 0)
+        }
         backingRadius = 0f
         backing.setEmpty()
         applyArtEdges()
@@ -340,7 +401,9 @@ class VodHeader(
         val dotsAt = VodSizes.mix(t.dp(VodSizes.headerDotsX(wideW)).toFloat(), t.dp(VodSizes.headerDotsX(narrowW)).toFloat(), p)
         val shadeX = VodSizes.mix(VodSizes.headerShadeX(wideW), VodSizes.headerShadeX(narrowW), p)
         dots.translationX = dotsAt - t.dp(VodSizes.headerDotsX(cardW))
-        art.translationX = shift
+        // The hero's middle moves towards the screen's centre as the live picture comes; the banner's box moves with
+        // its right edge.
+        if (hero) moveHero(p) else art.translationX = shift
         shade.drawAs(shift, shadeX / VodSizes.headerShadeX(cardW))
         // Drawn wider than it's laid out, the shading reaches past its own bounds.
         clipChildren = shift <= 0f
@@ -366,6 +429,7 @@ class VodHeader(
             dots.layoutParams = it
         }
         shade.cardW = w
+        shade.refit()
         layoutParams?.let {
             it.width = t.dp(w)
             layoutParams = it
@@ -729,6 +793,40 @@ class VodHeader(
         private var shift = 0f
         /** The colour its shaders were made in: made again, once, when the card's tint or charcoal changes (Settings › Look). */
         private var shadeColor = 0
+        /**
+         * The hero's ([bleedFrom]): over the whole hero (as far as its oval reaches) rather than to the card's moving
+         * right edge, the card's top left [ox], [oy] px into it.
+         */
+        private var bleed = false
+        private var ox = 0f
+        private var oy = 0f
+
+        /** Drawn over the hero, the card's top left [cardLeft], [cardTop] px into it. */
+        fun bleedFrom(cardLeft: Float, cardTop: Float) {
+            if (bleed && ox == cardLeft && oy == cardTop) return
+            bleed = true
+            ox = cardLeft
+            oy = cardTop
+            if (width > 0 && height > 0) {
+                makeShaders(height)
+                fitBox()
+            }
+            invalidate()
+        }
+
+        /** The card's width changed ([cardW]): the hero's shading is made again for it (its own size doesn't change). */
+        fun refit() {
+            if (!bleed || width <= 0 || height <= 0) return
+            makeShaders(height)
+            fitBox()
+            invalidate()
+        }
+
+        /** The hero's: as far right as the oval reaches ([HEADER_SHADE_CX] + [HEADER_SHADE_RX] of the block), at most its width. */
+        private fun fitBox() {
+            val reach = ox + (VodSizes.HEADER_SHADE_CX + VodSizes.HEADER_SHADE_RX) * t.dpf(VodSizes.headerShadeX(cardW)) * across
+            box.set(0f, 0f, min(width.toFloat(), reach), height.toFloat())
+        }
 
         /**
          * Drawn [shift] px wider than it's laid out (narrower below 0), with its oval round the words [across] times as
@@ -740,10 +838,10 @@ class VodHeader(
             if (this.across != across) {
                 this.across = across
                 ovalNow.set(oval)
-                ovalNow.postScale(across, 1f)
+                ovalNow.postScale(across, 1f, ox, 0f)
                 round.shader?.setLocalMatrix(ovalNow)
             }
-            box.right = width + shift
+            if (bleed) fitBox() else box.right = width + shift
             invalidate()
         }
 
@@ -754,6 +852,7 @@ class VodHeader(
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             box.set(0f, 0f, w + shift, h.toFloat())
             makeShaders(h)
+            if (bleed) fitBox()
         }
 
         private fun makeShaders(h: Int) {
@@ -762,13 +861,13 @@ class VodHeader(
             // The oval: a circle of shade about its centre, stretched down to its reach ([VodSizes.headerShadeAt]).
             val bx = t.dpf(VodSizes.headerShadeX(cardW))
             val by = t.dpf(VodSizes.headerShadeY())
-            val cx = VodSizes.HEADER_SHADE_CX * bx
-            val cy = VodSizes.HEADER_SHADE_CY * by
+            val cx = ox + VodSizes.HEADER_SHADE_CX * bx
+            val cy = oy + VodSizes.HEADER_SHADE_CY * by
             val rx = VodSizes.HEADER_SHADE_RX * bx
             val ry = VodSizes.HEADER_SHADE_RY * by
             oval.setScale(1f, ry / rx, cx, cy)
             ovalNow.set(oval)
-            ovalNow.postScale(across, 1f)
+            ovalNow.postScale(across, 1f, ox, 0f)
             round.shader = RadialGradient(
                 cx, cy, rx,
                 IntArray(VodSizes.HEADER_SHADE_ALPHAS.size) { (VodSizes.HEADER_SHADE_ALPHAS[it] shl 24) or rgb }, null, Shader.TileMode.CLAMP,
