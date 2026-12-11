@@ -1,12 +1,14 @@
 package app.fireplayer.ui
 
 import android.app.Activity
+import android.content.Context
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -56,7 +58,9 @@ class SidePanel(private val activity: Activity) {
 
     /**
      * Windows a sub-window was opened from ([openSub]): Back returns to them, as wide as they were, to the row it was
-     * opened from ([key]; in a long list, its entry: [entry], else the one at [entryIndex]).
+     * opened from ([key]; in a long list, its entry: [entry], else the one at [entryIndex]). In a window with columns
+     * ([iconColumns]), [gridIndex] is where that row was among its rows, so Back lands on the row now in its place if
+     * it's gone; -1 in other windows.
      */
     private class Parent(
         val title: String,
@@ -67,8 +71,12 @@ class SidePanel(private val activity: Activity) {
         val wide: Boolean,
         var entry: String?,
         val entryIndex: Int,
+        val gridIndex: Int = -1,
     )
     private val parents = ArrayList<Parent>()
+
+    /** The columns the window shows ([iconColumns]), while it shows them. */
+    private var grid: Grid? = null
 
     /** The row last selected, by what it says: the one to come back to after a small window over this one. */
     private var lastKey: Pair<String, Int>? = null
@@ -270,7 +278,7 @@ class SidePanel(private val activity: Activity) {
         val entryIndex = shownList?.let { l -> l.currentIndex().takeIf { it >= 0 } ?: lastEntryIndex } ?: -1
         parents += Parent(
             title.text.toString(), current, onClose, session, if (i >= 0) rowKey(rows, i) else lastKey, this.wide,
-            entry, entryIndex,
+            entry, entryIndex, gridIndex = if (grid != null) i else -1,
         )
         onClose = null
         renderer = render
@@ -311,7 +319,8 @@ class SidePanel(private val activity: Activity) {
         title.text = parent.title
         setWide(parent.wide)
         scroll.scrollTo(0, 0)
-        rebuild(focusIndex = parent.entryIndex.coerceAtLeast(0), key = parent.key, entry = parent.entry)
+        val index = if (parent.gridIndex >= 0) parent.gridIndex else parent.entryIndex.coerceAtLeast(0)
+        rebuild(focusIndex = index, key = parent.key, entry = parent.entry)
     }
 
     fun close() {
@@ -321,6 +330,7 @@ class SidePanel(private val activity: Activity) {
         parents.clear()
         root.animate().cancel()
         root.visibility = View.GONE
+        grid = null
         list.removeAllViews()
         clearPinned(closing = true)
         if (longShown) hideLong()
@@ -379,12 +389,15 @@ class SidePanel(private val activity: Activity) {
         root.isFocusable = !behind
         if (!behind) root.requestFocus()
         val y = scroll.scrollY
+        grid = null
         list.removeAllViews()
         liveValues.clear()
         pendingLong = null
         arrowScroll = false
         clearPinned()
         renderer?.invoke(this)
+        // A window that showed columns ([iconColumns]) and no longer does goes back to its own width.
+        if (grid == null && root.layoutParams.width != (if (wide) wideWidth else normalWidth)) setWide(wide)
         val entries = pendingLong
         pendingLong = null
         if (entries != null) {
@@ -459,12 +472,18 @@ class SidePanel(private val activity: Activity) {
         else -> ""
     }
 
-    /** The rows the D-pad can reach, in order; a row with a button beside it gives both. */
-    private fun focusables(): List<View> =
-        (0 until list.childCount).map { list.getChildAt(it) }.flatMap { child ->
+    /**
+     * The rows the D-pad can reach, in order; a row with a button beside it gives both, and columns ([iconColumns])
+     * their bubble, then each column's rows from the top.
+     */
+    private fun focusables(): List<View> {
+        val g = grid
+        return (0 until list.childCount).map { list.getChildAt(it) }.flatMap { child ->
             if (child.tag == ROW_PAIR && child is ViewGroup) (0 until child.childCount).map { child.getChildAt(it) }
+            else if (g != null && child === g.box) g.rows()
             else listOf(child)
         }.filter { it.isFocusable }
+    }
 
     /**
      * Rewrites one row's words in place ([label], and [value] as [row] would show it: a switch for On/Off), keeping
@@ -595,12 +614,18 @@ class SidePanel(private val activity: Activity) {
 
     /** A row with an icon before its label, as the Settings tab lists the categories ([SettingsCategory.icon]). */
     fun iconRow(label: String, icon: Int, onClick: () -> Unit): View {
+        val row = iconRowView(label, icon, onClick)
+        add(row)
+        return row
+    }
+
+    /** [iconRow]'s row, not yet in the window: the same in a list and in columns ([iconColumns]). */
+    private fun iconRowView(label: String, icon: Int, onClick: () -> Unit): LinearLayout {
         val row = rows.build(label, null, null)
         row.addView(rows.icon(icon, 16).apply {
             (layoutParams as LinearLayout.LayoutParams).apply { marginStart = 0; marginEnd = rows.dp(10) }
         }, 0)
         row.setOnClickListener { onClick() }
-        add(row)
         return row
     }
 
@@ -643,6 +668,13 @@ class SidePanel(private val activity: Activity) {
      * the search icon at its left and "Search" in its middle. Put first, it has focus when the window opens.
      */
     fun searchBubble(onClick: () -> Unit): View {
+        val row = bubbleView(onClick)
+        add(row)
+        return row
+    }
+
+    /** [searchBubble]'s row, not yet in the window: the same over a list and over columns ([iconColumns]). */
+    private fun bubbleView(onClick: () -> Unit): LinearLayout {
         val row = rows.build("Search", null, null)
         val iconDp = 16
         row.addView(rows.icon(R.drawable.ic_search, iconDp).apply {
@@ -652,8 +684,177 @@ class SidePanel(private val activity: Activity) {
         // As wide as the icon and its gap, so the word sits in the row's middle.
         row.addView(View(row.context), LinearLayout.LayoutParams(rows.dp(iconDp + 10), 1))
         row.setOnClickListener { onClick() }
-        add(row)
         return row
+    }
+
+    // ---- Columns --------------------------------------------------------------------------------------------------
+
+    /** One row of [iconColumns]: its label, the icon before it (as [iconRow]'s), and what OK does. */
+    class IconCell(val label: String, val icon: Int, val onClick: () -> Unit)
+
+    /**
+     * [columns] side by side, each one card of rows with an icon before the label (as [iconRow]'s), under the Search
+     * bubble ([searchBubble]'s, for [search]; none when null) on a line of its own, in the middle and as wide as a
+     * column: how "Search and App Settings" lists App settings' groups. The window widens just enough for the longest
+     * label in each column, so no label is cut that fits the usual window, and stays on the right. Up and Down move in
+     * a column, Left and Right to the row beside ([GridMath]); rows hidden or dimmed are passed over, and if the
+     * selected one is hidden or taken out, the row nearest it takes the selection. Only windows that ask for columns
+     * have them; the others keep their one list.
+     */
+    fun iconColumns(columns: List<List<IconCell>>, search: (() -> Unit)? = null) {
+        val parts = columns.filter { it.isNotEmpty() }
+        if (parts.isEmpty() && search == null) return
+        val count = parts.size.coerceAtLeast(1)
+        val gap = rows.dp(GRID_GAP_DP)
+        var made: Grid? = null
+        val cleared: (View) -> Unit = { row -> made?.let { lost(it, row) } }
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        val bubble = search?.let { action ->
+            val b = bubbleView(action)
+            b.setTag(R.id.group_row, true)
+            // A column's share of the line, in its middle: its edges in line with the columns' when there are two.
+            val line = GridPart(activity, cleared).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                weightSum = count.toFloat()
+                val inset = gap * (count - 1) / 2
+                setPadding(inset, 0, inset, 0)
+            }
+            line.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            RowGroups.apply(line)
+            box.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            b
+        }
+        val across = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+        }
+        val cells = parts.mapIndexed { i, part ->
+            val column = GridPart(activity, cleared).apply { orientation = LinearLayout.VERTICAL }
+            val views = part.map { cell ->
+                iconRowView(cell.label, cell.icon, cell.onClick).also { row ->
+                    row.setTag(R.id.group_row, true)
+                    column.addView(row, rows.listParams())
+                }
+            }
+            // Each column is one card, as the list was.
+            RowGroups.apply(column)
+            across.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = gap
+            })
+            views
+        }
+        // The cards' own edges make the gap under the bubble the same as the one between the columns.
+        box.addView(across, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (bubble != null) topMargin = gap / 2
+        })
+        val g = Grid(box, bubble, cells)
+        made = g
+        for (row in g.rows()) row.setOnKeyListener { v, keyCode, event -> gridKey(g, v, keyCode, event) }
+        list.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        grid = g
+        // As wide as its widest row in every column, measured once as the window is drawn: never narrower than the
+        // usual window, never wider than gives each column the room the usual window's list has (nor than the screen).
+        val natural = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        val widest = g.rows().maxOfOrNull { it.measure(natural, natural); it.measuredWidth } ?: 0
+        val edges = root.paddingLeft + root.paddingRight + list.paddingLeft + list.paddingRight
+        val margins = (root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.leftMargin + it.rightMargin } ?: 0
+        val usual = if (wide) wideWidth else normalWidth
+        val most = minOf(GridMath.widest(usual, count, gap, edges), activity.resources.displayMetrics.widthPixels - margins)
+        val width = GridMath.width(widest, count, gap, edges, usual, most)
+        if (root.layoutParams.width != width) {
+            root.layoutParams = root.layoutParams.apply { this.width = width }
+            onWidthChanged?.invoke(width)
+        }
+    }
+
+    /** Columns as made ([iconColumns]): what holds them, the bubble over them, and each column's rows from the top. */
+    private class Grid(val box: View, val bubble: View?, val columns: List<List<View>>) {
+
+        /** The bubble and the rows still in the columns, in the window's order: the bubble, then each column's rows. */
+        fun rows(): List<View> = (listOfNotNull(bubble) + columns.flatten()).filter { inside(it) }
+
+        fun spotOf(view: View): GridMath.Spot? {
+            if (view === bubble) return GridMath.BUBBLE
+            columns.forEachIndexed { c, column ->
+                val r = column.indexOf(view)
+                if (r >= 0) return GridMath.Spot(c, r)
+            }
+            return null
+        }
+
+        fun viewAt(spot: GridMath.Spot): View? =
+            if (spot == GridMath.BUBBLE) bubble else columns.getOrNull(spot.column)?.getOrNull(spot.row)
+
+        /**
+         * How [view] stands for the D-pad, judged within the columns only (the window round them may be closing):
+         * gone when it, or what holds it, is gone or was taken out; passed over while invisible, dimmed or disabled.
+         */
+        fun cell(view: View): GridMath.Cell {
+            var passed = !view.isFocusable || !view.isEnabled
+            var v = view
+            while (true) {
+                when (v.visibility) {
+                    View.GONE -> return GridMath.Cell.GONE
+                    View.INVISIBLE -> passed = true
+                }
+                if (v === box) break
+                v = v.parent as? View ?: return GridMath.Cell.GONE
+            }
+            return if (passed) GridMath.Cell.PASSED else GridMath.Cell.OPEN
+        }
+
+        fun cells(): List<List<GridMath.Cell>> = columns.map { column -> column.map(::cell) }
+
+        fun bubbleOpen(): Boolean = bubble != null && cell(bubble) == GridMath.Cell.OPEN
+
+        private fun inside(view: View): Boolean {
+            var v = view
+            while (v !== box) v = v.parent as? View ?: return false
+            return true
+        }
+    }
+
+    /** The arrows on [view], a row of [g] or its bubble: where [GridMath] says; always used up here, as in the list. */
+    private fun gridKey(g: Grid, view: View, keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN &&
+            keyCode != KeyEvent.KEYCODE_DPAD_LEFT && keyCode != KeyEvent.KEYCODE_DPAD_RIGHT) return false
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        val from = g.spotOf(view) ?: return true
+        val cells = g.cells()
+        val held = event.repeatCount > 0
+        // Left and Right as they show: the first column is on the right when the screen reads right to left.
+        val toLeft = (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) != (g.box.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        val to = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> GridMath.up(cells, from, g.bubbleOpen(), held)
+            KeyEvent.KEYCODE_DPAD_DOWN -> GridMath.down(cells, from, g.bubbleOpen(), held)
+            else -> if (toLeft) GridMath.left(cells, from) else GridMath.right(cells, from)
+        }
+        to?.let { g.viewAt(it)?.requestFocus() }
+        return true
+    }
+
+    /**
+     * [row] of [g] let go of the selection with no other row taking it: hidden, dimmed or taken out while selected.
+     * Android then hands the selection to the first thing on the screen, maybe under the window; the row nearest it
+     * ([GridMath.near]) takes it back before the window is next drawn.
+     */
+    private fun lost(g: Grid, row: View) {
+        if (!isOpen || grid !== g) return
+        val spot = g.spotOf(row) ?: return
+        // Still usable: the selection was only let go (the window closing).
+        if (g.cell(row) == GridMath.Cell.OPEN) return
+        root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                root.viewTreeObserver.removeOnPreDrawListener(this)
+                // Not if the window closed or was drawn again meanwhile, or the selection is in it or a small window.
+                val now = root.findFocus()
+                if (isOpen && grid === g && (now == null || now === root) && !FireDialog.isShowing(activity)) {
+                    GridMath.near(g.cells(), spot, g.bubbleOpen())?.let { g.viewAt(it)?.requestFocus() }
+                }
+                return true
+            }
+        })
     }
 
     /**
@@ -1346,6 +1547,9 @@ class SidePanel(private val activity: Activity) {
         /** Room for the slim bar right of a window's list while it shows one ([scrollHint]). */
         private const val BAR_ROOM_DP = 14
 
+        /** Between the columns' cards ([iconColumns]), and under the bubble over them. */
+        private const val GRID_GAP_DP = 8
+
         /** The icon beside each heading, by its name; headings not listed have none. */
         private val HEADING_ICONS = mapOf(
             "This film" to R.drawable.ic_head_film,
@@ -1427,6 +1631,17 @@ class SidePanel(private val activity: Activity) {
             unlearned: Boolean = false,
             onDone: (String) -> Unit,
         ) = FireDialog.prompt(activity, title, initial, password, inputType, hint, unlearned, onDone)
+    }
+}
+
+/**
+ * A column of a window's columns, or the bubble's line over them ([SidePanel.iconColumns]): says when a row in it lets
+ * go of the selection with no other row taking it ([onCleared]), as when it's hidden or taken out while selected.
+ */
+private class GridPart(context: Context, private val onCleared: (View) -> Unit) : LinearLayout(context) {
+    override fun clearChildFocus(child: View?) {
+        super.clearChildFocus(child)
+        if (child != null) onCleared(child)
     }
 }
 

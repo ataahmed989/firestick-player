@@ -1,0 +1,83 @@
+package app.fireplayer.vod.ui
+
+import app.fireplayer.ui.InfoPods.Fact
+import app.fireplayer.vod.Day
+import app.fireplayer.vod.Episode
+import app.fireplayer.vod.Kind
+import app.fireplayer.vod.Position
+import app.fireplayer.vod.Title
+import app.fireplayer.vod.ui.TitleFixtures.NOW
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The title page's and the banner's facts as info pods: the facts of their lines, one pod each, in the same order. */
+class TitlePodsTest {
+
+    private val expected = TitleFixtures.expected()
+
+    private fun detailsFor(case: String, ageRating: String?) =
+        TitleFixtures.details(case.substringBefore(" + ").substringBefore(" without"), ageRating)
+
+    @Test
+    fun everyFixturesPodsAreItsFactsLine() {
+        for (kind in listOf("films", "shows")) {
+            val cases = expected.getJSONObject(kind)
+            for (case in cases.keys()) {
+                val e = cases.getJSONObject(case)
+                val line = e.getString("facts")
+                val pods = TitleRules.factList(detailsFor(case, if (e.isNull("age_rating")) null else e.getString("age_rating")))
+                // The pods read as the line; the line, split, gives the same pods (the page hands the header the line).
+                assertEquals(case, line, Fact.line(pods))
+                assertEquals(case, pods, Fact.of(line))
+                // The rating is a star and its number; no pod's words carry the star or a fact's separator.
+                assertEquals(case, "★" in line, pods.any { it.star })
+                assertTrue(case, pods.none { "★" in it.text || Fact.BETWEEN in it.text })
+            }
+        }
+    }
+
+    @Test
+    fun aFilmsGenresAreOnePod() {
+        val d = TitleFixtures.details("cinemeta_meta_film.json", "PG-13")
+        assertEquals(
+            listOf(Fact("2024"), Fact("2h 47m"), Fact("8.4", star = true), Fact("PG-13"), Fact("Action, Adventure, Drama")),
+            TitleRules.factList(d),
+        )
+    }
+
+    @Test
+    fun aShowsSeasonsAndEndAreOnePodEach() {
+        val d = TitleFixtures.details("cinemeta_meta_show_unsorted.json")
+        assertEquals(
+            listOf(Fact("2008–2013"), Fact("5 seasons"), Fact("Ended"), Fact("9.5", star = true), Fact("Crime, Drama, Thriller")),
+            TitleRules.factList(d),
+        )
+    }
+
+    @Test
+    fun anEpisodesFactsArePodsToo() {
+        val ep = Episode("tt1:2:5", 2, 5, "Peacekeepers", released = NOW - 400L * 86_400_000, day = Day(2013, 10, 5), runtimeMin = 23)
+        val pos = Position(11 * 60_000L, 23 * 60_000L, NOW)
+        val pods = TitleRules.episodeFactList(ep, pos, NOW, 2026)
+        assertEquals(listOf("S2 E5", "Peacekeepers", "23m", "Oct 5, 2013", "12m left"), pods.map { it.text })
+        assertFalse(pods.any { it.star })
+        assertEquals(TitleRules.episodeFacts(ep, pos, NOW, 2026), Fact.line(pods))
+        assertEquals(pods, Fact.of(TitleRules.episodeFacts(ep, pos, NOW, 2026)))
+    }
+
+    @Test
+    fun theBannersFactsArePodsWithItsGenresTogether() {
+        val t = Title("tt1", Kind.SERIES, "Show", year = "2014–2019", genres = listOf("Drama", "Crime", "Thriller"), imdbRating = "8.4", runtime = "49 min")
+        assertEquals(
+            listOf(Fact("S2 E5"), Fact("12m left"), Fact("2014–2019"), Fact("Drama, Crime"), Fact("8.4", star = true), Fact("49 min")),
+            RowRules.factList(t, "S2 E5 · 12m left"),
+        )
+        assertEquals(listOf(Fact("2014–2019"), Fact("Drama, Crime"), Fact("8.4", star = true), Fact("49 min")), RowRules.factList(t, null))
+        // Its line stays as it was, the genres apart there.
+        assertEquals("2014–2019 · Drama · Crime · ★ 8.4 · 49 min", RowRules.facts(t, null))
+        // Nothing to say: no pods.
+        assertEquals(emptyList<Fact>(), RowRules.factList(Title("tt2", Kind.MOVIE, "Bare", imdbRating = "", genres = listOf(" ")), " "))
+    }
+}

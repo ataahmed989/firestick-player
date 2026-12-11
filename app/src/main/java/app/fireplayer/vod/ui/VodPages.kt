@@ -107,6 +107,28 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     }
 
     /**
+     * Settings › Picture-in-picture › Live TV on Home changed: the pages laid out as Home is (Home's, and the service
+     * and studio pages, which are Home's layout) go, each keeping its place ([PagePlace]), and are made again for the
+     * new layout the next time they show (the shown one at once: [HomeActivity] shows it again). The others stay.
+     */
+    fun remakeHomeLayouts() {
+        val shown = current
+        for (map in listOf<MutableMap<*, VodPage>>(pages, servicePages, studioPages)) {
+            val it = map.values.iterator()
+            while (it.hasNext()) {
+                val page = it.next()
+                if (page.tab != VodTab.HOME) continue
+                places[PagePlace.keyOf(page.tab, page.service, page.studio)] = page.place()
+                page.release()
+                container.removeView(page.root)
+                it.remove()
+                if (page === shown) current = null
+            }
+        }
+        prebuiltUnseen.retainAll(pages.keys)
+    }
+
+    /**
      * Every page goes, the one shown and Home's too, and no place is kept: another profile is in use, so each tab's page
      * is made again for it the next time it opens.
      */

@@ -31,6 +31,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("pip_keep", app.fireplayer.live.ui.PipRules.KEEP_DEFAULT)
         set(v) = sp.edit().putBoolean("pip_keep", v).apply()
 
+    /**
+     * Settings › Picture-in-picture › Live TV on Home: Home's top right (Recent channels, or the live picture in their
+     * place). Off, Home lays out as Movies does and no channel plays there ([app.fireplayer.live.ui.PipRules.homeCorner]).
+     */
+    var liveOnHome: Boolean
+        get() = sp.getBoolean("live_on_home", app.fireplayer.live.ui.PipRules.HOME_DEFAULT)
+        set(v) = sp.edit().putBoolean("live_on_home", v).apply()
+
     /** Settings › Picture-in-picture: the picture starts with its sound (off: muted until Volume is pressed). */
     var pipSound: Boolean
         get() = sp.getBoolean("pip_sound", app.fireplayer.live.ui.PipRules.SOUND_DEFAULT)

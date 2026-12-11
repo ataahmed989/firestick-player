@@ -6,7 +6,7 @@
     <item android:state_focused="true">
         <shape android:shape="oval">
             <solid android:color="@color/focus_fill" />
-            <stroke android:width="3dp" android:color="@color/accent" />
+            <stroke android:width="3dp" android:color="@color/focus_rim" />
         </shape>
     </item>
     <item>

@@ -168,17 +168,29 @@ class SettingsPanels(
      * App settings: every setting the app has, in its categories ([SettingsCategory]), each opening its own window
      * over this one (Back comes back here). From Menu, and from App › App settings in a player's window, so the
      * settings those windows leave out (skip steps, Hold to speed up, TiviMate titles, the subtitle font, keys) are
-     * there too. The Settings tab lists the categories itself.
+     * there too. The Settings tab lists the categories itself. In two columns under the Search bubble, filled as the
+     * Settings tab fills its own: down the first column, then the second.
      */
     fun renderCategories(panel: SidePanel): Unit = with(panel) {
-        onSearch?.let { searchBubble(it) }
+        iconColumns(SettingsCategory.inColumns(listedCategories(this), 2), search = onSearch)
+    }
+
+    /**
+     * The categories [renderCategories] lists, in the Settings tab's order, with the icons it shows beside them: one
+     * left out here closes up the columns, with no gap.
+     */
+    private fun listedCategories(panel: SidePanel): List<SidePanel.IconCell> {
         val live = liveWindows
-        // With the icons the Settings tab shows beside them.
-        for (category in SettingsCategory.entries) {
-            // Profiles are managed from the home screen only: never while a profile's film plays.
-            if (category == SettingsCategory.PROFILES && inPlayer) continue
-            if (!category.isLive) iconRow(category.title, category.icon) { openSub(category.title) { renderCategory(this, category) } }
-            else if (live != null) iconRow(category.title, category.icon) { live(category) }
+        return SettingsCategory.entries.mapNotNull { category ->
+            when {
+                // Profiles are managed from the home screen only: never while a profile's film plays.
+                category == SettingsCategory.PROFILES && inPlayer -> null
+                !category.isLive -> SidePanel.IconCell(category.title, category.icon) {
+                    panel.openSub(category.title) { renderCategory(this, category) }
+                }
+                live != null -> SidePanel.IconCell(category.title, category.icon) { live(category) }
+                else -> null
+            }
         }
     }
 
@@ -308,6 +320,11 @@ class SettingsPanels(
      */
     private fun pipSection(panel: SidePanel): Unit = with(panel) {
         header(SettingsCategory.PICTURE_IN_PICTURE.title, SettingsCategory.PICTURE_IN_PICTURE.icon)
+        row(PipRules.HOME_LABEL, onOff(prefs.liveOnHome)) {
+            prefs.liveOnHome = !prefs.liveOnHome
+            refresh()
+            onPipChanged?.invoke()
+        }
         row(PipRules.KEEP_LABEL, onOff(prefs.pipKeep), twoLines = true) {
             prefs.pipKeep = !prefs.pipKeep
             refresh()
@@ -317,7 +334,9 @@ class SettingsPanels(
             prefs.pipSound = !prefs.pipSound
             refresh()
         }
-        message("The channel playing on Live TV carries on in the top right of Home and Search. Select it for its " +
+        message("Live TV on Home: Recent channels, or the channel playing, at the right of Home's banner. Off: neither " +
+            "shows there, and leaving Live TV for Home stops the channel. " +
+            "The channel playing on Live TV carries on in the top right of Home and Search. Select it for its " +
             "sound, Full screen and Close; hold Back to watch it full screen. Movies, TV Shows, My List and Settings " +
             "stop it. Off: leaving Live TV stops the channel.")
     }

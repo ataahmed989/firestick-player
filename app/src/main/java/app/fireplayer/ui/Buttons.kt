@@ -174,7 +174,8 @@ object Buttons {
             contentDescription = text
         }
 
-        fun applyLook() = Glass.background(this, Glass.Kind.PILL)
+        /** The pages' pill (banners, title pages): glass, or in the classic look the dark matte at rest. */
+        fun applyLook() = Glass.background(this, Glass.Kind.PILL, R.drawable.bg_pill_matte)
 
         /** Over the pill's glass, under its icon and words: the main action's light and hairline. */
         override fun onDraw(canvas: Canvas) {
@@ -263,7 +264,8 @@ object Buttons {
             button.isSelected = on
         }
 
-        fun applyLook() = Glass.background(button, Glass.Kind.CIRCLE)
+        /** The pages' round button (banners, title pages): glass, or in the classic look the dark matte at rest. */
+        fun applyLook() = Glass.background(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte)
     }
 
     /** A small chip of words beside a line of text (the title page's callout): [Glass.Kind.CHIP], not focusable. */
@@ -292,7 +294,7 @@ object Buttons {
      */
     fun flatChipBackground(t: Tokens, radius: Float, rim: Float, selectedAlpha: Int, selectedRim: Float): Drawable =
         StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = radius; setColor(t.focusFill) })
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = radius; setColor(t.focusFill); setStroke(t.dp(2f), t.focusRim) })
             addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(ColorUtils.setAlphaComponent(t.accent, selectedAlpha))

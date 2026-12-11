@@ -65,6 +65,7 @@ import app.fireplayer.vod.data.SearchHistory
 import app.fireplayer.vod.data.SearchHistoryRules
 import app.fireplayer.vod.data.TabRows
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * One of Films & Shows' pages: Home, Movies or TV Shows (design-brief.md §6.3). Under a name-and-clock line, a header
@@ -156,6 +157,11 @@ class VodPage(
         fun pipStripShown() {}
         /** Whether Live TV can be reached: false for a kids profile whose Live TV is hidden (Home then has no corner). */
         fun liveShown(): Boolean = true
+        /**
+         * Home's top right shows (Recent channels, or the live picture in their place): Live TV reached and Settings ›
+         * Picture-in-picture › Live TV on Home on ([app.fireplayer.live.ui.PipRules.homeCorner]).
+         */
+        fun homeCornerShown(): Boolean = liveShown()
     }
 
     private val t = host.tokens
@@ -168,7 +174,7 @@ class VodPage(
      * Home's top right corner: its recent channels' window, with the header narrowed beside it. Not when Live TV is
      * hidden (a kids profile's): Home then lays out as Movies does. Pages are made again when that changes.
      */
-    private val homeCorner = page == Page.HOME && host.liveShown()
+    private val homeCorner = page == Page.HOME && host.homeCornerShown()
     private var repoRef: VodRepository? = repoOf()
     override val repo: VodRepository? get() = repoRef
 
@@ -176,6 +182,18 @@ class VodPage(
     private val nameLine = LinearLayout(ctx)
     private val nameText = t.label(ctx, VodSizes.PAGE_NAME)
     private val clockText = t.label(ctx, VodSizes.CLOCK)
+    /**
+     * Home, Movies and TV Shows: no name line of their own (the rail names them; See all still names its grid), and
+     * their borderless banner's picture reaches the screen's top ([viewportLift]). The other pages (My List, a
+     * service's, a studio's, Search) keep their name or logo at the top left.
+     */
+    private val mainPage = !myList && !search && service == null && studio == null
+    /** The date and time in a pill floating at the top right of every page. */
+    private val clockPill = FrameLayout(ctx)
+    /** How far above the rows' old top the viewport starts, px: the banner's picture shows to the screen's top. */
+    private val viewportLift = if (mainPage) t.dp(VodSizes.VIEWPORT_TOP) else 0
+    private val viewportClip = android.graphics.Rect()
+    private var viewportClipTop = -1
     /** Under the name line; clips, so nothing shows above it. */
     private val viewport = FrameLayout(ctx)
     private val column = if (search) PageColumn(ctx, t, VodSizes.searchTopH(), VodSizes.SEARCH_GAP) else PageColumn(ctx, t)
@@ -239,6 +257,7 @@ class VodPage(
     /** The column's upward offset, px: 0 shows the header. */
     private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "page scroll") {
         column.translationY = -it
+        clipViewport(it)
         // The banner's words keep clear of its top while the page hides a little of it (My List's holds still).
         if (!myList && !search) header.setHiddenTop(it)
         // The live picture goes up and down with the banner (or the bar), frame by frame (translations only).
@@ -376,8 +395,8 @@ class VodPage(
         nameText.text = pageName
         nameLogoBitmap?.let { b -> nameLogo?.let { nameLine.addView(it, LinearLayout.LayoutParams(b.width, t.dp(VodSizes.NAME_LOGO_H))) } }
         nameLine.addView(nameText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // Fixed width: the clock's new minute only redraws it.
-        nameLine.addView(clockText, LinearLayout.LayoutParams(t.dp(VodSizes.CLOCK_W), ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = t.dp(VodSizes.CLOCK_GAP) })
+        // Home, Movies and TV Shows have no name there (See all shows its own: [updateName]).
+        if (mainPage) nameText.visibility = View.GONE
         root.addView(nameLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             leftMargin = pageX
             topMargin = t.dp(VodSizes.NAME_TOP)
@@ -387,7 +406,11 @@ class VodPage(
         headerBand.clipChildren = false
         // Home's reaches out towards the rail, its words in line with the rows' titles ([VodSizes.HOME_HEADER_X]).
         val headerX = if (homeCorner) t.dp(VodSizes.HOME_HEADER_X) else pageX
-        headerBand.addView(header, FrameLayout.LayoutParams(t.dp(headerW), t.dp(headerH)).apply { leftMargin = headerX })
+        // Full-bleed: without Home's window the banner (and its picture) reaches the screen's right edge; beside the
+        // window its picture eases away at its right instead.
+        val bleedRight = if (homeCorner) 0 else t.dp(VodSizes.RIGHT_MARGIN)
+        headerBand.addView(header, FrameLayout.LayoutParams(t.dp(headerW) + bleedRight, t.dp(headerH)).apply { leftMargin = headerX })
+        header.setArtRightFade(if (homeCorner) VodSizes.BANNER_FADE_RIGHT else 0f)
         window?.let {
             headerBand.addView(it, FrameLayout.LayoutParams(t.dp(VodSizes.WINDOW_W), t.dp(VodSizes.HEADER_H)).apply {
                 leftMargin = t.dp(VodSizes.windowX())
@@ -427,11 +450,17 @@ class VodPage(
             else -> column.header = headerBand
         }
         column.onRowsMoved = { onRowsMoved() }
-        viewport.clipChildren = true
-        viewport.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(viewport, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            topMargin = t.dp(if (myList) VodSizes.fixedRowsTop() else VodSizes.VIEWPORT_TOP)
+        // Home, Movies and TV Shows: the viewport starts at the screen's top with its column where it always was, so
+        // the banner's picture shows up to the top; what scrolls up past the old top is still cut there ([clipViewport]).
+        viewport.clipChildren = viewportLift == 0
+        if (viewportLift > 0) header.liftArt(viewportLift)
+        viewport.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = viewportLift
         })
+        root.addView(viewport, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            topMargin = t.dp(if (myList) VodSizes.fixedRowsTop() else VodSizes.VIEWPORT_TOP) - viewportLift
+        })
+        clipViewport(0f)
         // The live picture's box, over the rows (which never reach it) and under the page's windows; the picture's
         // place is its margins ([pipSpot]).
         pipBox?.let { box ->
@@ -507,6 +536,17 @@ class VodPage(
             topMargin = t.dp(VodSizes.VIEWPORT_TOP)
         })
 
+        // The clock's pill at the top right: fixed width (the widest time it can show), so a new minute only redraws it.
+        clockText.gravity = Gravity.CENTER
+        clockText.setTextColor(t.text)
+        val clockW = clockText.paint.measureText(VodSizes.CLOCK_WIDEST).toInt() + 2 * t.dp(VodSizes.CLOCK_PILL_PAD_X)
+        clockPill.addView(clockText, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        root.addView(clockPill, FrameLayout.LayoutParams(clockW, t.dp(VodSizes.CLOCK_PILL_H), Gravity.TOP or Gravity.END).apply {
+            topMargin = t.dp(VodSizes.CLOCK_PILL_TOP)
+            rightMargin = t.dp(VodSizes.RIGHT_MARGIN)
+        })
+        applyClockLook()
+
         root.addView(titleHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         notice.setPadding(t.dp(VodSizes.NOTICE_PAD_X), t.dp(VodSizes.NOTICE_PAD_Y), t.dp(VodSizes.NOTICE_PAD_X), t.dp(VodSizes.NOTICE_PAD_Y))
@@ -521,8 +561,50 @@ class VodPage(
         updateName()
     }
 
+    /**
+     * The clock's pill: the look's own small glass (a chip's), or without it dark matte with a light hairline, like the
+     * banner's pods.
+     */
+    private fun applyClockLook() {
+        if (Glass.on) {
+            Glass.background(clockPill, Glass.Kind.CHIP)
+        } else {
+            // The classic look's dark matte with its hairline, as the info pods and the pages' buttons at rest.
+            clockPill.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = t.dpf(VodSizes.CLOCK_PILL_H / 2f)
+                setColor(androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_fill))
+                setStroke(app.fireplayer.ui.GlassStyle.hairlinePx(t.density).roundToInt(), androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_rim))
+            }
+        }
+    }
+
+    /** The clock's pill shows unless a title page covers the page, or Search's live picture has the top right. */
+    private fun showClock() {
+        val v = if (covered || (search && pipOn)) View.INVISIBLE else View.VISIBLE
+        if (clockPill.visibility != v) clockPill.visibility = v
+    }
+
+    /**
+     * Home, Movies and TV Shows: what's scrolled up past the rows' old top is cut there, as it always was; at rest
+     * nothing is, so the banner's picture shows to the screen's top. A clip on the viewport (a property: nothing is
+     * drawn again for it).
+     */
+    private fun clipViewport(scroll: Float) {
+        if (viewportLift <= 0) return
+        val top = scroll.coerceIn(0f, viewportLift.toFloat()).toInt()
+        if (top == viewportClipTop) return
+        viewportClipTop = top
+        viewportClip.set(0, top, CLIP_FAR, CLIP_FAR)
+        viewport.clipBounds = viewportClip
+    }
+
     /** The name line shows the service's logo, and the page's name over See all. */
     private fun updateName() {
+        // Home, Movies and TV Shows: only See all's name ("Popular · Movies").
+        if (mainPage) {
+            nameText.visibility = if (seeAll?.isOpen == true) View.VISIBLE else View.GONE
+            return
+        }
         val logo = nameLogo ?: return
         val on = seeAll?.isOpen != true
         logo.visibility = if (on) View.VISIBLE else View.GONE
@@ -699,6 +781,7 @@ class VodPage(
     /** The look changed: surfaces made again, cards redrawn. */
     fun applyLook() {
         header.applyLook()
+        applyClockLook()
         window?.applyLook()
         pipBox?.applyLook()
         searchBar?.applyLook()
@@ -1320,6 +1403,7 @@ class VodPage(
         covered = on
         val v = if (on) View.INVISIBLE else View.VISIBLE
         nameLine.visibility = v
+        showClock()
         viewport.visibility = if (on || seeAll?.isOpen == true) View.INVISIBLE else View.VISIBLE
         seeAll?.cover(on)
         if (empty.visibility != View.GONE) empty.visibility = v
@@ -2426,6 +2510,7 @@ class VodPage(
             w.visibility = View.INVISIBLE
         }
         narrowSearch(true)
+        showClock()
         placePipBox()
         // Home: the picture's window widens from Recent channels' as the banner narrows (drawn from there first, so
         // the picture is put there below).
@@ -2447,6 +2532,7 @@ class VodPage(
         val w = window
         w?.visibility = View.VISIBLE
         narrowSearch(false)
+        showClock()
         val page = if (search) PipRules.Page.SEARCH else PipRules.Page.HOME
         if (closed && w != null && PipRules.focusAfterClose(page) == PipRules.AfterClose.FIRST_RECENT) {
             // With no channel listed yet, focus waits on the banner's Details and comes to the first once read.
@@ -2710,6 +2796,8 @@ class VodPage(
     }
 
     companion object {
+        /** The viewport clip's right and bottom: well past the screen. */
+        private const val CLIP_FAR = 1 shl 20
         /** Cards in a row (then See all). */
         const val ROW_CARDS = RowRules.ROW_CARDS
         /** My List with nothing in it. */

@@ -169,6 +169,7 @@ import app.fireplayer.player.Segments
 import app.fireplayer.ui.DetailsLook
 import app.fireplayer.ui.DimmerWindow
 import app.fireplayer.ui.EpisodesSheet
+import app.fireplayer.ui.ExtraRowFit
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.GlassBackdrop
@@ -253,15 +254,6 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     )
 
     private class MoreItem(val view: View, val value: TextView, val open: () -> Unit)
-
-    /** [R.drawable.ic_misfit] at the More row's text size, in the problem badge's red. */
-    private val misfitMark by lazy {
-        val size = (11 * resources.displayMetrics.scaledDensity).toInt()
-        getDrawable(R.drawable.ic_misfit)!!.mutate().apply {
-            setBounds(0, 0, size, size)
-            setTint(ContextCompat.getColor(this@PlayerActivity, R.color.badge_problem))
-        }
-    }
 
     /** What a track picked by hand was like, to find its match among another episode's tracks. */
     private class TrackWish(val language: String?, val label: String?, val roleFlags: Int, val forced: Boolean, val channels: Int)
@@ -791,6 +783,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // A wider or narrower window opened over another (or come back to): the subtitles move aside by as much.
         panel.onWidthChanged = { w -> if (panel.isOpen) subtitlesBeside(w) }
         buildMoreRow()
+        ExtraRowFit.attach(moreRow)
         // Settings › Look's glass: the windows over the film's (Playback glass), and the app's other two.
         GlassShades(this).apply()
         applyLook()
@@ -2979,10 +2972,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             moreRow.addView(v)
             moreItems[key] = MoreItem(v, value) { open(v) }
         }
-        add("subs", R.drawable.ic_cc, "Subtitles") { openSubtitlesPanel(it) }
+        // Subtitles and Audio are the main row's pills only (no second copy here).
         add("subDelay", R.drawable.ic_sub_delay, "Subtitle delay") { openSubtitleDelayPanel(it) }
         add("style", R.drawable.ic_sub_style, "Subtitle style") { openStylePanel(it) }
-        add("audio", R.drawable.ic_audio, "Audio") { openAudioPanel(it) }
         add("audioDelay", R.drawable.ic_audio_delay, "Audio delay") { openAudioDelayPanel(it) }
         add("display", R.drawable.ic_display, "Display size") { openDisplayPanel(it) }
         add("dim", R.drawable.ic_dim, "Screen dimmer") { openDimPanel(it) }
@@ -4031,17 +4023,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         val audio = trackOptions(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.label ?: "Audio"
         subsLabel.text = subs
         audioLabel.text = audio
-        moreItems["subs"]?.value?.text = subs
-        // An error mark on the Subtitles pill (and its More row value) while the file on doesn't fit the video.
+        // An error mark on the Subtitles pill while the file on doesn't fit the video.
         val misfit = autoSync.misfit != null
         subsMisfit.visibility = if (misfit) View.VISIBLE else View.GONE
-        moreItems["subs"]?.value?.apply {
-            compoundDrawablePadding = misfitMark.bounds.width() / 3
-            setCompoundDrawablesRelative(if (misfit) misfitMark else null, null, null, null)
-        }
         moreItems["subDelay"]?.value?.text = formatDelay(delays.subtitleUs)
         moreItems["style"]?.value?.text = presets.active().name
-        moreItems["audio"]?.value?.text = audio
         moreItems["audioDelay"]?.value?.text = formatDelay(delays.audioUs)
         moreItems["display"]?.value?.text = DISPLAY_MODES[displayMode]
         moreItems["dim"]?.value?.text = dimmer.label()
@@ -4271,12 +4257,16 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         handler.removeCallbacks(hideControlsRunnable)
     }
 
-    private fun showMoreRow(focus: View = moreItems.values.first().view, animate: Boolean = true) {
+    private fun showMoreRow(focus: View = firstMoreItem(), animate: Boolean = true) {
         val changed = !moreShown
         moreShown = true
+        ExtraRowFit.fit(moreRow)
         swapRows(show = moreRow, hide = mainRow, showArrow = arrowUp, hideArrow = arrowDown, up = true, animate = animate && changed)
         focus.requestFocus()
     }
+
+    /** The extra row's first item that shows (the D-pad's way into the row). */
+    private fun firstMoreItem(): View = moreItems.values.firstOrNull { it.view.visibility == View.VISIBLE }?.view ?: moreItems.values.first().view
 
     private fun showMainRow(focusRow: Boolean = true, animate: Boolean = true) {
         val changed = moreShown

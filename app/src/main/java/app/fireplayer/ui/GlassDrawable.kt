@@ -929,7 +929,7 @@ private class Baker(private val density: Float) {
         crescent(c, rect, r, px(0.75f), RIM_CRESCENT)
     }
 
-    /** The glossy white of a selected control or row, with its inner shade, top highlight and blue ring. */
+    /** The icy mist of a selected control or row (Icy Mist + Sky Rim), with its inner shade, top highlight and sky ring. */
     private fun focusedBody(c: Canvas, pad: Int, w: Int, h: Int, body: RectF, r: Float) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.shader = css(160f, body, FOCUS_BODY, FOCUS_BODY_STOPS)
@@ -943,7 +943,7 @@ private class Baker(private val density: Float) {
             innerLayer(c, pad, w, h, inner, ir, intArrayOf(FOCUS_SHADE), lifted, ir, px(2f), reach = 0f)
             crescent(c, inner, ir, px(1f), FOCUS_HIGHLIGHT)
         }
-        stroke(c, body, r, ring, ACCENT)
+        stroke(c, body, r, ring, FOCUS_RIM)
     }
 
     /**
@@ -1153,9 +1153,9 @@ private val WINDOW_SHADOW_LAYER = Shadow(GlassStyle.WINDOW_SHADOW, GlassStyle.WI
 private val CALM_CONTROL_SHADOW = Shadow(GlassStyle.CONTROL_SHADOW, GlassStyle.CONTROL_SHADOW_DY, GlassStyle.CONTROL_SHADOW_BLUR)
 private val CALM_CHIP_SHADOW = Shadow(GlassStyle.CHIP_SHADOW, GlassStyle.CHIP_SHADOW_DY, GlassStyle.CHIP_SHADOW_BLUR)
 // Small and faint: the controls sit just under the time, which a big blue haze would cover.
-private val FOCUS_GLOW = Shadow(0x663D8BFF, 0f, 5f)
+private val FOCUS_GLOW = Shadow(0x665AACF7, 0f, 5f)
 private val FOCUS_SHADOW = Shadow(0x59000000, 5f, 7f)
-private val ROW_GLOW = Shadow(0x593D8BFF, 0f, 2f)
+private val ROW_GLOW = Shadow(0x595AACF7, 0f, 2f)
 private val TOGGLE_GLOW = Shadow(0x803D8BFF.toInt(), 0f, 3f)
 
 /** A flat strip's glaze, evenly. */
@@ -1169,11 +1169,13 @@ private val RIM_STOPS = floatArrayOf(0f, 0.3f, 0.5f, 0.85f, 1f)
 private val RIM_CRESCENT = 0x73FFFFFF
 
 
-private val FOCUS_BODY = intArrayOf(0xFAFFFFFF.toInt(), 0xF0F2F5FF.toInt(), 0xE6DCE6FF.toInt())
+/** Icy Mist (R.color.focus_fill at its middle): near-white ice at the top to a deeper frost at the bottom. */
+private val FOCUS_BODY = intArrayOf(0xFAEEF5FF.toInt(), 0xF5DFEBFA.toInt(), 0xEBCCDDF4.toInt())
 private val FOCUS_BODY_STOPS = floatArrayOf(0f, 0.55f, 1f)
 private val FOCUS_HIGHLIGHT = 0xFFFFFFFF.toInt()
-private val FOCUS_SHADE = 0x333D8BFF
-private val ACCENT = 0xFF3D8BFF.toInt()
+private val FOCUS_SHADE = 0x335AACF7
+/** Sky Rim (R.color.focus_rim). */
+private val FOCUS_RIM = 0xFF5AACF7.toInt()
 
 private val TOGGLE_ON = intArrayOf(0xFF5C9DFF.toInt(), 0xFF3D8BFF.toInt(), 0xFF2F78EE.toInt())
 private val TOGGLE_ON_STOPS = floatArrayOf(0f, 0.5f, 1f)

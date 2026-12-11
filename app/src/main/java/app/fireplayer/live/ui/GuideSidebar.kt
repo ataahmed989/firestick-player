@@ -334,7 +334,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
             val ctx = parent.context
             val colors = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                intArrayOf(t.accent, t.accent, t.text),
+                intArrayOf(t.textDark, t.accent, t.text),
             )
             val label = t.label(ctx, ENTRY_SP).apply {
                 setTextColor(colors)
@@ -355,7 +355,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
                 minimumHeight = t.dp(ROW_DP)
                 isFocusable = true
                 background = StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(t.focusFill); cornerRadius = t.dpf(11f) })
+                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(t.focusFill); setStroke(t.dp(2), t.focusRim); cornerRadius = t.dpf(11f) })
                     setEnterFadeDuration(Tokens.FADE_MS.toInt())
                     setExitFadeDuration(Tokens.FADE_MS.toInt())
                 }

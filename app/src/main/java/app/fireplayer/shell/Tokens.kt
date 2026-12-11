@@ -29,6 +29,11 @@ class Tokens(context: Context) {
     val text = ContextCompat.getColor(context, R.color.text)
     val textMuted = ContextCompat.getColor(context, R.color.text_muted)
     val focusFill = ContextCompat.getColor(context, R.color.focus_fill)
+    /** Icy Mist + Sky Rim's ring, and the dark words and icons on the mist. */
+    val focusRim = ContextCompat.getColor(context, R.color.focus_rim)
+    val textDark = ContextCompat.getColor(context, R.color.text_dark)
+    /** The collapsed rail's white tab (only the widened rail turns icy). */
+    val whiteFill = ContextCompat.getColor(context, R.color.white_fill)
     val rowFill = ContextCompat.getColor(context, R.color.row_fill)
     val panelFill = ContextCompat.getColor(context, R.color.panel_fill)
     val progressTrack = ContextCompat.getColor(context, R.color.progress_track)

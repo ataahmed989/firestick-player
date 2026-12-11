@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -115,6 +116,64 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
 
     override var imageKey: String? = null
 
+    /**
+     * The borderless banner's edges: the shares of the picture's width eased to clear at its left and right, and of
+     * its height at its bottom ([setClearFades]), so it melts into the page with nothing behind it. A mask over the
+     * picture as it is, drawn in the same pass (no copy, no offscreen layer, the same decode size).
+     */
+    private var clearLeft = 0f
+    private var clearRight = 0f
+    private var clearBottom = 0f
+    private var edgeAcross: Shader? = null
+    private var edgeDown: Shader? = null
+    /** The pictures' shaders with the mask, for the picture shown and the one it fades in over (made once each). */
+    private var maskedFor: BitmapShader? = null
+    private var masked: Shader? = null
+    private var maskedFor2: BitmapShader? = null
+    private var masked2: Shader? = null
+
+    fun setClearFades(left: Float, right: Float, bottom: Float) {
+        if (clearLeft == left && clearRight == right && clearBottom == bottom) return
+        clearLeft = left
+        clearRight = right
+        clearBottom = bottom
+        makeEdges()
+        invalidate()
+    }
+
+    private fun makeEdges() {
+        maskedFor = null; masked = null; maskedFor2 = null; masked2 = null
+        val f = frame ?: box
+        if (f.width() <= 0f || f.height() <= 0f) {
+            edgeAcross = null
+            edgeDown = null
+            return
+        }
+        edgeAcross = ArtEdges.across(clearLeft, clearRight)?.let { (alphas, stops) ->
+            LinearGradient(f.left, 0f, f.right, 0f, IntArray(alphas.size) { alphas[it] shl 24 }, stops, Shader.TileMode.CLAMP)
+        }
+        edgeDown = ArtEdges.down(clearBottom)?.let { (alphas, stops) ->
+            LinearGradient(0f, f.top, 0f, f.bottom, IntArray(alphas.size) { alphas[it] shl 24 }, stops, Shader.TileMode.CLAMP)
+        }
+    }
+
+    /** [s] with the clear edges, if there are any: kept for the two pictures that can show at once. */
+    private fun withEdges(s: BitmapShader): Shader {
+        val across = edgeAcross
+        val down = edgeDown
+        if (across == null && down == null) return s
+        if (maskedFor === s) return masked ?: s
+        if (maskedFor2 === s) return masked2 ?: s
+        var c: Shader = s
+        if (across != null) c = ComposeShader(c, across, PorterDuff.Mode.DST_IN)
+        if (down != null) c = ComposeShader(c, down, PorterDuff.Mode.DST_IN)
+        maskedFor2 = maskedFor
+        masked2 = masked
+        maskedFor = s
+        masked = c
+        return c
+    }
+
     /** The card's corner radius, so the picture follows the card's rounded right edge. */
     var radius = 0f
         set(v) {
@@ -130,6 +189,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
     var frame: RectF? = null
         set(v) {
             field = v
+            makeEdges()
             invalidate()
         }
 
@@ -263,6 +323,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         box.set(0f, 0f, w.toFloat(), h.toFloat())
         makeCover()
+        makeEdges()
         if (w > 0 && h > 0 && wantedUrl != null && (imageKey == null || (spec.decodeW <= 0 && oldw > 0 && (w != oldw || h != oldh)))) show(wantedUrl)
     }
 
@@ -353,7 +414,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             m.postTranslate(f.left, f.top)
         }
         shader.setLocalMatrix(m)
-        paint.shader = shader
+        paint.shader = withEdges(shader)
         paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
         canvas.drawRoundRect(f, radius, radius, paint)
     }

@@ -195,8 +195,12 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         settingsPanels.liveWindows = { liveSettings.openCategory(it) }
         // The Search bubble (Search and App Settings; Live TV's settings window): Live TV search from Live TV.
         settingsPanels.onSearch = { openSearch(if (rail.selected == NavRail.Tab.LIVE) SearchKind.LIVE else SearchKind.VOD) }
-        // Settings › Picture-in-picture switched off while the picture plays: it stops now.
-        settingsPanels.onPipChanged = { if (pipOn && !prefs.pipKeep) stopPip(closed = false) }
+        // Settings › Picture-in-picture switched off while the picture plays: it stops now; Live TV on Home changed:
+        // Home is made again for it, where the viewer was.
+        settingsPanels.onPipChanged = {
+            if (PipRules.stopsAfterChange(pipOn, pipPageOf(rail.selected), prefs.pipKeep, prefs.liveOnHome)) stopPip(closed = false)
+            followLiveOnHome()
+        }
 
         wallpaper = WallpaperView(this).apply { glassLook = Glass.on }
         wallpaperHost.addView(wallpaper, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -347,9 +351,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         player.attach(surface)
         if (rail.selected == NavRail.Tab.LIVE && picker == null) live.start()
         // The live picture on Home or Search when the screen stopped comes back with it, its sound as it was.
+        // Live TV on Home may have been changed in the player's settings meanwhile.
+        followLiveOnHome()
         if (pipResume) {
             pipResume = false
-            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected), Prefs(this).liveOnHome) && Prefs(this).pipKeep && live.keepAgain()
             if (back) showPip(fresh = false, muted = pipResumeMuted) else placeVideo(null, 0f, false)
         }
         armLiveRoom(rail.selected == NavRail.Tab.LIVE, pictureFull)
@@ -902,6 +908,26 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun liveShown(): Boolean = !liveHidden()
 
+    override fun homeCornerShown(): Boolean = PipRules.homeCorner(liveShown(), Prefs(this).liveOnHome)
+
+    /** Live TV on Home as Home's pages were last made for it ([followLiveOnHome]). */
+    private var appliedLiveOnHome: Boolean? = null
+
+    /**
+     * Settings › Picture-in-picture › Live TV on Home changed (here, or in the player's settings): Home's layout (and a
+     * service's page, which is Home's) goes, each keeping its place, and the page shown is made again at once for the
+     * new layout, on the row and cards the viewer was on. Nothing starts playing: off, the picture already stopped
+     * ([PipRules.stopsAfterChange]); on, Recent channels comes back until a channel is left playing for Home.
+     */
+    private fun followLiveOnHome() {
+        val on = Prefs(this).liveOnHome
+        val before = appliedLiveOnHome
+        appliedLiveOnHome = on
+        if (before == null || before == on) return
+        vodPages.remakeHomeLayouts()
+        if (picker == null && vodPages.isVodTab(rail.selected) && rail.selected != NavRail.Tab.LIVE) vodPages.show(rail.selected, service, studio)
+    }
+
     /** The rail's circle: the picture decoded for it, and for which profile and picture stamp. */
     private var railPicture: android.graphics.Bitmap? = null
     private var railPictureKey: String? = null
@@ -998,7 +1024,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (rail.selected == NavRail.Tab.LIVE) {
             showTab(NavRail.Tab.LIVE)
         } else if (pipBack) {
-            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected), Prefs(this).liveOnHome) && Prefs(this).pipKeep && live.keepAgain()
             if (back) showPip(fresh = false, muted = pipUnderPickerMuted) else placeVideo(null, 0f, false)
         }
         rail.focusProfile()
@@ -1269,9 +1295,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // Live TV, as leaving it always did.
             val to = pipPageOf(tab)
             val keep = if (from == NavRail.Tab.LIVE) {
-                live.leave(PipRules.keepOnLeavingLive(Prefs(this).pipKeep, to, playing = player.currentKey != null, multiview = live.multiviewActive, paused = player.paused))
+                val prefs = Prefs(this)
+                live.leave(PipRules.keepOnLeavingLive(prefs.pipKeep, to, playing = player.currentKey != null, multiview = live.multiviewActive, paused = player.paused, liveOnHome = prefs.liveOnHome))
             } else {
-                (pipOn && PipRules.whenGoingTo(to) == PipRules.Move.KEEP).also { if (pipOn && !it) stopPip(closed = false) }
+                (pipOn && PipRules.whenGoingTo(to, Prefs(this).liveOnHome) == PipRules.Move.KEEP).also { if (pipOn && !it) stopPip(closed = false) }
             }
             if (keep) showPip(fresh = from == NavRail.Tab.LIVE) else placeVideo(null, 0f, false)
         }

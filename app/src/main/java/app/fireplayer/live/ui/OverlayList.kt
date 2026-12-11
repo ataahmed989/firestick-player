@@ -170,6 +170,8 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
     /** The widest digit in the numbers' face (measured once). */
     private val digitW = FloatArray(10).also { numberPaint.getTextWidths("0123456789", it) }.max()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** The selected row's sky rim (Icy Mist + Sky Rim). */
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(2f) }
     private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = t.dpf(LiveWidths.OV_CHEVRON_STROKE)
@@ -413,6 +415,10 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
                 rect.set(padX, pt + pillInset, w - padX, pt + rowH - pillInset)
                 fill.color = t.focusFill
                 canvas.drawRoundRect(rect, pillRadius, pillRadius, fill)
+                val half = rimPaint.strokeWidth / 2f
+                rimPaint.color = t.focusRim
+                rect.inset(half, half)
+                canvas.drawRoundRect(rect, pillRadius - half, pillRadius - half, rimPaint)
             }
             val first = (scrollY / rowH).toInt().coerceAtLeast(0)
             val last = (ceil((scrollY + bottom - rowsTop) / rowH).toInt() - 1).coerceAtMost(n - 1)
@@ -459,7 +465,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         val k = rows[r]
         val head = k == OverlayRules.Row.HEAD_OPEN || k == OverlayRules.Row.HEAD_FOLDED
         val onPill = active && r == focus
-        val color = if (onPill || r == mark || (head && r == markHead)) t.accent else t.text
+        val color = if (onPill) t.textDark else if (r == mark || (head && r == markHead)) t.accent else t.text
         val cy = top + rowH / 2
         if (head) {
             // The arrow before a heading's name (All playlists, a playlist): down while it's open, right while folded.
@@ -492,7 +498,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         val x = rowX()
         // The number and the logo: centred in the row (and so in the white pill), the number in its own column.
         val lcy = top + rowH / 2
-        numberPaint.color = if (onPill) t.accent else t.text
+        numberPaint.color = if (onPill) t.textDark else t.text
         canvas.drawText(numbers[r], x + numberW / 2, baseline(lcy, numberPaint), numberPaint)
 
         val lx = x + numberW + gap
@@ -512,7 +518,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         var nameEnd = nx + ownRoom
         if (r != marqueeRow) {
             namePaint.typeface = t.regular
-            namePaint.color = if (onPill || playing) t.accent else t.text
+            namePaint.color = if (onPill) t.textDark else if (playing) t.accent else t.text
             val name = names[r] ?: TextUtils.ellipsize(ch.name, namePaint, ownRoom, TextUtils.TruncateAt.END)
                 .also { names[r] = it; nameW[r] = namePaint.measureText(it, 0, it.length) }
             canvas.drawText(name, 0, name.length, nx, baseline(nameCy, namePaint), namePaint)
@@ -536,7 +542,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
             subs[r] = TextUtils.ellipsize(words, subPaint, room, TextUtils.TruncateAt.END)
         }
         subPaint.color = when {
-            onPill -> t.accent
+            onPill -> t.textDark
             p == null -> LiveWidths.OV_TEXT_DIM
             else -> t.textMuted
         }

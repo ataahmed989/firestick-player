@@ -561,7 +561,7 @@ class TitlePage(
         val callout = Callouts.choose(details, filmWatched, { r?.isEpisodeWatched(it) == true }, target, now)
         // TMDB's overview once it's there, else Cinemeta's (a story shown is never blanked); new words fade in.
         val story = TitleRules.story(details).ifEmpty { header.storyShown }
-        header.show(TitleRules.facts(details), callout?.let { TitleRules.calloutText(it, year) }, story)
+        header.show(TitleRules.factList(details), callout?.let { TitleRules.calloutText(it, year) }, story)
         if (mode == TitleMode.NAME) header.showName(details.title.name)
         if (isShow) refreshSeasons()
         lookUpSources(shown.enabled, shown.restart)
@@ -1397,7 +1397,7 @@ class TitlePage(
         val i = episodes.focusedIndex()
         val ep = shownEpisodes.getOrNull(i) ?: return@Runnable
         val now = System.currentTimeMillis()
-        val facts = TitleRules.episodeFacts(ep, host.repo?.positionOf(ep), now, thisYear())
+        val facts = TitleRules.episodeFactList(ep, host.repo?.positionOf(ep), now, thisYear())
         val overview = ep.overview?.takeIf { it.isNotBlank() } ?: header.storyShown
         header.follow(facts, overview)
     }

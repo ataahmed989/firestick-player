@@ -149,6 +149,7 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
         // Stable IDs for Android focus navigation inside each row.
         listOf(btnPlay, btnGoLive, guideButton, btnHistory, btnCaptions, btnFavorite).forEach { if (it.id == View.NO_ID) it.id = generateViewId() }
         buildMoreRow()
+        app.fireplayer.ui.ExtraRowFit.attach(moreRow)
         // Each of the two rows that swap holds all its selected button draws (glow, shadow, growth): fading as a whole,
         // a row would otherwise cut them off flat at its edge until the fade ends.
         val button = resources.getDimensionPixelSize(R.dimen.player_main_button)
@@ -524,8 +525,9 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
     fun showMoreRow(focus: View? = null, animate: Boolean = true) {
         val changed = !moreShown
         moreShown = true
+        app.fireplayer.ui.ExtraRowFit.fit(moreRow)
         swapRows(show = moreRow, hide = mainRow, showArrow = arrowUp, hideArrow = arrowDown, up = true, animate = animate && changed)
-        val target = focus ?: moreItems.values.firstOrNull { it.view.isFocusable }?.view ?: return
+        val target = focus ?: moreItems.values.firstOrNull { it.view.isFocusable && it.view.visibility == View.VISIBLE }?.view ?: return
         target.requestFocus()
         // The row glides in with its button already selected (no second change inside the fade).
         if (animate && changed && target.isFocused) Tokens.settleFocus(target, MORE_GROW, null)

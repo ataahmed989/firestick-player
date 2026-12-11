@@ -323,7 +323,7 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
             else -> 0x12FFFFFF
         }
         val rim = when {
-            focused -> accent
+            focused -> color(R.color.focus_rim)
             chosen -> ACCENT_RIM
             else -> 0x1FFFFFFF
         }

@@ -21,8 +21,19 @@ object PipRules {
     /** The app's pages (the rail's tabs). */
     enum class Page { SEARCH, HOME, MOVIES, TV_SHOWS, MY_LIST, LIVE, SETTINGS }
 
-    /** Whether [page] shows the live picture. */
-    fun keepsPicture(page: Page): Boolean = page == Page.HOME || page == Page.SEARCH
+    /**
+     * Whether [page] shows the live picture: Search always, Home (and a service's page, which is Home's layout) only
+     * while Settings › Picture-in-picture › Live TV on Home is on ([liveOnHome]).
+     */
+    fun keepsPicture(page: Page, liveOnHome: Boolean = HOME_DEFAULT): Boolean =
+        page == Page.SEARCH || (page == Page.HOME && liveOnHome)
+
+    /**
+     * Home's top right: Recent channels, or the live picture in its place. Only where Live TV can be reached
+     * ([liveShown]: not a kids profile's hidden Live TV) and Live TV on Home is on; off, Home lays out as Movies does
+     * (its banner across the page, scrolling with it) and nothing live plays there.
+     */
+    fun homeCorner(liveShown: Boolean, liveOnHome: Boolean): Boolean = liveShown && liveOnHome
 
     /**
      * Leaving Live TV for [to]: whether the channel carries on there in the picture. Only with the setting on
@@ -31,8 +42,9 @@ object PipRules {
      * still in the corner with nothing there to start it again (the strip has no Play, and Play/Pause isn't Home's),
      * so it stops, remembered, as leaving Live TV always did.
      */
-    fun keepOnLeavingLive(enabled: Boolean, to: Page, playing: Boolean, multiview: Boolean, paused: Boolean): Boolean =
-        enabled && playing && !paused && !multiview && keepsPicture(to)
+    fun keepOnLeavingLive(
+        enabled: Boolean, to: Page, playing: Boolean, multiview: Boolean, paused: Boolean, liveOnHome: Boolean = HOME_DEFAULT,
+    ): Boolean = enabled && playing && !paused && !multiview && keepsPicture(to, liveOnHome)
 
     /** What the picture does as the viewer goes to another page while it plays. */
     enum class Move {
@@ -44,9 +56,9 @@ object PipRules {
         LIVE,
     }
 
-    fun whenGoingTo(to: Page): Move = when {
+    fun whenGoingTo(to: Page, liveOnHome: Boolean = HOME_DEFAULT): Move = when {
         to == Page.LIVE -> Move.LIVE
-        keepsPicture(to) -> Move.KEEP
+        keepsPicture(to, liveOnHome) -> Move.KEEP
         else -> Move.STOP
     }
 
@@ -123,7 +135,18 @@ object PipRules {
     /** The picture starts with its sound off when Settings › Picture-in-picture › Start with sound is off. */
     fun mutedAtStart(startWithSound: Boolean): Boolean = !startWithSound
 
+    /**
+     * A setting changed while the picture plays on [page]: whether it stops now. Off, Keep live TV playing stops it
+     * anywhere ([keep]); Live TV on Home off stops it on Home only (Search keeps it). Nothing else is touched: a channel
+     * on Live TV itself, or in the player, isn't the picture's.
+     */
+    fun stopsAfterChange(pipOn: Boolean, page: Page, keep: Boolean, liveOnHome: Boolean): Boolean =
+        pipOn && (!keep || !keepsPicture(page, liveOnHome))
+
     // Settings › Picture-in-picture: its rows and their defaults.
+    /** Home's top right (Recent channels, or the live picture in their place): on, as it always was. */
+    const val HOME_LABEL = "Live TV on Home"
+    const val HOME_DEFAULT = true
     const val KEEP_LABEL = "Keep live TV playing on Home and Search"
     const val SOUND_LABEL = "Start with sound"
     const val KEEP_DEFAULT = true

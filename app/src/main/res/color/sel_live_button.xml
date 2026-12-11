@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Live TV controls: blue icon and text on the white selected button (design-layout focus rule); white otherwise. -->
+<!-- Live TV controls: dark icon and text on the icy selected button (Icy Mist + Sky Rim); white otherwise. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="@color/accent" />
+    <item android:state_focused="true" android:color="@color/text_dark" />
     <item android:color="@color/text" />
 </selector>

@@ -32,7 +32,7 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     PICTURE_IN_PICTURE(
         "Picture-in-picture",
         R.drawable.ic_pip,
-        listOf(app.fireplayer.live.ui.PipRules.KEEP_LABEL, app.fireplayer.live.ui.PipRules.SOUND_LABEL),
+        listOf(app.fireplayer.live.ui.PipRules.HOME_LABEL, app.fireplayer.live.ui.PipRules.KEEP_LABEL, app.fireplayer.live.ui.PipRules.SOUND_LABEL),
     ),
     PLAYBACK(
         "Playback",

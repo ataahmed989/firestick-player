@@ -112,7 +112,43 @@ class PipRulesTest {
             listOf(SettingsCategory.PICTURE_IN_PICTURE),
             SettingsCategory.entries.filter { PipRules.KEEP_LABEL in it.settings },
         )
-        assertEquals(listOf(PipRules.KEEP_LABEL, PipRules.SOUND_LABEL), SettingsCategory.PICTURE_IN_PICTURE.settings)
+        assertEquals(listOf(PipRules.HOME_LABEL, PipRules.KEEP_LABEL, PipRules.SOUND_LABEL), SettingsCategory.PICTURE_IN_PICTURE.settings)
         assertEquals("Picture-in-picture", SettingsCategory.PICTURE_IN_PICTURE.title)
+    }
+
+    // ---- Settings › Picture-in-picture › Live TV on Home ---------------------------------------------------------
+
+    @Test fun liveTvOnHomeIsOnByDefaultAsItAlwaysWas() {
+        assertTrue(PipRules.HOME_DEFAULT)
+        assertTrue(PipRules.homeCorner(liveShown = true, liveOnHome = PipRules.HOME_DEFAULT))
+        assertEquals(listOf(Page.SEARCH, Page.HOME), Page.entries.filter { PipRules.keepsPicture(it, liveOnHome = true) })
+    }
+
+    @Test fun offHomeShowsNeitherRecentChannelsNorThePictureButSearchKeepsIt() {
+        assertFalse(PipRules.homeCorner(liveShown = true, liveOnHome = false))
+        assertEquals(listOf(Page.SEARCH), Page.entries.filter { PipRules.keepsPicture(it, liveOnHome = false) })
+        // A kids profile's hidden Live TV has no corner either way.
+        assertFalse(PipRules.homeCorner(liveShown = false, liveOnHome = true))
+    }
+
+    @Test fun offLeavingLiveTvForHomeStopsTheChannelNoHiddenPlayerOnHome() {
+        assertFalse(PipRules.keepOnLeavingLive(enabled = true, to = Page.HOME, playing = true, multiview = false, paused = false, liveOnHome = false))
+        assertTrue(PipRules.keepOnLeavingLive(enabled = true, to = Page.SEARCH, playing = true, multiview = false, paused = false, liveOnHome = false))
+        assertEquals(Move.STOP, PipRules.whenGoingTo(Page.HOME, liveOnHome = false))
+        assertEquals(Move.KEEP, PipRules.whenGoingTo(Page.SEARCH, liveOnHome = false))
+        assertEquals(Move.LIVE, PipRules.whenGoingTo(Page.LIVE, liveOnHome = false))
+    }
+
+    @Test fun switchingOffStopsOnlyThePictureOnHome() {
+        // The picture on Home stops; on Search it carries on; nothing is stopped where no picture plays (Live TV's own
+        // channel, the player's).
+        assertTrue(PipRules.stopsAfterChange(pipOn = true, page = Page.HOME, keep = true, liveOnHome = false))
+        assertFalse(PipRules.stopsAfterChange(pipOn = true, page = Page.SEARCH, keep = true, liveOnHome = false))
+        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.LIVE, keep = true, liveOnHome = false))
+        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.HOME, keep = false, liveOnHome = false))
+        // Switching it on never starts anything, and stops nothing.
+        assertFalse(PipRules.stopsAfterChange(pipOn = true, page = Page.HOME, keep = true, liveOnHome = true))
+        // Keep live TV playing off stops it anywhere, as before.
+        assertTrue(PipRules.stopsAfterChange(pipOn = true, page = Page.SEARCH, keep = false, liveOnHome = true))
     }
 }

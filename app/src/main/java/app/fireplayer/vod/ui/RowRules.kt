@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.ui.InfoPods
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Source
 import app.fireplayer.vod.Title
@@ -201,4 +202,19 @@ internal object RowRules {
         title.imdbRating?.takeIf { it.isNotBlank() }?.let { "★ $it" },
         title.runtime?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
+
+    /**
+     * The header's facts ([facts]) as info pods ([InfoPods]), the parts that exist, in the same order: the caption's
+     * own parts ("S2 E5", "12m left"), the year, the two genres together in one ("Drama, Crime"), the rating (a star and
+     * "8.4"), the length.
+     */
+    fun factList(title: Title, caption: String?): List<InfoPods.Fact> {
+        val out = ArrayList<InfoPods.Fact>()
+        caption?.let { out += InfoPods.Fact.of(it) }
+        title.year?.takeIf { it.isNotBlank() }?.let { out += InfoPods.Fact(it) }
+        title.genres.filter { it.isNotBlank() }.take(2).joinToString(", ").takeIf { it.isNotEmpty() }?.let { out += InfoPods.Fact(it) }
+        title.imdbRating?.takeIf { it.isNotBlank() }?.let { out += InfoPods.Fact(it, star = true) }
+        title.runtime?.takeIf { it.isNotBlank() }?.let { out += InfoPods.Fact(it) }
+        return out
+    }
 }

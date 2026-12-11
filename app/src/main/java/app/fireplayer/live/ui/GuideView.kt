@@ -213,6 +213,9 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
     private val headerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.regular; textSize = t.dpf(14f) * fontScale(); color = t.text }
     private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.semibold; textSize = t.dpf(14f) * fontScale(); color = t.accent }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** The focused programme's sky rim (Icy Mist + Sky Rim). */
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(FOCUS_RIM_DP) }
+    private val rimBox = RectF()
     /**
      * Glass look: a programme cell, the cell the focus rests on while the column has it, and a row still loading.
      * Each is drawn once for the rows' height and stamped per cell ([GlassPatch]): nothing per frame but the stamps.
@@ -1065,11 +1068,15 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         val radius = cellRadius()
         canvas.save()
         canvas.clipRect(channelW, headerH, width.toFloat(), rowsBottom)
-        // Fading in or out with the focus: the highlight and the blue titles on it at that strength.
+        // Fading in or out with the focus: the icy highlight, its sky rim and the dark titles on it at that strength.
         fill.color = GuideCells.faded(t.focusFill, focusLevel)
         canvas.drawRoundRect(highlight, radius, radius, fill)
+        val half = rim.strokeWidth / 2f
+        rim.color = GuideCells.faded(t.focusRim, focusLevel)
+        rimBox.set(highlight.left + half, highlight.top + half, highlight.right - half, highlight.bottom - half)
+        canvas.drawRoundRect(rimBox, radius - half, radius - half, rim)
         canvas.clipRect(highlight)
-        textPaint.color = GuideCells.faded(t.accent, focusLevel)
+        textPaint.color = GuideCells.faded(t.textDark, focusLevel)
         val from = overFrom
         if (from != null && glide.moving) {
             textPaint.typeface = t.regular
@@ -1172,3 +1179,6 @@ object GuideFocus {
         else -> 0
     }
 }
+
+/** The focused programme's sky rim, as wide as a selected row's. */
+private const val FOCUS_RIM_DP = 2f

@@ -240,10 +240,10 @@ class VodSizesTest {
         assertEquals(24f, VodSizes.HEADER_INSET)
         assertEquals(VodSizes.HEADER_INSET, VodSizes.HEADER_TOP)
         assertEquals(VodSizes.HEADER_INSET, VodSizes.HEADER_BUTTONS_BOTTOM)
-        // The block: the title's box (24..76), the facts (83..98), two lines of story (103..138.2).
+        // The block: the title's box (24..76), the facts' pods (80..100), two lines of story (104..139.2).
         near(35.2f, VodSizes.headerStoryH(), 0.001f)
-        near(114.2f, VodSizes.headerWordsH(), 0.001f)
-        near(138.2f, VodSizes.headerWordsEnd(), 0.001f)
+        near(115.2f, VodSizes.headerWordsH(), 0.001f)
+        near(139.2f, VodSizes.headerWordsEnd(), 0.001f)
         // The buttons (170..204) at the bottom left, clear of it, and above the dots (214..219).
         assertEquals(170f, VodSizes.headerButtonsTop())
         assertTrue(VodSizes.headerButtonsTop() - VodSizes.headerWordsEnd() >= 16f)

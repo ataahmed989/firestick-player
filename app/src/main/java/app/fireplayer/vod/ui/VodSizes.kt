@@ -266,6 +266,14 @@ internal object VodSizes {
 
     /** The clock's fixed width beside the page's name, and the gap before it. */
     const val CLOCK_W = 300f
+    /**
+     * The clock's pill floating at the top right of every page: its height, its top, the room each side of the time,
+     * and the widest time it shows (its fixed width, so a new minute only redraws it).
+     */
+    const val CLOCK_PILL_H = 26f
+    const val CLOCK_PILL_TOP = 10f
+    const val CLOCK_PILL_PAD_X = 12f
+    const val CLOCK_WIDEST = "Wed, Sep 28 · 12:59 PM"
     const val CLOCK_GAP = 14f
 
     // The banner's words (tuning round 1): at the top left the title's box (its logo, or its name where it has none),
@@ -304,8 +312,20 @@ internal object VodSizes {
     const val HEADER_STORY_MAX = 400f
     const val HEADER_CLEAR = 172f
     const val HEADER_STORY_LINES = 2
-    const val HEADER_FACTS_GAP = 7f
-    const val HEADER_STORY_GAP = 5f
+    /**
+     * 4 dp between the title's box and the pods, and between the pods and the story (the line of facts had 7 and 5):
+     * the pods' capsules bring their own room, and the words' block stays no taller than it was, so it still moves
+     * clear of a first row of posters' cut ([headerWordsShift]).
+     */
+    const val HEADER_FACTS_GAP = 4f
+    /**
+     * The banner's facts as rounded info pods under the title ([app.fireplayer.ui.InfoPods], as the title page's, a
+     * size smaller as the banner's words are): 20 dp tall, 12 sp words in the body text's colour (a rating's star in it
+     * too), 9 dp from the pods' round ends, 6 dp apart; the star 11 dp across, 3 dp from its number.
+     */
+    const val HEADER_PODS_H = 20f
+    val HEADER_PODS = app.fireplayer.ui.InfoPods.Spec(TextStyle(12f), height = HEADER_PODS_H, pad = 9f, gap = 6f, star = 11f, starGap = 3f)
+    const val HEADER_STORY_GAP = 4f
     /** The banner's Watch now and Details, at the bottom left: this far up, this tall, and their pill's own sizes. */
     const val HEADER_BUTTONS_BOTTOM = 24f
     const val HEADER_BUTTON_H = 34f
@@ -462,6 +482,10 @@ internal object VodSizes {
      * ([HEADER_SHADE_ALPHAS]).
      */
     const val BANNER_FADE_LEFT_TO = 0.40f
+    /** The borderless banner's picture eased to clear over its last 30% of height (it melts into the page). */
+    const val BANNER_FADE_BOTTOM = 0.30f
+    /** ...and over its last 12% of width beside Home's window (Recent channels or the live picture). */
+    const val BANNER_FADE_RIGHT = 0.12f
     /**
      * The banner's shading, drawn over the picture in the glass style's window colour, in two layers that both ease out
      * to nothing (no flat rectangle, no line where either ends):
@@ -1040,8 +1064,8 @@ internal object VodSizes {
     /** The story's box: its lines with their gaps (Figtree's line is 1.2 x its size). */
     fun headerStoryH(): Float = HEADER_STORY_LINES * (STORY.lineSp + STORY.lineGap)
 
-    /** The words' block: the title's box, the facts line and the story, with the gaps between. */
-    fun headerWordsH(): Float = HEADER_TITLE_H + HEADER_FACTS_GAP + FACTS.lineSp + HEADER_STORY_GAP + headerStoryH()
+    /** The words' block: the title's box, the facts' pods and the story, with the gaps between. */
+    fun headerWordsH(): Float = HEADER_TITLE_H + HEADER_FACTS_GAP + HEADER_PODS_H + HEADER_STORY_GAP + headerStoryH()
 
     /** Where the words end (the story's last line), down from the card's top. */
     fun headerWordsEnd(): Float = HEADER_TOP + headerWordsH()

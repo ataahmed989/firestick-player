@@ -141,13 +141,22 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         val corner = if (pod) height / 2f else radius
         paint.color = when {
-            (isFocused || chosen) && !counting -> Color.WHITE
+            (isFocused || chosen) && !counting -> FOCUS_FILL
             counting -> PALE_COUNTING
             else -> PALE
         }
         val plain = !isFocused && !chosen && !counting
         // On glass, the glass itself shows plain or selected (glossy white, blue ring), the same on every button.
         if (!(glass && (plain || isFocused))) canvas.drawRoundRect(rect, corner, corner, paint)
+        // Without the glass look the selected pill has the sky rim too (on glass, the glass draws it).
+        if (!glass && isFocused && !counting) {
+            val ring = 2 * density
+            ringPaint.strokeWidth = ring
+            ringPaint.color = RIM
+            rect.inset(ring / 2, ring / 2)
+            canvas.drawRoundRect(rect, corner - ring / 2, corner - ring / 2, ringPaint)
+            rect.set(0f, 0f, width.toFloat(), height.toFloat())
+        }
         val progress = if (counting) countdown?.invoke()?.coerceIn(0f, 1f) ?: 0f else 0f
         if (progress > 0f) {
             // The same rounded shape in white, cut off straight where the count has got to. Drawn as one smoothed
@@ -187,14 +196,14 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
             paint.shader = null
         }
         if (isFocused || chosen) {
-            // The blue ring and its soft glow, as on the other selected glass buttons.
+            // The sky ring and its soft glow, as on the other selected glass buttons.
             val ring = 2 * density
             ringPaint.strokeWidth = 4 * density
             ringPaint.color = GLOW
             rect.set(-ring, -ring, width + ring, height + ring)
             canvas.drawRoundRect(rect, corner + ring, corner + ring, ringPaint)
             ringPaint.strokeWidth = ring
-            ringPaint.color = ACCENT
+            ringPaint.color = RIM
             rect.set(ring / 2, ring / 2, width - ring / 2, height - ring / 2)
             canvas.drawRoundRect(rect, corner - ring / 2, corner - ring / 2, ringPaint)
         }
@@ -230,8 +239,10 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         // Light enough for the dark text, see-through enough to show the white filling it.
         const val PALE_COUNTING = 0xB3A6A6A6.toInt()
         const val DARK = 0xFF141414.toInt()
-        const val ACCENT = 0xFF3D8BFF.toInt()
-        const val GLOW = 0x403D8BFF
+        // Icy Mist + Sky Rim (R.color.focus_fill, R.color.focus_rim): the selected pill and its ring.
+        const val FOCUS_FILL = 0xFFDFEBFA.toInt()
+        const val RIM = 0xFF5AACF7.toInt()
+        const val GLOW = 0x405AACF7
         // The glossy white of a selected glass button, top to bottom.
         val GLOSS = intArrayOf(0xFAFFFFFF.toInt(), 0xF0F2F5FF.toInt(), 0xE6DCE6FF.toInt())
         val GLOSS_STOPS = floatArrayOf(0f, 0.55f, 1f)

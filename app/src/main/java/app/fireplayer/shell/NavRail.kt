@@ -31,6 +31,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import app.fireplayer.R
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.GlassBackdrop
@@ -163,8 +164,15 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     private val markSmall = Matrix()
     private var markIsSmall = false
 
-    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.focusFill }
-    private val whiteAlpha = Color.alpha(t.focusFill)
+    private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.whiteFill }
+    private val whiteAlpha = Color.alpha(t.whiteFill)
+    /**
+     * The widened rail's tab is Icy Mist + Sky Rim (dark words and icon); the collapsed rail's stays white with the blue
+     * icon. The fill and rim follow the widening; the words' colour turns at its middle ([focusDark]).
+     */
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(TAB_RIM_DP); color = t.focusRim }
+    private val rimBox = RectF()
+    private var focusDark = false
     private val whiteRadius = t.dpf(RailShape.TAB_RADIUS_DP)
     private val tabBox = RectF()
     private val surface = Surface()
@@ -220,11 +228,28 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         setSelected(Tab.LIVE)
     }
 
-    /** A tab's words and icon: blue while focused or chosen. */
-    private fun rowColors() = ColorStateList(
+    /** A tab's words and icon: blue while chosen; while focused blue on the collapsed rail, dark on the widened one. */
+    private fun rowColors(dark: Boolean = focusDark) = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-        intArrayOf(t.accent, t.accent, t.text),
+        intArrayOf(if (dark) t.textDark else t.accent, t.accent, t.text),
     )
+
+    /** The focused tab's words and icons dark from the widening's middle on, blue before it (only when that changes). */
+    private fun tintFocus(wide: Float) {
+        val dark = wide >= 0.5f
+        if (dark == focusDark) return
+        focusDark = dark
+        val colors = rowColors(dark)
+        for (row in rows) {
+            when (row) {
+                is TabRow -> {
+                    row.label.setTextColor(colors)
+                    if (row.service == null && row.tinted) row.icon.imageTintList = colors
+                }
+                is ProfileRow -> row.name.setTextColor(colors)
+            }
+        }
+    }
 
     private fun item(tab: Tab): TabRow {
         val colors = rowColors()
@@ -246,6 +271,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
                 if (!tab.isService) imageTintList = colors
                 isDuplicateParentStateEnabled = true
             }
+            tinted = !tab.isService
             this.label = label
             addView(icon, LayoutParams(t.dp(22), t.dp(22)))
             addView(label, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = t.dp(14) })
@@ -275,6 +301,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         lateinit var label: TextView
         /** A service's tab: its resting icon, and its dark one for the light highlight while the tab holds focus. */
         var service: ServiceTab? = null
+        /** Its icon takes the tabs' colours (a service's keeps its own). */
+        var tinted = false
         private var shownIcon = 0
 
         /**
@@ -607,6 +635,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         ruleShare = edge
         filmShare = RailShape.filmAlpha(wide)
 
+        tintFocus(wide)
         val alpha = RailShape.labelAlpha(wide)
         if (alpha != wordsAlpha) {
             wordsAlpha = alpha
@@ -646,14 +675,23 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        // The chosen tab's white, from where the tabs begin to where they end just now: it grows with the rail.
+        // The chosen tab's white, from where the tabs begin to where they end just now: it grows with the rail, and
+        // turns to icy mist with a sky rim as it widens (the collapsed rail's stays white).
+        val wide = widen.value
         for (i in rows.indices) {
             val share = glow[i]
             if (share <= 0f) continue
             val row = rows[i]
+            white.color = ColorUtils.blendARGB(t.whiteFill, t.focusFill, wide)
             white.alpha = (whiteAlpha * share).toInt()
             tabBox.set(tabsLeft, row.top.toFloat(), tabsRight, row.bottom.toFloat())
             canvas.drawRoundRect(tabBox, whiteRadius, whiteRadius, white)
+            if (wide > 0f) {
+                val half = rimPaint.strokeWidth / 2f
+                rimPaint.alpha = (255 * share * wide).toInt()
+                rimBox.set(tabBox.left + half, tabBox.top + half, tabBox.right - half, tabBox.bottom - half)
+                canvas.drawRoundRect(rimBox, whiteRadius - half, whiteRadius - half, rimPaint)
+            }
         }
         // The mark, the icons and the labels: moved to the tabs' place, and cut at the window's edges, so a label
         // comes into view as the edge passes it.
@@ -1169,6 +1207,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         private const val CIRCLE_DP = 28
         private const val NAME_LIFT_DP = 7f
         private const val SUB_DROP_DP = 9f
+        /** The widened tab's sky rim. */
+        private const val TAB_RIM_DP = 2f
         /** "Switch profile": on the selected row's white, the dark words' colour at the strength a held row's detail line has. */
         private val SUB_INK = ((Tokens.HOLD_DETAIL_ALPHA * 255).toInt() shl 24) or 0x111315
     }
