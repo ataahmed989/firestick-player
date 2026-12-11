@@ -1,8 +1,8 @@
 # R8 experiment: minify and resource shrinking (11 Dec)
 
 **Status: an experiment on branch `claude/r8-experiment` (4b647a0, test build 1.0.466), from `main` at d85c797 (release
-1.0.464). Not merged. It follows the audit in `docs/next/r8-audit-2026-12-10.md`, which is on `claude/memory-cleanup`
-(574ff00), not on main.**
+1.0.464). Not merged. Compared on the TV with 1.0.464, then with 1.0.469 (unchanged main) in "Matched comparisons". It
+follows the audit in `docs/next/r8-audit-2026-12-10.md`, which is on `claude/memory-cleanup` (574ff00), not on main.**
 
 ## Switches
 Each stage has its own switch in `gradle.properties`. All four are `true` in this build. To turn one off for a single
@@ -157,8 +157,8 @@ Seen working on 1.0.466:
   line. The setting was left Off.
 - **Picture subtitles as text (ML Kit).** Lines were read: "Picture subtitle read as text 767 ms after it was due".
   - The reader loaded in 3,728, 2,623 and 2,328 ms (1.0.464: 1,542–2,904 ms).
-  - 8 lines ended unread right after film starts and jumps, against 1 on 1.0.464.
-  - The positions weren't matched, so this difference needs a controlled A/B before it counts either way.
+  - 8 lines ended unread right after film starts and jumps, against 1 on 1.0.464. The positions weren't matched; the
+    matched comparison below finds no difference.
 - **Sources, Settings and Continue Watching.**
   - Sources: the row and its page opened, and a copy was picked from it.
   - Settings: the page and its Playback panel.
@@ -180,11 +180,76 @@ R8 renames classes, so log lines that print a class name show the short name:
 
 To turn them back, run `retrace` with this build's `mapping.txt`, from the CI artifact `FirePlayer-466-r8`.
 
+## Matched comparisons with unchanged main (10–11 Dec, night, TV idle)
+1.0.466 against 1.0.469: unchanged main (d85c797), built by CI with the release key and a higher versionCode, so it
+could go on over the newer builds with `adb install -r`. Both were compiled at install (speed-profile) and kept the
+app's data. Same film copy, same positions, same subtitle track, same walk.
+
+### Picture subtitles as text
+The film's English SDH PGS track, the same minutes, two cycles per build. Each cycle: FirePlayer stopped, then the
+film resumed from Glass Home's row at 2:14:59, in a new process with the reader not yet loaded, for 75 s. Then a jump
+to 2:19:59, where the running reader had read nothing yet, for 75 s.
+
+| Build, cycle | Reader loaded | After the start: late | After the start: unread | Running reader: late / unread |
+|---|---|---|---|---|
+| 1.0.466 (R8), 1 | 1,459 ms | 1 (1,688 ms) | 1 (2,091 ms) | 0 / 0 |
+| 1.0.466 (R8), 2 | 3,056 ms | 1 (1,478 ms) | 1 (2,072 ms) | 0 / 0 |
+| 1.0.469 (main), 1 | 2,587 ms | 1 (1,617 ms) | 1 (2,100 ms) | 0 / 0 |
+| 1.0.469 (main), 2 | 1,732 ms | 0 | 2 (2,095, 1,998 ms) | 0 / 0 |
+
+- Both builds lose or delay the first one or two lines after a start. Those lines are due while the reader is still
+  loading (1.5–3.1 s), and that is the same with and without R8.
+- With the reader running, every line was on time on both builds.
+- So it isn't an R8 regression, and nothing was changed. The earlier 8 unread lines came from where the film was
+  started and jumped.
+
+### Glass Home's Continue Watching row
+Checked on 1.0.466 through the row itself, on 10 Dec:
+- the row listed FirePlayer's cards, Avatar first;
+- OK on Avatar resumed it at its saved point;
+- after the film was left at a new point, the row showed that point.
+
+1.0.469 behaved the same in its subtitle cycles: OK on the row's Avatar card resumed at the saved 2:14:59 each time.
+
+### Start, memory and navigation: two walks each
+The walk from "On the TV", twice per build: a cold start, Home, the title page five times (once with Sources), then
+60 s of the film from 2:14:59, and back.
+
+| | 1.0.466 (R8), a | 1.0.466 (R8), b | 1.0.469 (main), a | 1.0.469 (main), b |
+|---|---|---|---|---|
+| Cold start, TotalTime / WaitTime (ms) | 813 / 821 | 741 / 760 | 1,007 / 1,023 | 864 / 879 |
+| CPU in the first 20 s, all / main thread (s) | 3.50 / 0.86 | 3.38 / 0.85 | 4.01 / 0.96 | 3.87 / 0.90 |
+| RSS after the cold start (MB) | 135 | 139 | 162 | 161 |
+| PSS at Home (of it, code) | 108.5 (17.7) | 118.3 (21.4) | 132.1 (21.9) | 143.5 (32.4) |
+| PSS on the title page, first open | 182.5 | 181.3 | 138.1 | 154.9 |
+| PSS on it again, after Sources | 154.9 | 159.3 | 155.6 | 172.5 |
+| PSS at Home after four title pages | 180.0 | 184.2 | 182.3 | 198.4 |
+| PSS on the title page after play | 133.4 | 139.7 | 151.0 | 155.7 |
+| PSS at Home at the end | 152.4 | 157.5 | 167.8 | 172.5 |
+| Janky frames, title page opens 1–5 | 26/32, 1/18, 2/18, 9/18, 1/18 | 5/31, 1/18, 2/18, 1/18, 1/18 | 5/31, 1/18, 2/18, 1/18, 1/18 | 5/29, 1/18, 7/19, 1/18, 1/18 |
+| Film: first picture (ms) | 2,180 | 2,185 | 2,381 | 2,095 |
+| Film buffer | 85 MiB, cut to 72 for low memory | 85 MiB | 85 MiB (cut to 59 just after the 60 s) | 85 MiB |
+| Loaded ahead, every 10 s (s) | 4.0, 8.1, 6.8, 7.3, 6.1, 6.0 | 3.6, 8.1, 8.8, 8.9, 8.1, 8.0 | 4.0, 8.2, 8.9, 8.7, 7.6, 8.0 | 6.2, 8.4, 8.8, 8.8, 8.3, 8.0 |
+| Dropped frames | 0 | 0 | 0 | 0 |
+| After 60 s of play: RSS / swap / free (MB) | 207 / 55 / 176 | 235 / 43 / 176 | 239 / 52 / 171 | 253 / 41 / 170 |
+| Leaving the player (ms) | 1,513 | 1,376 | 1,395 | 1,487 |
+| Apps Android stopped for memory | 9 | 0 | 7 | 0 |
+
+- **Memory: the gains held.** With R8, PSS was 14–35 MB lower at Home and 10–22 MB lower after play and at the end.
+  RSS after a cold start was 22–27 MB lower and after 60 s of play 4–46 MB lower. Code PSS was 17.7–21.4 MB against
+  21.9–32.4.
+- **One measure went the other way:** the title page's first open, 181–183 MB with R8 against 138–155 MB. Nearly all
+  of it is native memory (79–85 MB against 41–44). The reading is taken 5 s after the page opens, while its pictures
+  are still being decoded; 1.0.464's walk on 10 Dec read 203 MB there. Opened again after Sources, the page was 155–159
+  MB against 156–173. Not explained.
+- **Buffer: unchanged.** All four started at 85 MiB and loaded 8 s ahead. The two cuts came from Fire OS's low-memory
+  signals, as on any build. R8 walk a's cut came during play, so it had less ahead (6.0 s).
+- **Start: faster with R8.** Cold starts took 741–813 ms against 864–1,007 ms, with 0.4–0.6 s less CPU in the first
+  20 s.
+- **Title pages: not consistently worse.** A janky open came on both builds: R8 walk a's first and fourth, and main
+  walk b's third. R8 walk b and main walk a had the same janky counts at every open.
+- Sound: all four main starts and all of R8's chose the film's TrueHD 7.1 track.
+
 ### Not checked
-- **Glass Home's Continue Watching row.** On both builds, only Glass Home's apps row is on its first screen.
-  - `ContinueProvider` starts with the app, and the app would crash at start if R8 had broken it. It logs only
-    failures, and it logged none.
-  - Glass Home actually reading it wasn't seen.
-- **The ML Kit difference above.** Whether it is real isn't known.
-- **Title-page jank.** There was only one walk per build.
-- **A second walk on 1.0.464.** The TV won't take an older versionCode over a newer one without an uninstall.
+- Live TV and Multiview were compared once (above), not again.
+- Why the title page's first-open reading is higher with R8 (see above).
