@@ -110,6 +110,12 @@ class PacedVideoRenderer(
     private val renew = Hdr10PlusRenew()
     /** When the decoder was released at a jump for [renew] (elapsed realtime), until the next one is made; else 0. */
     private var renewingSinceMs = 0L
+    /**
+     * TEST BUILDS ONLY ([Hdr10PlusJumpSwitch]): when the last jump on the affected decoder was (elapsed realtime), until
+     * its first sample goes to the decoder; else 0. And how that jump went.
+     */
+    private var jumpSampleSinceMs = 0L
+    private var jumpHow = ""
 
     private val rendered = MediaCodecAdapter.OnFrameRenderedListener { _, _, nanoTime ->
         val periodNs = vsync.tvPeriodNs
@@ -177,6 +183,7 @@ class PacedVideoRenderer(
         super.onEnabled(joining, mayRenderStartOfStream)
         firstSent = false
         renewingSinceMs = 0L
+        jumpSampleSinceMs = 0L
     }
 
     /**
@@ -186,7 +193,13 @@ class PacedVideoRenderer(
      * instead where it can't be made yet (no surface).
      */
     override fun onPositionReset(positionUs: Long, joining: Boolean) {
-        val afresh = renew.jumped(decoder = codec != null, passing = plus.passing && hdr10Plus.why == Hdr10PlusWatch.PASS)
+        val wanted = renew.jumped(decoder = codec != null, passing = plus.passing && hdr10Plus.why == Hdr10PlusWatch.PASS)
+        // TEST BUILDS ONLY ([Hdr10PlusJumpSwitch]): read only at a jump where the decoder would be made afresh.
+        val afresh = wanted && Hdr10PlusJumpSwitch.afresh(wanted, Hdr10PlusJumpSwitch.read())
+        if (codec != null && renew.affected) {
+            jumpSampleSinceMs = SystemClock.elapsedRealtime()
+            jumpHow = Hdr10PlusJumpSwitch.how(wanted, afresh)
+        }
         if (afresh) {
             renewingSinceMs = SystemClock.elapsedRealtime()
             releaseCodec()
@@ -232,6 +245,7 @@ class PacedVideoRenderer(
         if (messageType == Renderer.MSG_SET_VIDEO_OUTPUT) {
             firstSent = false
             renewingSinceMs = 0L
+            jumpSampleSinceMs = 0L
         }
     }
 
@@ -270,6 +284,11 @@ class PacedVideoRenderer(
      * are never touched.
      */
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
+        // TEST BUILDS ONLY ([Hdr10PlusJumpSwitch]): a jump's first sample, once.
+        if (jumpSampleSinceMs != 0L) {
+            Log.i(TAG, Hdr10PlusJumpSwitch.firstSampleLine(SystemClock.elapsedRealtime() - jumpSampleSinceMs, jumpHow))
+            jumpSampleSinceMs = 0L
+        }
         val data = buffer.data
         if (hevc && data != null && !buffer.isEncrypted) {
             plus.sample(data, hdr10Plus.why, addedToDv)?.let { Log.i(TAG, it) }

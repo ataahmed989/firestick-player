@@ -27,6 +27,8 @@ class Hdr10PlusRenew {
 
     /** The decoder now is the affected one ([affects]). */
     private var scope = false
+    /** Whether the decoder now is the affected one ([affects]), as told when it was made. */
+    val affected: Boolean get() = scope
     /** The film's HDR10+ has gone to this decoder since it was made. */
     private var sent = false
 
