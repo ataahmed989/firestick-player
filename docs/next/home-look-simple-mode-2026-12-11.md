@@ -232,3 +232,92 @@ The same walk as the R8 report: cold start, Home, the title page five times with
 - Movies and TV Shows for a profile without Continue Watching.
 - HDR10+ fallback, downloads, subtitle auto-sync and Live TV recovery weren't changed, so they weren't tested beyond
   the playback above.
+
+## Design round (test build 1.0.474)
+
+Your list after 1.0.472, items 1–9 (6 was replaced by 7), in six commits on this branch, `6f28f8f` to `9b196dd`. Test build 1.0.474 (CI run 461, `9b196dd`), release-signed, installed over 1.0.472 with the TV idle and
+data kept. 1.0.473 was never installed.
+
+| Item | What changed |
+|---|---|
+| 1 | The settings drawer (Search and App Settings) is one column again, as before. |
+| 2 | Focus as the Icy Mist + Sky Rim photo. |
+| 3 | The banner's picture is a full-bleed hero, as in the concept art: from the screen's top, behind the rows, at the title page's size (960 × 540 px). Its own fade is baked in: dim behind the words, whole past them, gone before the first row. It scrolls up with the banner. Without Home's window it sits where the title page's backdrop does, so it stays put when Details opens. |
+| 4 | Banner pods are rounded boxes; the parental rating is the details window's badge. |
+| 5 | With the live picture, the hero is centred on the screen (beside Recent channels, its middle moves 80 dp left). The window keeps its size, 405 × 228 dp, and the hero leaves its place clear with the same rounded corners. |
+| 7 | Page buttons and pods take the rail's glass (Settings › Look › Rail, cards & header), which gets a third row, Gray (default 70%), for the concept's gray glass. |
+| 8 | Title page, both looks: pods, details and buttons laid out as the concept. Resume is a rounded box with its progress. The story is three lines, mostly behind the gradient. Sources is kept. |
+| 9 | The classic look's background and gradient are a darker charcoal than the rail and buttons. |
+
+Trade-offs:
+
+- Memory: each hero picture is 2.07 MB. The banner's was 1.48 MB on Home with Live TV on Home On, and 2.05 MB on
+  Movies and TV Shows. At most about three are held, during a rotation's crossfade.
+- The hero is let go while the page is hidden or the player is in front, so it does no work during playback.
+
+### On the TV (1.0.474)
+
+Settings as found: Live TV on Home Off, Keep live TV playing On, Start with sound On, Glass Off, Simple Mode. Each was
+put back after its check.
+
+| Check | Result |
+|---|---|
+| Home without the window: the hero full-bleed, the words on its dark side, the rating badge in the pods | Pass |
+| Home with Recent channels (Live TV on Home turned On for the check): the hero's middle between the words and the window; it runs behind the window's dark panel and is gone by Continue Watching | Pass |
+| Home with the live picture: the hero centred; the window 405 dp wide as before; its corners rounded; nothing of the hero inside it (the black bands in it are the channel's own) | Pass |
+| Movies: the hero at the title page's place, the pods with the rating badge | Pass |
+| Title page, classic (The Odyssey): backdrop where the hero was; pods; story three lines ending "…"; Resume a rounded box in Icy Mist with its progress; Play from beginning; Sources; + and ••• | Pass |
+| Glass on: Home and a title page (Avatar: Fire and Ash: three-line story, ✓ Watched pod) | Pass |
+| Glass on, Settings › Look: Rail, cards & header shows Tint, Charcoal and Gray | Pass, but its name was cut to "Rail, cards & hea…" (fixed after the build, below) |
+| The VOD player's menu: one column (This film, Look, Defaults, Playback, Statuses, App) | Pass |
+| Mode switched to Advanced in the player's menu: Home's Settings tab listed TiviMate titles and Open a link on return; switched back to Simple from the tab, they left at once | Pass |
+
+Frame timings (gfxinfo):
+
+- Moving along Movies' row while the hero crossfades: 72–75 frames each time, 0 janky, 90th percentile 9–10 ms.
+- Opening a title page from the hero: 29 frames, 1 janky. Movies at rest: 1 frame in 25 s.
+- Closing the live picture's window: 2 of 28 janky (50th percentile 9 ms). The first close, right after my
+  screenshots, had 26 of 27.
+- Arriving on Home from Live TV with the picture: 68 of 75 janky (50th percentile 18 ms; GPU 18.5 ms). There's no
+  baseline for this motion; it moves the full-screen picture into the window and the hero with it.
+
+### Measurements: 1.0.474 against 1.0.472
+
+The same walk as above.
+
+| | 1.0.472, a | 1.0.472, b | 1.0.474, a | 1.0.474, b | 1.0.474, c |
+|---|---|---|---|---|---|
+| Cold start, TotalTime (ms) | 1,062 | 781 | 988 | 770 | 640 |
+| PSS at Home (MB) | 112.1 | 112.0 | 99.1 | 93.5 | 107.8 |
+| PSS, title page first open | 189.5 | 193.7 | 184.6 | 181.2 | 174.5 |
+| PSS, title page after Sources | 148.4 | 151.0 | 142.4 | 138.8 | 138.9 |
+| PSS at Home after four title pages | 175.6 | 175.1 | 176.7 | 172.3 | 175.1 |
+| PSS at Home at the end | 159.9 | 141.5 | 139.7 | 139.9 | 140.2 |
+| Janky frames, title page opens 1–5 | 7/27, 1/18, 9/18, 2/18, 2/19 | 23/32, 2/18, 17/19, 1/18, 1/18 | 2/38, 18/19, 1/18, 2/18, 1/18 | 5/32, 2/19, 16/19, 10/18, 1/18 | 26/33, 1/18, 2/19, 2/18, 2/19 |
+| Film: first picture (ms) | 3,233 | 2,351 | 3,706 | 2,436 | 2,409 |
+| Dropped frames in 60 s of 4K | 0 | 0 | 0 | 4 | 0 |
+| Leaving the player (ms) | 1,290 | 1,267 | 1,789 | 1,339 | 1,455 |
+
+- Graphics at Home: 31.0 and 31.1 MB in walks a and b (1.0.472: 32.3). In walk c it was 48.2 MB: the ~16 MB block
+  of graphics buffers came before Home that time instead of at the first title page, as on 1.0.472 (above). That is
+  also why walk c's PSS at Home is higher.
+- **The 4 dropped frames (walk b)** all fell in one 10 s report. In those same seconds the system's low-memory killer
+  stopped 7 background apps ("swap is low"), and the film buffer stepped down from 77.0 to 57.8 MB (its existing
+  low-memory rule). Every other 10 s report was 0. Home's hero is let go while the player is in front, so it isn't
+  the cause. A third walk (c) had 0 in every report; its film buffer stayed at 77.0 MB.
+- Live TV walk: threads 51 at Home, 62 in the guide and full screen, 56 back on Home (1.0.472: 49, 59, 59). No
+  recoveries or errors.
+
+### Found after the build, fixed
+
+- **Settings › Look (Glass on): "Rail, cards & header" was cut to "Rail, cards & hea…"** beside its three values
+  ("40% · 80% · 70%"). It had two values before item 7. The values now carry one % at the end ("40 · 80 · 70%"),
+  for every glass, which leaves the name room. Measured with the app's font against the row's width on the TV (about
+  473 px, ±4): before, most values cut the name; now only values with at least two of the three at 100% could, by a
+  few pixels. Tests updated first. It reaches the TV with the next build.
+
+### Not tested on 1.0.474
+
+- The label fix (not in a build yet).
+- Startup and the walk with Glass on.
+- The other profile and a profile without Continue Watching.

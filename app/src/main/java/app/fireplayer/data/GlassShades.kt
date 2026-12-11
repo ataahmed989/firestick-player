@@ -218,12 +218,12 @@ class GlassShades(private val sp: () -> SharedPreferences) {
         }
 
         /**
-         * What [kind]'s dropdown row says beside its name: its values in its rows' order ("58% · 15%", Tint first;
-         * "58% · 100% · 70%" with a third), or "Clear" when it lays nothing over the frosted glass at all (no tint, and no
-         * dimness either).
+         * What [kind]'s dropdown row says beside its name: its values in its rows' order, all percent, with one % at the
+         * end ("58 · 15%", Tint first; "58 · 100 · 70%" with a third), so a long name beside three of them isn't cut
+         * short; or "Clear" when it lays nothing over the frosted glass at all (no tint, and no dimness either).
          */
         fun badge(kind: Kind, shade: GlassStyle.Shade): String =
-            if (isClear(shade)) CLEAR else kind.controls.joinToString(" · ") { "${it.of(shade)}%" }
+            if (isClear(shade)) CLEAR else kind.controls.joinToString(" · ", postfix = "%") { "${it.of(shade)}" }
 
         /** Whether [shade] lays nothing over the frosted glass: the glass as it is. */
         fun isClear(shade: GlassStyle.Shade): Boolean = shade.color ushr 24 == 0

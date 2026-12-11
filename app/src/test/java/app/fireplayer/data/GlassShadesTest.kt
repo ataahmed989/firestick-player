@@ -65,21 +65,23 @@ class GlassShadesTest {
     }
 
     @Test fun eachDropdownSaysHowItsGlassStands() {
-        assertEquals("58% · 15%", GlassShades.badge(Kind.APP, GlassStyle.APP_SHADE))
-        // Rail, cards & header's three, in its rows' order.
-        assertEquals("58% · 100% · 70%", GlassShades.badge(Kind.RAIL, GlassStyle.RAIL_SHADE))
-        assertEquals("58% · 100% · 0%", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(58, charcoal = 100)))
-        assertEquals("5% · 15%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.PLAYBACK_SHADE))
+        assertEquals("58 · 15%", GlassShades.badge(Kind.APP, GlassStyle.APP_SHADE))
+        // Rail, cards & header's three, in its rows' order, with one % at the end: its name beside them isn't cut
+        // short ("Rail, cards & hea…" beside "40% · 80% · 70%" on the TV).
+        assertEquals("58 · 100 · 70%", GlassShades.badge(Kind.RAIL, GlassStyle.RAIL_SHADE))
+        assertEquals("58 · 100 · 0%", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(58, charcoal = 100)))
+        assertEquals("40 · 80 · 70%", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(40, charcoal = 80, gray = 70)))
+        assertEquals("5 · 15%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.PLAYBACK_SHADE))
         // Nothing laid over the frosted glass at all: Clear.
         assertEquals("Clear", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 0)))
         assertTrue(GlassShades.isClear(GlassStyle.Shade(0, dim = 0)))
         // No tint is no colour, but a dimness alone still darkens the glass.
-        assertEquals("0% · 70%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 70)))
+        assertEquals("0 · 70%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 70)))
         assertFalse(GlassShades.isClear(GlassStyle.Shade(0, dim = 70)))
         // Charcoal and Gray are only the tint's colour: with no tint they lay nothing.
         assertEquals("Clear", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(0, charcoal = 100)))
         assertEquals("Clear", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(0, charcoal = 100, gray = 100)))
-        assertEquals("5% · 0%", GlassShades.badge(Kind.APP, GlassStyle.Shade(5, dim = 0)))
+        assertEquals("5 · 0%", GlassShades.badge(Kind.APP, GlassStyle.Shade(5, dim = 0)))
     }
 
     @Test fun eachGlassStartsAtItsDefaults() {
