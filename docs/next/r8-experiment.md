@@ -71,4 +71,120 @@ build, pass `-Pfireplayer.r8.<stage>=false`.
   `color/tooltip_fill` and `drawable/ic_speed`, both unreferenced. The rest were libraries' unused resources.
 
 ## On the TV
-(pending)
+Tested on 10 Dec in the evening, with the TV idle, against 1.0.464:
+- the same scripted walk;
+- the same films and clips;
+- Live TV and Multiview by hand.
+
+There was one walk per build unless said, so small differences are noise. FirePlayer ran as one process from the walk's
+cold start through every later test, with no crash.
+
+### Start, memory and navigation
+| | 1.0.464 | 1.0.466 |
+|---|---|---|
+| Cold start, TotalTime / WaitTime | 802 / 810 ms | 792 / 809 ms |
+| Warm start (HOT) | 213 ms | 239 ms |
+| CPU in the first 20 s, all threads / main | 3.49 / 0.94 s | 3.14 / 0.79 s |
+| RSS after a cold start | 151 MB | 136 MB |
+| PSS at Home (of it, code) | 127.2 MB (30.0) | 107.5 MB (14.9) |
+| PSS on a title page | 203.1 MB | 175.4 MB |
+| PSS on it again, after Sources | 174.4 MB | 157.7 MB |
+| PSS at Home after four title pages | 199.6 MB | 181.8 MB |
+| PSS on the title page after play | 124.2 MB | 124.1 MB |
+| PSS at Home at the end | 140.5 MB | 142.1 MB |
+
+- Pages were let go for a film in 488 ms (490 ms on 1.0.464).
+- Leaving the player took 1,545 ms (1,712 ms).
+- Jank on a title page's first open after a cold start:
+  - 1.0.466: 6 of 30 frames janky.
+  - 1.0.464: 3 of 32.
+  - An earlier walk the same day, on a build without R8: 14 of 58.
+
+  There was one walk each, and the number varies a lot between walks. Not settled.
+- After play, 1.0.466 had more views (863 against 527), because "Spare room" came on 3 s after the film on that walk
+  only. PSS was the same.
+
+### 4K playback
+The film was the 93.9 GB HDR10+ copy.
+
+| In the walk: 60 s of play | 1.0.464 | 1.0.466 |
+|---|---|---|
+| Dropped frames | 2 | 0 |
+| RSS | 271 MB | 240 MB |
+| Swap | 43 MB | 50 MB |
+| Free memory | 170 MB | 154 MB |
+
+The jump run on the same copy is in `docs/next/hdr/hdr10plus-after-seek.md`:
+- Sound was +0 ms at every jump. 2 frames were dropped. There was one HEVC decoder.
+- RSS went from 108 MB to 93 MB and swap from 45.5 MB to 46.9 MB.
+- The buffer budget was 59.8–85.0 MB, within what 1.0.464 used that evening (57.5–112 MB across its films).
+- The baseline's HDR10+ problem is still there, as expected: `FULL` on every frame after the quick jumps.
+
+Over the whole session, Android stopped 8 background apps for memory. It never stopped FirePlayer.
+
+### Live TV and Multiview
+| Step | 1.0.464 | 1.0.466 |
+|---|---|---|
+| Home, before Live TV | 49 threads | 48 threads |
+| Guide | 60 threads | 59 threads |
+| Full screen | 60 threads, one AVC decoder | 59 threads, one AVC decoder |
+| Multiview: first two pictures shown | 4,021 / 4,000 ms | 4,015 / 4,001 ms |
+| Multiview: decoders | two AVC, then four once built up to four pictures (80 threads) | two AVC, two pictures (67 threads) |
+| Back to one channel: picture shown | 1,768 ms | 1,565 ms |
+| Home, after Live TV | 63 threads, one AVC decoder | 63 threads, one AVC decoder |
+
+- In Multiview, the second channel came from another playlist. The first playlist allows one channel at a time.
+- Moving the sound with Left swapped the tracks (0 dB and muted).
+- Leaving logged "Multiview: closed".
+- 1.0.464's Multiview had four pictures, built by hand, so that step isn't fully like-for-like.
+
+### Reflection, JNI and fallbacks
+Seen working on 1.0.466:
+- **VsyncFix.** The log said "Frame callbacks every 16684 us, the TV refreshes every 41708 us (mode 3) … lined up",
+  and the same for mode 11. There was no "Couldn't change Media3's frame timing".
+- **FFmpeg.** "Loaded FfmpegVideoRenderer." and "Loaded FfmpegAudioRenderer." appeared at each player start.
+  - An ALAC clip's sound went through FFmpeg (`audio/alac`, at 0 dB).
+  - Its picture was on the AVC decoder, with no frames dropped.
+- **Embedded styled ASS in MKV.** The setting was turned Off, On, then Off again:
+
+  | Setting | Extractor | Overlay | Tracks ready |
+  |---|---|---|---|
+  | Off | Media3's `MatroskaExtractor` (`i2.d`, logged as "extractor d") | none | |
+  | On | ass-media's `AssMatroskaExtractor` (`u6.a`, logged as "extractor a") | one `AssSubtitleView` (`b7.f`) | +2,841 ms (1.0.464: +2,883 ms) |
+  | Off again | `MatroskaExtractor` | none | +11 ms |
+
+  With the setting On, the styled lines were drawn on screen: bold and large, a sign at the top, and a blue italic
+  line. The setting was left Off.
+- **Picture subtitles as text (ML Kit).** Lines were read: "Picture subtitle read as text 767 ms after it was due".
+  - The reader loaded in 3,728, 2,623 and 2,328 ms (1.0.464: 1,542–2,904 ms).
+  - 8 lines ended unread right after film starts and jumps, against 1 on 1.0.464.
+  - The positions weren't matched, so this difference needs a controlled A/B before it counts either way.
+- **Sources, Settings and Continue Watching.**
+  - Sources: the row and its page opened, and a copy was picked from it.
+  - Settings: the page and its Playback panel.
+  - FirePlayer's own Continue Watching row: the walk starts from its first card.
+
+The log covered the whole 1.0.466 session, about 45 minutes, and included the crash, native and JNI tags. It had
+none of these:
+- ClassNotFound, NoClassDefFound, NoSuchField;
+- VerifyError, UnsatisfiedLink, a JNI error or a crash;
+- "Couldn't …" or "Text recognition unavailable".
+
+Its only NoSuchMethodException was Android's graphics trim, which Android keeps from apps. 1.0.465, built without
+R8, logs the same.
+
+### Names in the log
+R8 renames classes, so log lines that print a class name show the short name:
+- "extractor d" and "extractor a" above;
+- the exception's name in any "Couldn't …" line.
+
+To turn them back, run `retrace` with this build's `mapping.txt`, from the CI artifact `FirePlayer-466-r8`.
+
+### Not checked
+- **Glass Home's Continue Watching row.** On both builds, only Glass Home's apps row is on its first screen.
+  - `ContinueProvider` starts with the app, and the app would crash at start if R8 had broken it. It logs only
+    failures, and it logged none.
+  - Glass Home actually reading it wasn't seen.
+- **The ML Kit difference above.** Whether it is real isn't known.
+- **Title-page jank.** There was only one walk per build.
+- **A second walk on 1.0.464.** The TV won't take an older versionCode over a newer one without an uninstall.
