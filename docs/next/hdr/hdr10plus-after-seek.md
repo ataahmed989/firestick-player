@@ -1,8 +1,8 @@
 # HDR10+ after a jump: the 4K Max's HEVC decoder (11 Dec)
 
-**Status: a fix on branch `claude/hdr10plus-seek-fix` (f97a229, test build 1.0.465), from `main` at d85c797 (release
-1.0.464). Not merged: quick jumps may be slower with it, and that is left to decide (see "On the TV"). What the TV
-showed was not checked: the evidence is the decoder's own log.**
+**Status: a fix on branch `claude/hdr10plus-seek-fix` (f97a229), from `main` at d85c797 (release 1.0.464). Test
+builds 1.0.465 and 1.0.468 (the fix plus a test-only switch, 4bf953c). Not merged, not released: the owner saw no
+difference on the TV, and right after jumps the fix sometimes stuttered more (see "The same build both ways").**
 
 ## What happens today
 - On the Fire TV Stick 4K Max (AFTKRT), HEVC goes to `OMX.MTK.VIDEO.DECODER.HEVC`. While a film's HDR10+ reaches it,
@@ -138,11 +138,114 @@ These were checked on 1.0.465 with two films:
 | Masked from the saved finding (the clip played again) | Masked from the first frame. Six jumps, all flushed. The decoder was released once, when the player was left. |
 | Plain HDR10 (Dolby Vision profile 7 played as HDR10) | All jumps flushed. One decoder from start to finish. |
 
+## The same build both ways: 1.0.468 (10–11 Dec, TV idle)
+1.0.468 has the fix and a test-only switch (4bf953c, not for merge): `adb shell setprop debug.fireplayer.hdr10plusjump
+flush` makes jumps flush as before; `renew`, the default, makes the decoder afresh. So both ran in one build, from the
+same positions. PGS subtitles (English SDH, read as text) were on unless said otherwise. The switch was cleared when
+1.0.469 went on.
+
+### Seen on the TV
+The owner watched two runs without being told which was which. Each run: +10 s, +60 s, three +60 presses 3–5 s apart,
+−60 s.
+
+| Run | Black flash | Picture after jumps | Subtitles | TV's badge | Decoder's HDR10+ |
+|---|---|---|---|---|---|
+| 1: made afresh | none | clean | on time | HDR10+ | on every frame |
+| 2: flushed | none | clean | on time | HDR10+ | stuck (`FULL`) from the quick jumps to the end |
+
+- The badge said HDR10+ while the decoder was stuck, so it doesn't show the stuck state. Nothing else differed in what
+  was seen.
+- Run 2 seemed smoother to the owner. The runs weren't alike, though. Run 1 played with the buffer cut to 48 MiB (Fire
+  OS called memory critical and stopped 18 apps); Run 2 had 112 MiB. Run 1's +10 s jump loaded again (3.8 s to
+  playing again); Run 2's was already loaded (0.2 s). Neither run dropped or repeated a frame after a jump.
+
+### Paired runs: made afresh, flushed, flushed, made afresh
++10 s, +60 s, three quick +60 presses, −60 s, from the same position. Each run started once the buffer had settled
+(full size, 10 s or more ahead). Every jump loaded again from the network, even +10 s: nothing was loaded ahead at the
+target. Times are ms from the jump: the first sample reaching the
+decoder (the network), the decoder made afresh, the first picture, playing again (enough loaded to go on).
+
+| Run | +10 s | +60 s | Three quick presses | −60 s |
+|---|---|---|---|---|
+| Made afresh | 350 / 183 / 690 / 1,587 | 1,353 / 202 / 1,549 / 2,662 | 3 jumps, 4–6 s apart (the TV swapping hard): made afresh in 219, 488, 602; pictures 1,546, 2,156, 2,241; playing 12,903 | 458 / 213 / 824 / 5,968 |
+| Flushed | 389 / – / 564 / 5,553 | 304 / – / 567 / 1,820 | one jump: 1,119 / – / 1,295 / 4,404 | 946 / – / 1,144 / 6,121 (stuck from here) |
+| Flushed (the same decoder, still stuck) | 920 / – / 1,114 / 2,165 | 374 / – / 594 / 1,887 | 3 jumps, 1.2–1.3 s apart: pictures 564, 1,230, 1,088; playing 4,412 | 240 / – / 396 / 1,177 |
+| Made afresh | 2,435 / 239 / 2,679 / 4,446 | 416 / 190 / 785 / 2,354 | 3 jumps, 1.0–1.6 s apart: made afresh in 208, 137, 117; the second was passed over; pictures 693, 993; playing 5,807 | 2,079 / 206 / 2,402 / 3,217 |
+
+What is the decoder's and what is the network's:
+- Making the decoder afresh took 117–239 ms (488–602 ms while the TV swapped hard). Each time it was done before the
+  jump's first sample arrived (305–2,435 ms), so the remake itself added no wait.
+- First sample to first picture: median 323 ms made afresh (142–1,142, n=11), 192 ms flushed (156–310, n=10).
+- Playing again took 1.2–6.1 s either way (12.9 s once, swapping): the buffer refilling from the network.
+
+### Stutter after jumps
+Frames in the first 20 s after playing again (two 10 s counts), by the player's own counts. Dropped: late frames Media3
+drops. Repeated: a frame held for an extra refresh.
+
+| Condition | Jump keys | Dropped | Repeated |
+|---|---|---|---|
+| Paired runs, made afresh | 8 | 5 | 13 |
+| Paired runs, flushed | 8 | 0 | 3 |
+| Seen runs, made afresh / flushed | 4 / 4 | 0 / 0 | 0 / 0 |
+| Downloaded-subtitle runs, made afresh (11 Dec, a new process) | 8 | 1 | 0 |
+
+- Nearly all of it came in the first 10 s; the second 10 s had at most 2 repeated.
+- In the downloaded-subtitle runs, first sample to first picture was 196 ms made afresh (115–1,547, n=8): the same as
+  flushed in the paired runs.
+- So the paired runs' extra stutter and slower first picture after a remake didn't come back in a new process. Not
+  explained. Two differences: the paired runs read PGS pictures as text right after each jump, and they ran 20–40
+  minutes into a process under heavy memory pressure (the TV swapped hard during the first).
+
+### Quick jumps
+- Presses are gathered for 900 ms. Spaced 1.0–1.6 s apart, each made its own jump.
+- Each jump made the decoder afresh unless the new one hadn't had HDR10+ yet: that one is flushed, as designed. Seen
+  twice on 11 Dec, three presses about 1.1 s apart: made afresh, made afresh, flushed. HDR10+ stayed on every frame.
+- Every remake was ready before the jump's first sample, so skipping remakes on quick jumps would have saved no time.
+  Not changed.
+- The film always ended at the last press's target. A jump passed over by a later one showed no picture.
+
+### Subtitles
+- PGS read as text: on time in the seen runs. After jumps, lines were late only on a position's first visit after a
+  launch (208–672 ms, in runs made afresh); none went unread. Revisited positions were read at once from the reader's
+  memory, both ways, so the two ways can't be told apart here.
+- A downloaded English subtitle (11 Dec, made afresh at every jump): auto sync was sure of +9.4 s 4.6 s after it was
+  chosen, by the film's own English text. Through four jump keys (five jumps) it kept +9.4 s; its checks after the
+  jumps agreed within 0.4 s. A later periodic check tuned +9.7 s from 2:41:24 on, as it does.
+- Then +300 ms by hand on the Delay stepper: +10,030 ms, from the +9,730 in use at the press. Auto sync stood aside for
+  this subtitle ("set by hand"). After four more jump keys (five jumps) nothing had changed it: the Delay row still read
+  +10030 ms.
+- HDR10+ reached the decoder on every frame through both (226 s).
+- Not seen: nobody watched the downloaded subtitle's timing on the screen.
+
+### Fire OS stopped FirePlayer once (11 Dec, 00:13)
+- After 52 minutes in the player, during the subtitle search and pick, Fire OS's low-memory killer stopped FirePlayer
+  while it was in front.
+- Its reason was low swap and thrashing: 176 KB of 800 MB swap free. FirePlayer held 259 MiB.
+- In the 8 s before, it had stopped 11 other processes, among them the TV's keyboard, its HDMI input service and
+  Tailscale.
+- Nine seconds before, the film buffer had stepped down to 96 MiB for low memory.
+- Not the remakes: Android's codec records show each new decoder added as the one before was removed. There was never
+  more than one video decoder, and none was held after the stop.
+- Not tested: whether 1.0.464 is stopped the same way.
+
+### Sound (seen during these runs, not from the fix)
+- Two new 1.0.468 processes started the film with its 5.1 AC3 track, not TrueHD 7.1: at 23:21, and at 00:17, four
+  minutes after Fire OS restarted the HDMI input service.
+- The same process chose TrueHD again at 23:38. 1.0.469 (unchanged main) chose TrueHD at both its starts, and 1.0.466 at
+  all six.
+- The fix changes no sound code. With passthrough on, the sound is chosen from the formats the TV reports when the
+  player is built. Why AC3 won at those two starts isn't known.
+
 ### Not checked
-- The TV's picture: whether the Samsung showed HDR10+ before or after a jump, on either build.
-- Whether a decoder made afresh shows a flash or a blank frame.
-- Subtitle timing after a remake. Subtitles were off, though the change doesn't touch the text renderer.
+- What the decoder's stuck state changes on the screen. The badge and the owner saw no difference.
+- Live TV and Multiview weren't run. The change acts only when HDR10+ reaches the HEVC decoder.
 
 ### Left to decide
-The fix kept HDR10+ going after every jump tested. Quick jumps may be 0.3–1.1 s slower with it. That trade-off is not
-chosen here, so the branch stays as it is: not merged.
+The fix keeps the decoder's HDR10+ after every jump. Flushing left it stuck in the seen run and the first flushed paired
+run (the second carried that state throughout). Against it:
+- the TV showed HDR10+ either way, and the owner saw no difference;
+- in one condition, the paired runs, a remake gave a later first picture (+0.13 s median) and more stutter in the next
+  10 s. A new process showed neither.
+
+Recommendation: keep it unmerged and unreleased. It is worth taking further only if the stuck state can be shown to
+change the picture, and the paired runs' stutter is explained.
