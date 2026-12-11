@@ -106,7 +106,7 @@ class SettingsPanels(
     var onModeChanged: () -> Unit = {}
 
     /** Settings › Profiles, and the picker's Manage profiles and Add profile. */
-    val profileWindows by lazy { ProfileWindows(activity) }
+    val profileWindows by lazy { ProfileWindows(activity, prefs).apply { onModeChanged = { this@SettingsPanels.onModeChanged() } } }
 
     /** Settings › Rows › Service shortcuts was changed: the rail shows them again. */
     var onRailServicesChanged: () -> Unit = {}

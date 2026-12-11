@@ -123,8 +123,15 @@ class Prefs(context: Context) {
      * or reset by it.
      */
     var simpleMode: Boolean
-        get() = sp.getBoolean(profiles.key("simple_mode"), app.fireplayer.ui.ModeRules.SIMPLE_DEFAULT)
-        set(v) = sp.edit().putBoolean(profiles.key("simple_mode"), v).apply()
+        get() = simpleModeOf(profiles.current().id)
+        set(v) = setSimpleModeOf(profiles.current().id, v)
+
+    /** Profile [id]'s [simpleMode], in use or not: the same saved setting (Settings › Profiles › its own row). */
+    fun simpleModeOf(id: String): Boolean =
+        sp.getBoolean(app.fireplayer.ui.ModeRules.key(id), app.fireplayer.ui.ModeRules.SIMPLE_DEFAULT)
+
+    fun setSimpleModeOf(id: String, simple: Boolean) =
+        sp.edit().putBoolean(app.fireplayer.ui.ModeRules.key(id), simple).apply()
 
     /** Skip intro / recap / credits buttons, and the end card at the credits, from chapters or TheIntroDB. */
     var skipIntro: Boolean

@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
+import app.fireplayer.data.Prefs
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.Playlist
@@ -36,7 +37,10 @@ import java.util.concurrent.Executors
  * delete it). Every change is one [Profiles] write; the rail and the picker follow through its listeners. Nothing here
  * is logged.
  */
-class ProfileWindows(private val activity: Activity) {
+class ProfileWindows(private val activity: Activity, private val prefs: Prefs) {
+
+    /** The profile in use's Simple / Advanced Mode was switched here: the screen follows, as from Settings › App. */
+    var onModeChanged: () -> Unit = {}
 
     private val profiles: Profiles get() = Profiles.of(activity)
     private val tokens by lazy { Tokens(activity) }
@@ -120,6 +124,13 @@ class ProfileWindows(private val activity: Activity) {
         row("Start with this profile", if (startsWith) "On" else "Off") {
             profiles.setStart(if (startsWith) null else p.id)
             refresh()
+        }
+        // This profile's own Simple / Advanced Mode: the setting Settings › App switches for the profile in use.
+        val simple = prefs.simpleModeOf(p.id)
+        row(ModeRules.LABEL, ModeRules.label(simple)) {
+            prefs.setSimpleModeOf(p.id, !simple)
+            refresh()
+            if (p.id == profiles.current().id) onModeChanged()
         }
         // On starts with Live TV hidden; Off forgets the Live TV choice. Focus stays here as the rows under it come and go.
         header(KIDS_HEADING, null)

@@ -1,5 +1,8 @@
 package app.fireplayer.ui
 
+import app.fireplayer.data.MemoryPrefs
+import app.fireplayer.profiles.ProfileRules
+import app.fireplayer.profiles.Profiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,5 +94,24 @@ class ModeRulesTest {
         // Nothing made yet: it's made for the mode of the moment when it is.
         assertFalse(ModeRules.needsReapply(applied = null, current = true))
         assertFalse(ModeRules.needsReapply(applied = null, current = false))
+    }
+
+    @Test
+    fun aProfilesOwnRowSwitchesTheSettingAppSwitches() {
+        // The first profile keeps the key it always had, so a mode switched before reads the same; the others have
+        // their own.
+        assertEquals("simple_mode", ModeRules.key(ProfileRules.FIRST))
+        assertEquals("simple_mode@3", ModeRules.key("3"))
+        // Settings › App switches the profile in use's ("simple_mode", as Profiles keys it); Settings › Profiles ›
+        // a profile's row switches that profile's: for the profile in use, the same key.
+        val sp = MemoryPrefs()
+        val profiles = Profiles(sp)
+        val second = profiles.add("Second")!!
+        for (id in listOf(ProfileRules.FIRST, second.id)) {
+            profiles.setCurrent(id)
+            assertEquals(profiles.key("simple_mode"), ModeRules.key(id))
+        }
+        // Another profile's switch leaves the one in use as it was.
+        assertTrue(ModeRules.key(second.id) != ModeRules.key(ProfileRules.FIRST))
     }
 }

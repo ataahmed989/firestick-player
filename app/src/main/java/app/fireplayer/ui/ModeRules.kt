@@ -1,5 +1,7 @@
 package app.fireplayer.ui
 
+import app.fireplayer.profiles.ProfileRules
+
 /**
  * Simple / Advanced Mode (user spec): a layer each profile has of its own that trims what the players' rows and menus
  * and two places in Settings show. Simple Mode keeps FirePlayer's own buttons, menus, fonts, icons and order and only
@@ -20,6 +22,14 @@ object ModeRules {
 
     /** The row's value. */
     fun label(simple: Boolean): String = if (simple) SIMPLE else ADVANCED
+
+    /**
+     * Where profile [profileId]'s mode is saved: its own key ([ProfileRules.key]), the first profile's as it always was.
+     * Settings › App switches the profile in use's; Settings › Profiles › a profile's own row switches that profile's.
+     */
+    fun key(profileId: String): String = ProfileRules.key(KEY, profileId)
+
+    private const val KEY = "simple_mode"
 
     // ---- The players' Extra rows (Down ▾) -------------------------------------------------------------------------
 

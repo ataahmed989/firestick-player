@@ -316,6 +316,9 @@ The same walk as above.
   473 px, ±4): before, most values cut the name; now only values with at least two of the three at 100% could, by a
   few pixels. Tests updated first. It reaches the TV with the next build.
 
+- **Added after the build:** each profile's Edit profile (Settings › Profiles › Manage profiles) has a Simple / Advanced
+  Mode row: the same per-profile setting and row as Settings › App's.
+
 ### Not tested on 1.0.474
 
 - The label fix (not in a build yet).
