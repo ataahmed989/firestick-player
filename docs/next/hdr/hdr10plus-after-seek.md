@@ -1,8 +1,12 @@
 # HDR10+ after a jump: the 4K Max's HEVC decoder (11 Dec)
 
-**Status: a fix on branch `claude/hdr10plus-seek-fix` (f97a229), from `main` at d85c797 (release 1.0.464). Test
-builds 1.0.465 and 1.0.468 (the fix plus a test-only switch, 4bf953c). Not merged, not released: the owner saw no
-difference on the TV, and right after jumps the fix sometimes stuttered more (see "The same build both ways").**
+**Status: unresolved, on hold.** A fix is on branch `claude/hdr10plus-seek-fix` (f97a229), from `main` at d85c797
+(release 1.0.464). Test builds 1.0.465 and 1.0.468 (the fix plus a test-only switch, 4bf953c). Not merged, not
+released.
+- The decoder's stuck state after quick jumps is real. It isn't shown harmless: the TV's HDR10+ badge doesn't confirm
+  that the per-scene metadata kept updating (see "Seen on the TV").
+- The fix is on hold because its benefit to the picture isn't established, and in one set of runs it stuttered more
+  right after jumps (see "The same build both ways").
 
 ## What happens today
 - On the Fire TV Stick 4K Max (AFTKRT), HEVC goes to `OMX.MTK.VIDEO.DECODER.HEVC`. While a film's HDR10+ reaches it,
@@ -36,7 +40,9 @@ These four are kept apart:
    - A jump changes none of this. The samples after a jump go as before, from the keyframe.
 3. **Taken by the decoder.** The decoder logs `updateFormatChanged` once a frame. After a stuck flush those lines stop
    and `FULL` comes once a frame instead: the decoder isn't passing HDR10+ on.
-4. **On the TV.** Not checked. Nobody looked at the Samsung's HDR10+ indicator, before or after.
+4. **On the TV.** The Samsung's badge said HDR10+ in both runs the owner watched, stuck or not ("Seen on the TV").
+   A badge shows the TV took the signal as HDR10+. It doesn't confirm that the per-scene (dynamic) metadata kept
+   updating once the decoder stuck. Nothing measured that.
 
 FirePlayer's only part is that a jump flushes the decoder, which is what Media3 itself does. The samples, timing and
 HDR10+ after a jump are the same however the decoder ends up.
@@ -121,10 +127,13 @@ The median cost is between about 0.3 s (against all flushed runs) and 1.1 s (aga
 cause, not shown: the new decoder sets up its 4K picture buffers again while memory is tight.
 
 ### Memory and decoders
-- Each run had one HEVC decoder throughout. It was released when the player was left.
-- Over a run with six remakes, RSS plus swap went from 232 MB to 204 MB. It didn't grow.
+- Each run had one active HEVC decoder at a time. Each new one was added as the one before was removed, and the last
+  was released when the player was left. That rules out active decoders piling up. It doesn't rule out every memory
+  effect of a remake: a short overlap while the new decoder sets up its 4K picture buffers, or memory held in Fire
+  OS's media process, which FirePlayer's figures don't include. Neither was measured.
+- Over a run with six remakes, FirePlayer's RSS plus swap went from 232 MB to 204 MB. It didn't grow.
 - Android stopped background apps for memory at film starts on both builds. It stopped three more when the player
-  was left after one 1.0.465 run. It never stopped FirePlayer.
+  was left after one 1.0.465 run. It didn't stop FirePlayer in these runs (it did once on 11 Dec; see below).
 - "Activity pause timeout" when the 4K player is left shows on 1.0.464 too.
 
 ### Only the HDR10+ path
@@ -153,8 +162,9 @@ The owner watched two runs without being told which was which. Each run: +10 s, 
 | 1: made afresh | none | clean | on time | HDR10+ | on every frame |
 | 2: flushed | none | clean | on time | HDR10+ | stuck (`FULL`) from the quick jumps to the end |
 
-- The badge said HDR10+ while the decoder was stuck, so it doesn't show the stuck state. Nothing else differed in what
-  was seen.
+- The badge said HDR10+ in both runs, including while the decoder was stuck. So it doesn't tell the two states apart,
+  and it doesn't confirm that per-scene metadata kept reaching the TV after the decoder stuck. Nothing else differed
+  in what was seen.
 - Run 2 seemed smoother to the owner. The runs weren't alike, though. Run 1 played with the buffer cut to 48 MiB (Fire
   OS called memory critical and stopped 18 apps); Run 2 had 112 MiB. Run 1's +10 s jump loaded again (3.8 s to
   playing again); Run 2's was already loaded (0.2 s). Neither run dropped or repeated a frame after a jump.
@@ -218,34 +228,87 @@ drops. Repeated: a frame held for an extra refresh.
 - Not seen: nobody watched the downloaded subtitle's timing on the screen.
 
 ### Fire OS stopped FirePlayer once (11 Dec, 00:13)
-- After 52 minutes in the player, during the subtitle search and pick, Fire OS's low-memory killer stopped FirePlayer
-  while it was in front.
-- Its reason was low swap and thrashing: 176 KB of 800 MB swap free. FirePlayer held 259 MiB.
-- In the 8 s before, it had stopped 11 other processes, among them the TV's keyboard, its HDMI input service and
-  Tailscale.
-- Nine seconds before, the film buffer had stepped down to 96 MiB for low memory.
-- Not the remakes: Android's codec records show each new decoder added as the one before was removed. There was never
-  more than one video decoder, and none was held after the stop.
-- Not tested: whether 1.0.464 is stopped the same way.
+What happened:
+- After 52 minutes in the player (one 1.0.468 process from 23:21), during the subtitle search and pick, Fire OS's
+  low-memory killer stopped FirePlayer while it was in front.
+- Its record says low swap and thrashing: 176 KB of 800 MB swap free, 29 MB of RAM free. FirePlayer held 259 MiB in
+  RAM; its last PSS on record was 281 MiB.
+- In the 8 s before, the killer stopped 11 other processes, among them the TV's keyboard, its HDMI input service and
+  Tailscale. Most of their memory was already in swap, so stopping them freed little RAM. FirePlayer was then the one
+  large process left.
+- Nine seconds before, Fire OS's warning (74 MiB free) had stepped the film buffer down from 112 to 96 MiB.
 
-### Sound (seen during these runs, not from the fix)
-- Two new 1.0.468 processes started the film with its 5.1 AC3 track, not TrueHD 7.1: at 23:21, and at 00:17, four
-  minutes after Fire OS restarted the HDMI input service.
-- The same process chose TrueHD again at 23:38. 1.0.469 (unchanged main) chose TrueHD at both its starts, and 1.0.466 at
-  all six.
-- The fix changes no sound code. With passthrough on, the sound is chosen from the formats the TV reports when the
-  player is built. Why AC3 won at those two starts isn't known.
+The TV as a whole:
+- Swap was spent from the start. As the film started FirePlayer read 238 of 799 MiB swap free; 13 s later the killer
+  found none. 71 of its 72 stops in the capture came with swap under its 40 MB floor (the other: thrashing). They came
+  in bursts all through the session, mostly Fire OS's own services, which restarted and were stopped again.
+- Between Fire OS's 14 warnings, FirePlayer's free-memory readings stayed at 185–255 MiB, with no downward trend.
+
+FirePlayer's own memory:
+- Its Java memory didn't grow. After each of 127 full collections, the Java heap less the film buffer stayed at 46–52
+  MB from start to stop, through 48 jumps, 30 decoder remakes, the PGS reader's loads and reads, and one exit from the
+  player. From 00:09:25 the buffer was at its largest, 112 MiB.
+- Nothing was retained after jumps, remakes or the reader. Allocation peaked at film starts with the reader's load
+  (50–78 MB a minute) and in some jump minutes (30–60 MB a minute), made afresh or flushed alike; steady play ran
+  11–17 MB a minute. In the 70 s before the stop it was 16–17 MB a minute, as in the 3 minutes before. The last jumps
+  and remakes were 6.5 minutes before the stop.
+- The next process (from 00:17), with a downloaded subtitle and auto sync, rested 8–10 MB higher (57–61 MB), flat for
+  10 minutes. Its subtitle pick prepared the player again; that coincided with six native-memory collections in 4 s
+  and a burst of the killer's stops. A coincidence in time only; no cause shown.
+
+What caused it, and what isn't known:
+- The TV ran out of swap and RAM as a whole. FirePlayer, in front, the largest process, with its buffer at its top
+  size, was the last one the killer could free memory from. Nothing measured shows FirePlayer's own memory growing.
+- Not measured: FirePlayer's native and graphics memory over the session, and its own swap; Fire OS's media process,
+  where the decoder's buffers live; other apps' memory over the session; the killer's thrashing figure for this stop
+  (its log line wasn't captured).
+- So the remakes aren't shown to have caused it, and a part outside FirePlayer's figures isn't ruled out.
+- Not tested: whether unchanged main (1.0.469) is stopped the same way under the same load.
+
+### Sound: the 5.1 AC3 track at some starts (seen during these runs; not in the fix's code)
+Avatar's starts with its 5.1 AC3 track instead of TrueHD 7.1, by build:
+
+| Build | AC3 starts |
+|---|---|
+| 1.0.464, 1.0.469 (main) | 2 of 12 |
+| 1.0.465, 1.0.468 (the fix) | 4 of 7 |
+| 1.0.466 (R8) | 1 of 10 |
+
+- How it happens, seen on an older build with neither change (10 Dec, Fire OS's HDMI lines captured): TrueHD was
+  chosen. About 1 s later, as the TV switched to 24 Hz, Fire OS reported no sound formats over HDMI for 1–2.5 s.
+  Media3 picked the track again at that moment and took AC3 (once E-AC3). When the formats came back it didn't pick
+  again. A start where the formats were already back chose TrueHD.
+- Media3 picks the tracks again whenever the sound output's capabilities change (checked in 1.8.0). FirePlayer keeps
+  no per-film track choice, only the preferred language. So it isn't a remembered choice.
+- It is a fault already in main, not one the fix brought. The captures of 1.0.464–1.0.469 lacked Fire OS's HDMI
+  lines, so the formats at those starts weren't seen.
+- The fix changes no sound code. A change to video only can still shift when the 24 Hz switch falls against the sound
+  output's start, so an effect on the odds isn't excluded: 4 of 7 against 2 of 12 is too few to tell (p ≈ 0.09).
 
 ### Not checked
-- What the decoder's stuck state changes on the screen. The badge and the owner saw no difference.
+- What the decoder's stuck state changes on the screen, and whether per-scene metadata keeps reaching the TV after it.
+  The badge can't tell; the owner saw no difference.
+- Memory a remake uses outside FirePlayer (Fire OS's media process).
 - Live TV and Multiview weren't run. The change acts only when HDR10+ reaches the HEVC decoder.
 
 ### Left to decide
-The fix keeps the decoder's HDR10+ after every jump. Flushing left it stuck in the seen run and the first flushed paired
-run (the second carried that state throughout). Against it:
-- the TV showed HDR10+ either way, and the owner saw no difference;
+Unresolved, on hold. The stuck state isn't shown harmless. The fix keeps the decoder's HDR10+ after every jump.
+Flushing left it stuck in the seen run and the first flushed paired run (the second carried that state throughout).
+Against taking it now:
+- its benefit to the picture isn't established: the badge said HDR10+ either way, and the owner saw no difference;
 - in one condition, the paired runs, a remake gave a later first picture (+0.13 s median) and more stutter in the next
-  10 s. A new process showed neither.
+  10 s. A new process showed neither. Not explained.
 
-Recommendation: keep it unmerged and unreleased. It is worth taking further only if the stuck state can be shown to
-change the picture, and the paired runs' stutter is explained.
+Recommendation: keep it unmerged and unreleased until (1) the stuck state's effect on the picture is known and (2)
+the paired runs' stutter is explained.
+
+## Left on the TV by these tests: Avatar's downloaded subtitle and its delay
+- On 11 Dec the tests downloaded an English subtitle for Avatar: Fire and Ash. It is listed under Other subtitles.
+- Its delay was set by hand to +10,030 ms (+300 ms on the Delay stepper, from auto sync's +9,730). That turned auto
+  sync off for that subtitle ("set by hand").
+- Both are saved in FirePlayer; 1.0.469 kept the app's data. They were made by the tests. They are not the owner's
+  preference.
+- Not reset, so nothing changed without the owner knowing. The owner can set it back in the player's Subtitle delay
+  window, or choose another subtitle.
+- Put back before 1.0.469 went on: the subtitle in use (English SDH, the film's own PGS track) and the resume point
+  (2:14:59).
