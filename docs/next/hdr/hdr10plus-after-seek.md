@@ -10,7 +10,7 @@ showed was not checked: the evidence is the decoder's own log.**
 - A jump makes Media3 flush the decoder (`MediaCodec.flush`), as it does for any jump.
 - After some flushes the decoder logs `Hdr10Plus Buffer Header is FULL` on every frame, and its `updateFormatChanged`
   lines stop. It stays that way until the decoder is released: a new film, a copy switch or leaving the player.
-- Not every jump does it. Single jumps 15 s apart recovered. Three jumps about 1.3 s apart left it stuck.
+- Not every jump does it. Single jumps 15 s apart recovered. Three jumps 2.2–2.3 s apart left it stuck.
 
 Measured on 1.0.462 (the same code as 1.0.464). The film was Avatar: Fire and Ash, the 93.9 GB Remux: a profile 7 base
 layer with HDR10+, which goes to the decoder as it is. The fix was tested with the same jumps:
@@ -19,7 +19,7 @@ layer with HDR10+, which goes to the decoder as it is. The fix was tested with t
 |---|---|---|---|
 | +10 s | 581 ms | +0 ms | back to 24 a second |
 | −10 s | 328 ms | +0 ms | back to 24 a second |
-| +10, −10, +10, about 1.3 s apart | 251, 2141, 868 ms | +0 ms | FULL 24 a second, no format updates, to the capture's end |
+| +10, −10, +10, 2.2–2.3 s apart | 251, 2141, 868 ms | +0 ms | FULL 24 a second, no format updates, to the capture's end |
 | −30 s (three presses, one jump) | 368 ms | +0 ms | still FULL on every frame |
 
 - No frames were dropped.
@@ -73,8 +73,8 @@ decoder that hasn't started yet.
 Tested on 10 Dec in the evening, with the TV idle:
 - 1.0.464 and 1.0.465 played the same copy (the 93.9 GB HDR10+ Remux), two runs each.
 - 1.0.466 (the R8 experiment) ran once more on that copy. It doesn't have this fix, so it flushes like 1.0.464.
-- Every run made the same jumps from the film's resume point: +10 s, −10 s, three quick jumps (+10, −10, +10, about
-  1.3 s apart), then −30 s from three quick presses.
+- Every run made the same jumps from the film's resume point: +10 s, −10 s, three quick jumps (+10, −10, +10,
+  2.2–3.4 s apart), then −30 s from three quick presses.
 - Subtitles were off.
 
 ### The decoder's HDR10+
