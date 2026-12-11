@@ -263,27 +263,62 @@ What caused it, and what isn't known:
   where the decoder's buffers live; other apps' memory over the session; the killer's thrashing figure for this stop
   (its log line wasn't captured).
 - So the remakes aren't shown to have caused it, and a part outside FirePlayer's figures isn't ruled out.
-- Not tested: whether unchanged main (1.0.469) is stopped the same way under the same load.
+- Not tested: whether unchanged main (1.0.469) is stopped the same way under the same load. A lighter check on main
+  is below.
+
+### A light memory check on unchanged main (1.0.469, 11 Dec, 01:51–02:12, TV idle)
+To see whether FirePlayer's memory or Fire OS's media processes' grow over a long play with jumps:
+- Started as the stopped session did: a new process from Glass Home's Avatar card at 2:14:59, English SDH read as text.
+- The paired-run jumps (to 2:16:00, +10 s, +60 s, three +60 s, −60 s) 1, 6, 11 and 16 minutes in. 20 minutes of
+  play, 24 jumps. Main flushes the decoder at every jump; nothing here remakes it.
+- Read every 60 s from Fire OS's per-process figures (`/proc`): no `dumpsys meminfo`, no forced collection.
+- A stop rule was armed (a kill at oom_adj 250 or below, or the buffer cut to 48 MiB). It didn't trigger.
+- It started with more room than the stopped session: 452 MiB free and 329 MiB of swap free, against 412 and 238.
+
+| MB | Before (FirePlayer cached) | 1 min into play | Buffer at 112 MiB | Last 3 min | 1 min after leaving |
+|---|---|---|---|---|---|
+| FirePlayer: anon in RAM plus its swap | 72 | 218 | 231–250 | 204–206 | 57 |
+| Fire OS's media processes: RAM plus swap | 24 | 28 | 28–29 | 27–28 | 23 |
+| The TV's memory no counter names | 624 | 881 | 883–908 | 881–897 | 840 |
+
+- The unnamed memory holds zram's compressed swap, graphics, and the decoder's and display's buffers. It rose about
+  250 MB when 4K play began and stayed at 868–925 MB, with no trend; its peaks came in jump minutes.
+- Java heap after full collections: 128–163 MB, no trend. With the buffer full, the rest was 43–51 MB, as in the
+  stopped session (46–52).
+- Swap traffic peaked in jump minutes: up to 322 MB in and 405 MB out in a minute.
+- Fire OS stopped 3 cached apps (oom_adj 955–965) and warned once: the buffer went to 80 MiB, and was back at 112 MiB
+  2.5 minutes later. In the stopped session's first 20 minutes it stopped 26 apps, down to oom_adj 500, and cut the
+  buffer to 48 MiB.
+- No frames dropped; 4 repeated, in 117 ten-second counts.
+- The decoder's HDR10+ stuck (`FULL`) after the first round's quick jumps and stayed so to the end, as flushing does.
+
+What it shows: on main, FirePlayer's memory with its swap and the media processes' memory didn't grow over 20
+minutes and 24 jumps, and FirePlayer let go of it when the player was left. It doesn't show whether main would be
+stopped under the stopped session's load: this run had more room and far fewer kills. Still not split: FirePlayer's
+native and graphics memory, and the decoder's buffers, which are only in the unnamed total.
 
 ### Sound: the 5.1 AC3 track at some starts (seen during these runs; not in the fix's code)
 Avatar's starts with its 5.1 AC3 track instead of TrueHD 7.1, by build:
 
 | Build | AC3 starts |
 |---|---|
-| 1.0.464, 1.0.469 (main) | 2 of 12 |
+| 1.0.464, 1.0.469 (main) | 3 of 13 |
 | 1.0.465, 1.0.468 (the fix) | 4 of 7 |
 | 1.0.466 (R8) | 1 of 10 |
 
-- How it happens, seen on an older build with neither change (10 Dec, Fire OS's HDMI lines captured): TrueHD was
-  chosen. About 1 s later, as the TV switched to 24 Hz, Fire OS reported no sound formats over HDMI for 1–2.5 s.
-  Media3 picked the track again at that moment and took AC3 (once E-AC3). When the formats came back it didn't pick
-  again. A start where the formats were already back chose TrueHD.
+- How it happens, seen on unchanged main (1.0.469, 11 Dec, with Fire OS's HDMI lines): as the film started, the
+  player switched the TV to 24 Hz. Fire OS reported no sound formats over HDMI from 01:51:57.9. The tracks were
+  chosen at 01:51:58.6, inside that gap, and took AC3. The formats came back at 01:51:59.1, TrueHD among them; AC3
+  stayed.
+- On an older build (10 Dec), TrueHD was chosen first. In the gap (1–2.5 s) Media3 picked again and took AC3 (once
+  E-AC3), and it didn't pick again when the formats came back. A start where the formats were already back chose
+  TrueHD.
 - Media3 picks the tracks again whenever the sound output's capabilities change (checked in 1.8.0). FirePlayer keeps
   no per-film track choice, only the preferred language. So it isn't a remembered choice.
-- It is a fault already in main, not one the fix brought. The captures of 1.0.464–1.0.469 lacked Fire OS's HDMI
+- It is a fault already in main, not one the fix brought. The 1.0.465 and 1.0.468 captures lacked Fire OS's HDMI
   lines, so the formats at those starts weren't seen.
 - The fix changes no sound code. A change to video only can still shift when the 24 Hz switch falls against the sound
-  output's start, so an effect on the odds isn't excluded: 4 of 7 against 2 of 12 is too few to tell (p ≈ 0.09).
+  output's start, so an effect on the odds isn't excluded: 4 of 7 against 3 of 13 is too few to tell (p ≈ 0.15).
 
 ### Not checked
 - What the decoder's stuck state changes on the screen, and whether per-scene metadata keeps reaching the TV after it.
