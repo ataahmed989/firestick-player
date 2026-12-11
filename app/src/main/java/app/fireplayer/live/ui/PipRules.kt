@@ -43,6 +43,27 @@ object PipRules {
     fun recentChannels(page: Page, servicePage: Boolean, liveShown: Boolean, liveOnHome: Boolean): Boolean =
         !servicePage && (page == Page.HOME || page == Page.MOVIES || page == Page.TV_SHOWS) && homeCorner(liveShown, liveOnHome)
 
+    /** How a page's banner meets the live picture's window at the top right ([banner]). */
+    enum class Banner {
+        /** It narrows beside the window, as beside Recent channels. */
+        NARROWS,
+        /** It keeps its whole width, the window over its right part. */
+        UNDER,
+        /** The page has no banner. */
+        NONE,
+    }
+
+    /**
+     * How [page]'s banner meets the live picture (the user's request of 2026-12-11): Home's, Movies' and TV Shows' (a
+     * Continue Watching row right under it) narrow beside its window, Recent channels shown or not; My List's, a
+     * service's and a studio's ([servicePage]) keep their whole width under it. Search, Settings and Live TV have none.
+     */
+    fun banner(page: Page, servicePage: Boolean): Banner = when {
+        page == Page.SEARCH || page == Page.SETTINGS || page == Page.LIVE -> Banner.NONE
+        servicePage || page == Page.MY_LIST -> Banner.UNDER
+        else -> Banner.NARROWS
+    }
+
     /** Recent channels can show at all: Live TV can be reached ([liveShown]) and the setting is on ([liveOnHome]). */
     fun homeCorner(liveShown: Boolean, liveOnHome: Boolean): Boolean = liveShown && liveOnHome
 

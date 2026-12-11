@@ -146,6 +146,22 @@ class PipRulesTest {
         }
     }
 
+    @Test fun bannersWithAContinueWatchingRowUnderThemNarrowTheOthersLieUnderThePicture() {
+        // Home, Movies and TV Shows (a Continue Watching row right under the banner): beside the picture's window, as
+        // beside Recent channels, whether Recent channels shows or not.
+        for (page in listOf(Page.HOME, Page.MOVIES, Page.TV_SHOWS)) {
+            assertEquals(page.name, PipRules.Banner.NARROWS, PipRules.banner(page, servicePage = false))
+            // A service's page and a studio's (Home's tab, laid out as Home is, without Continue Watching): under it.
+            assertEquals(page.name, PipRules.Banner.UNDER, PipRules.banner(page, servicePage = true))
+        }
+        // My List's, at its full width, the picture over its right part (the user's request of 2026-12-11).
+        assertEquals(PipRules.Banner.UNDER, PipRules.banner(Page.MY_LIST, servicePage = false))
+        // No banner: Search (its bar and history make room), Settings and Live TV.
+        for (page in listOf(Page.SEARCH, Page.SETTINGS, Page.LIVE)) {
+            assertEquals(page.name, PipRules.Banner.NONE, PipRules.banner(page, servicePage = false))
+        }
+    }
+
     @Test fun recentChannelsOffNoLongerStopsThePicture() {
         // Only Keep live TV playing stops it, anywhere; switching Recent channels off or on stops nothing.
         for (page in notLive) {

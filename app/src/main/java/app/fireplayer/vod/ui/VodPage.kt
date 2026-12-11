@@ -216,11 +216,17 @@ class VodPage(
     private val headerXDp = if (homeCorner) VodSizes.HOME_HEADER_X else VodSizes.PAGE_X
     /** My List's banner holds still above its rows: shorter, and without buttons ([VodSizes.MY_LIST_HEADER_H]). */
     private val headerH = if (myList) VodSizes.MY_LIST_HEADER_H else VodSizes.HEADER_H
-    /** It narrows beside the live picture's 16:9 window ([VodSizes.pipHeaderW], [topRight]), its hero centred between. */
+    /**
+     * How the banner meets the live picture's 16:9 window ([PipRules.banner], [topRight]): Home's, Movies' and TV Shows'
+     * narrow beside it ([VodSizes.pipHeaderW]); My List's, a service's and a studio's keep their width under it
+     * ([VodSizes.pipOverAt]). The hero's middle moves to the screen's centre either way.
+     */
+    private val pipBanner = PipRules.banner(pipPage, servicePage = service != null)
     private val header = VodHeader(
         ctx, t, headerW, headerH, actions = !myList,
-        narrowW = if (search) headerW else VodSizes.pipHeaderW(headerXDp),
+        narrowW = if (pipBanner == PipRules.Banner.NARROWS) VodSizes.pipHeaderW(headerXDp) else headerW,
         hero = heroPage,
+        pipOverAt = if (heroPage && pipBanner == PipRules.Banner.UNDER) VodSizes.pipOverAt(headerXDp) else null,
     )
     /** OK on one of the banner's buttons: its release acts on the title that showed when it went down. */
     private val headerPress = HeaderPress<VodHeader.Button, Card>()
@@ -2516,9 +2522,10 @@ class VodPage(
 
     /**
      * The live picture comes to this page ([on]: a channel plays on in it) or goes; [muted]: its sound is off. At the
-     * top right it takes Recent channels' place where the page has them, the banner narrowing beside it; on Search the
-     * bar and the history shorten to clear it; on My List the rows start under it. It stays in its place however far
-     * the page scrolls. Going, focus on its strip goes back to where it came from first ([pipOff]).
+     * top right it takes Recent channels' place where the page has them; Home's, Movies' and TV Shows' banners narrow
+     * beside it, the others' lie under it ([pipBanner]); on Search the bar and the history shorten to clear it; on My
+     * List the rows start under it. It stays in its place however far the page scrolls. Going, focus on its strip goes
+     * back to where it came from first ([pipOff]).
      */
     override fun setPip(on: Boolean, muted: Boolean) {
         val box = pipBox ?: return
@@ -2534,8 +2541,8 @@ class VodPage(
         narrowSearch(true)
         lowerListRows(true)
         showClock()
-        // The banner narrows as the picture's window comes (on Home it widens from Recent channels': drawn from there
-        // first, so the picture is put there below).
+        // The banner narrows as the picture's window comes, or its hero darkens under it (on Home the window widens
+        // from Recent channels': drawn from there first, so the picture is put there below).
         shapeTopRight(pip = true)
         syncPip()
         holeHero()
@@ -2708,7 +2715,10 @@ class VodPage(
 
     // ---- The top right: Recent channels, or the live picture's 16:9 window ([topRight]) ---------------------------
 
-    /** The banner narrows beside the live picture here (every page's but Search's, which has no banner). */
+    /**
+     * The banner moves with the live picture's coming here (every page's but Search's, which has no banner): narrowing
+     * beside its window, or its dots and its hero's darkening moving under it ([pipBanner]).
+     */
     private fun narrows(): Boolean = !search
 
     /**

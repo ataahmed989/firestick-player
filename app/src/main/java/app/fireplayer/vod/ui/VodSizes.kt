@@ -1098,6 +1098,40 @@ internal object VodSizes {
      * [WINDOW_GAP] from the picture's window (445 dp on Home, 421 on the pages whose banner is at the content's left).
      */
     fun pipHeaderW(headerX: Float): Float = homeHeaderRight(1f) - headerX
+
+    /**
+     * My List's, a service's and a studio's banner (no Continue Watching row right under it) keeps its whole width
+     * under the live picture (the user's request of 2026-12-11), the picture's window over its right part where it
+     * always is ([windowX] (pip)): its words end clear of the window, its dots move left of it ([pipOverDotsX]), the
+     * hero's middle moves to the screen's centre ([heroShift]) and the hero darkens towards the window
+     * ([pipOverShade]). Home's, Movies' and TV Shows' banners narrow beside it as before ([pipHeaderW]). The
+     * window's left edge, dp from the left edge of such a banner starting at [headerX] (page-local).
+     */
+    fun pipOverAt(headerX: Float): Float = windowX(pip = true) - headerX
+
+    /** The dots' box in a banner whose live picture's window starts [windowAt] dp from its left: [HEADER_INSET] left of it. */
+    fun pipOverDotsX(windowAt: Float): Float = windowAt - HEADER_INSET - DOTS_W
+
+    /**
+     * The hero's darkening towards the live picture's window over the banner ([pipOverAt]): none [PIP_SHADE_BEFORE]
+     * left of the window's left edge, whole [PIP_SHADE_INTO] inside it and on to the screen's right edge, eased both
+     * ways; at its whole, the shade's own strength ([HEADER_SHADE_MAX]). It starts before the window, so the picture
+     * melts into the dark there rather than meeting the window's edge, and leaves the hero's middle clear.
+     */
+    const val PIP_SHADE_BEFORE = 48f
+    const val PIP_SHADE_INTO = 48f
+
+    /** [pipOverShade]'s share (0..1) [x] dp right of the window's left edge (left of it below 0). */
+    fun pipOverShade(x: Float): Float {
+        val s = ((x + PIP_SHADE_BEFORE) / (PIP_SHADE_BEFORE + PIP_SHADE_INTO)).coerceIn(0f, 1f)
+        return s * s * (3f - 2f * s)
+    }
+
+    /** [pipOverShade] as its gradient draws it: alphas (0..255) in even steps across it. */
+    const val PIP_SHADE_STEPS = 8
+    val PIP_SHADE_ALPHAS: IntArray = IntArray(PIP_SHADE_STEPS + 1) {
+        (HEADER_SHADE_MAX * pipOverShade(-PIP_SHADE_BEFORE + (PIP_SHADE_BEFORE + PIP_SHADE_INTO) * it / PIP_SHADE_STEPS)).roundToInt()
+    }
     /** The window's left edge (page-local): [WINDOW_GAP] past the banner. Its right edge is the same either way. */
     fun windowX(pip: Boolean): Float = HOME_HEADER_X + homeHeaderW(pip) + WINDOW_GAP
 

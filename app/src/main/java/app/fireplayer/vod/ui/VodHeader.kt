@@ -68,9 +68,11 @@ import kotlin.math.min
  * across the whole page from the screen's top, scrolling with the banner ([scrollHero]). The shading fades in across
  * the banner's left edge ([VodSizes.headerShadeRamp]), so the page's background meets it there with no line.
  *
- * Every banner but My List's narrows beside the live picture at the top right ([narrowW]): Home's beside Recent
- * channels' place, the others from the content's left ([VodSizes.pipHeaderW]); the hero's middle moves to the
- * screen's centre as it does ([VodSizes.heroShift]).
+ * Home's, Movies' and TV Shows' banners narrow beside the live picture at the top right ([narrowW]): Home's beside
+ * Recent channels' place, the others from the content's left ([VodSizes.pipHeaderW]). My List's, a service's and a
+ * studio's keep their whole width under it ([pipOverAt]): only their dots move clear of its window, and their hero
+ * darkens towards it ([HeaderArt.setSideShare]). Either way the hero's middle moves to the screen's centre as it comes
+ * ([VodSizes.heroShift]), and all of it moves back as it goes, in the same motion ([drawAt]).
  */
 @SuppressLint("ViewConstructor")
 class VodHeader(
@@ -85,6 +87,13 @@ class VodHeader(
     private val narrowW: Float = wideW,
     /** The picture is the page's full-bleed hero ([placeHero]): every page's banner now. */
     private val hero: Boolean = false,
+    /**
+     * Where the live picture's window starts over the banner, dp from its left edge, on a page whose banner keeps its
+     * width under it ([app.fireplayer.live.ui.PipRules.Banner.UNDER]: My List's, a service's, a studio's): as the
+     * window comes its dots move left of it ([VodSizes.pipOverDotsX]) and its hero darkens towards it
+     * ([VodSizes.pipOverShade]). Null where the banner narrows beside the window instead ([narrowW]).
+     */
+    private val pipOverAt: Float? = null,
 ) : FrameLayout(context) {
 
     /** The width it's laid out at now, dp. */
@@ -170,11 +179,17 @@ class VodHeader(
         if (!hero) return
         heroWindow = window
         shade.bleedFrom(cardLeft.toFloat(), cardTop.toFloat())
-        moveHero(if (narrowNow()) 1f else 0f)
+        pipOverAt?.let { at ->
+            art.setSideShade(cardLeft + t.dpf(at - VodSizes.PIP_SHADE_BEFORE), cardLeft + t.dpf(at + VodSizes.PIP_SHADE_INTO))
+        }
+        moveHero(drawnShare)
     }
 
-    /** Laid out beside the live picture now. */
-    private fun narrowNow(): Boolean = cardW == narrowW && narrowW != wideW
+    /** How far the top right was drawn towards the live picture's layout last ([drawAt]): 0 without it, 1 with it. */
+    private var drawnShare = 0f
+
+    /** The dots' box beside the live picture: left of its window over the banner, or at the narrowed banner's right. */
+    private val dotsBeside: Float = pipOverAt?.let { VodSizes.pipOverDotsX(it) } ?: VodSizes.headerDotsX(narrowW)
 
     /** The hero's frame for Home's top right [p] of the way to the live picture's layout ([VodSizes.heroShift]). */
     private fun moveHero(p: Float) {
@@ -199,7 +214,10 @@ class VodHeader(
      * window). Drawing only.
      */
     fun setHeroHole(rect: android.graphics.RectF?, radius: Float, cutAbove: Float) {
-        if (hero) art.setHole(rect, radius, cutAbove)
+        if (!hero) return
+        art.setHole(rect, radius, cutAbove)
+        // The shading round the words reaches under the window where the banner keeps its width under it.
+        shade.setHole(rect, radius, cutAbove)
     }
 
     /** The hero shows and hides with the page's rows. */
@@ -366,7 +384,7 @@ class VodHeader(
         art.radius = 0f
         shade.radius = 0f
         if (hero) {
-            moveHero(if (narrowNow()) 1f else 0f)
+            moveHero(drawnShare)
         } else {
             val h = t.dp(heightDp)
             val artW = t.dp(VodSizes.backdropW(cardW))
@@ -412,13 +430,19 @@ class VodHeader(
      * the shading (its oval round the words easing to the new width's) and the dots. Translations and drawing only.
      */
     fun drawAt(p: Float) {
+        drawnShare = p
         val shift = VodSizes.mix(t.dp(wideW).toFloat(), t.dp(narrowW).toFloat(), p) - t.dp(cardW)
-        val dotsAt = VodSizes.mix(t.dp(VodSizes.headerDotsX(wideW)).toFloat(), t.dp(VodSizes.headerDotsX(narrowW)).toFloat(), p)
+        val dotsAt = VodSizes.mix(t.dp(VodSizes.headerDotsX(wideW)).toFloat(), t.dp(dotsBeside).toFloat(), p)
         val shadeX = VodSizes.mix(VodSizes.headerShadeX(wideW), VodSizes.headerShadeX(narrowW), p)
         dots.translationX = dotsAt - t.dp(VodSizes.headerDotsX(cardW))
-        // The hero's middle moves towards the screen's centre as the live picture comes; the banner's box moves with
-        // its right edge.
-        if (hero) moveHero(p) else art.translationX = shift
+        // The hero's middle moves towards the screen's centre as the live picture comes (and, under its window, the
+        // hero darkens towards it); the banner's box moves with its right edge.
+        if (hero) {
+            moveHero(p)
+            if (pipOverAt != null) art.setSideShare(p)
+        } else {
+            art.translationX = shift
+        }
         shade.drawAs(shift, shadeX / VodSizes.headerShadeX(cardW))
         // Drawn wider than it's laid out, the shading reaches past its own bounds.
         clipChildren = shift <= 0f
@@ -456,9 +480,12 @@ class VodHeader(
         facts.set(factsOf(shown, shownCaption))
     }
 
-    /** The words fade out while the card changes width ([hidden]) and back in once it's laid out for the new one. */
+    /**
+     * The words fade out while the card changes width ([hidden]) and back in once it's laid out for the new one; a
+     * banner that keeps its width under the live picture ([narrowW] its width) keeps its words as they are.
+     */
     fun veilWords(hidden: Boolean, animate: Boolean) {
-        val to = if (hidden) 0f else 1f
+        val to = if (hidden && narrowW != wideW) 0f else 1f
         veil.animate().cancel()
         if (!animate) {
             veil.alpha = to
@@ -821,6 +848,15 @@ class VodHeader(
         private var ox = 0f
         private var oy = 0f
 
+        /** The live picture's place, left clear as the hero's picture leaves it ([HoleCut]); none while it isn't here. */
+        private val hole = HoleCut()
+
+        /** The live picture's place ([HeaderArt.setHole]): drawn again only when it reaches into the shading. */
+        fun setHole(rect: RectF?, radius: Float, cutAbove: Float) {
+            val met = hole.meets(box)
+            if (hole.set(rect, radius, cutAbove) && (met || hole.meets(box))) invalidate()
+        }
+
         /** Drawn over the hero, the card's top left [cardLeft], [cardTop] px into it. */
         fun bleedFrom(cardLeft: Float, cardTop: Float) {
             if (bleed && ox == cardLeft && oy == cardTop) return
@@ -921,7 +957,9 @@ class VodHeader(
             // The bench build's "noshade" flag: not drawn, to measure what it costs.
             if (width <= 0 || Perf.noShade) return
             if (shadeColor != Glass.windowSolid) makeShaders(height)
-            canvas.drawRoundRect(box, radius, radius, round)
+            // Round the live picture's place where the shading reaches it (a banner under its window).
+            if (hole.meets(box)) hole.drawRound(canvas, box.left, box.top, box.right, box.bottom, round)
+            else canvas.drawRoundRect(box, radius, radius, round)
             // The band along the bottom (behind the buttons) ended at the card's edges: with no card it would show
             // them, and the buttons sit on the page now, clear of the picture's eased bottom.
         }

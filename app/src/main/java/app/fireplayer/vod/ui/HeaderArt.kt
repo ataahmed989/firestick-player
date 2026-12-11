@@ -14,6 +14,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
 import android.view.View
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
@@ -209,33 +210,91 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
      * Where nothing is drawn: the live picture's place (a SurfaceView behind the window, [app.fireplayer.shell.WallpaperView.setHole]),
      * in this view's coordinates, its corners [holeRadius] round, only below [holeCut] (y). Empty: none.
      */
-    private val hole = RectF()
-    private var holeRadius = 0f
-    private var holeCut = 0f
-    /** The hole's corners: a thick rounded outline of the picture whose inner edge is the hole's, as the wallpaper's. */
-    private val ring = RectF()
-    private var ringRadius = 0f
-    private var ringWidth = 0f
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { style = Paint.Style.STROKE }
+    private val hole = HoleCut()
 
     /**
      * The live picture's place, as the wallpaper's hole ([rect] null: none): called every frame while it moves, so it
      * makes nothing, and the same hole again draws nothing again.
      */
     fun setHole(rect: RectF?, radius: Float, cutAbove: Float) {
-        val same = radius == holeRadius && cutAbove == holeCut && (if (rect == null || rect.isEmpty) hole.isEmpty else rect == hole)
-        if (same) return
-        if (rect == null) hole.setEmpty() else hole.set(rect)
-        holeRadius = radius
-        holeCut = cutAbove
-        val k = if (hole.isEmpty) 0f else minOf(radius, hole.width() / 2, hole.height() / 2)
-        ringWidth = if (k > 0f) maxOf(k, 2f) else 0f
-        if (ringWidth > 0f) {
-            val half = ringWidth / 2
-            ring.set(hole.left - half, hole.top - half, hole.right + half, hole.bottom + half)
-            ringRadius = k + half
-        }
+        if (hole.set(rect, radius, cutAbove)) invalidate()
+    }
+
+    /**
+     * Towards the live picture's window over a banner that keeps its width under it (My List's, a service's and a
+     * studio's: [VodSizes.pipOverShade]), the hero's picture tinted to the shade's colour ([Glass.windowSolid]), only
+     * where the picture is ([PorterDuff.Mode.SRC_ATOP]: its own baked fades stay as they are, so it never ends in a
+     * line): none left of [sideFrom], whole past [sideTo] (px in this view), [sideShare] of the way in, slid in from the
+     * view's right edge as the window comes and back out as it goes. One gradient, made once ([setSideShade]); the
+     * motion only moves it ([setSideShare]). Drawn in the picture's own pass: nothing more is drawn over it.
+     */
+    private var side: LinearGradient? = null
+    private var sideFrom = 0f
+    private var sideTo = 0f
+    private var sideShare = 0f
+    private var sideColor = 0
+    private val sideAt = Matrix()
+    /** The pictures' shaders with the tint, for the picture shown and the one it fades in over (made once each). */
+    private var sidedFor: Shader? = null
+    private var sided: Shader? = null
+    private var sidedFor2: Shader? = null
+    private var sided2: Shader? = null
+
+    /** The tint across [from] to [to] (px in this view): made once, and again only when they change. */
+    fun setSideShade(from: Float, to: Float) {
+        if (side != null && from == sideFrom && to == sideTo) return
+        sideFrom = from
+        sideTo = to
+        makeSide()
+        if (sideShare > 0f) invalidate()
+    }
+
+    /** [share] (0..1) of the tint in, slid in from the right edge; at 0 none is drawn and nothing is composed. */
+    fun setSideShare(share: Float) {
+        if (share == sideShare) return
+        sideShare = share
+        side?.let { placeSide(it) }
         invalidate()
+    }
+
+    private fun makeSide() {
+        sideColor = Glass.windowSolid
+        forgetSided()
+        if (sideTo <= sideFrom) {
+            side = null
+            return
+        }
+        val rgb = sideColor and 0x00FFFFFF
+        side = LinearGradient(
+            sideFrom, 0f, sideTo, 0f,
+            IntArray(VodSizes.PIP_SHADE_ALPHAS.size) { (VodSizes.PIP_SHADE_ALPHAS[it] shl 24) or rgb }, null, Shader.TileMode.CLAMP,
+        ).also { placeSide(it) }
+    }
+
+    /** The tint where [sideShare] has it: its start at the view's right edge at 0 (none of it in), in place at 1. */
+    private fun placeSide(g: LinearGradient) {
+        sideAt.setTranslate((1f - sideShare) * (width - sideFrom).coerceAtLeast(0f), 0f)
+        g.setLocalMatrix(sideAt)
+        // From Android 9 its new place reaches the shaders it's drawn through by itself; before, they're made again.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) forgetSided()
+    }
+
+    private fun forgetSided() {
+        sidedFor = null; sided = null; sidedFor2 = null; sided2 = null
+    }
+
+    /** [s] with the tint while it's in: the hero's picture only (it has no clear edges of its own to compose with). */
+    private fun withSide(s: Shader): Shader {
+        val g = side ?: return s
+        if (sideShare <= 0f || s !is BitmapShader) return s
+        if (sidedFor === s) return sided ?: s
+        if (sidedFor2 === s) return sided2 ?: s
+        val c = ComposeShader(s, g, PorterDuff.Mode.SRC_ATOP)
+        sidedFor2 = sidedFor
+        sided2 = sided
+        sidedFor = s
+        sided = c
+        return c
     }
 
     /** [frame] moved to [left], [top], [right], [bottom] (px), nothing made for it: a motion's frames (the hero's). */
@@ -382,6 +441,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
         box.set(0f, 0f, w.toFloat(), h.toFloat())
         makeCover()
         makeEdges()
+        side?.let { placeSide(it) }
         if (w > 0 && h > 0 && wantedUrl != null && (imageKey == null || (spec.decodeW <= 0 && oldw > 0 && (w != oldw || h != oldh)))) show(wantedUrl)
     }
 
@@ -444,6 +504,7 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (side != null && sideColor != Glass.windowSolid) makeSide()
         val b = before
         // Opaque pictures: the one before stays whole under the next (an exact crossfade); others go over the last part
         // of it ([VodSizes.artBeforeAlpha]), so the page never shows through much between the two.
@@ -475,37 +536,16 @@ class HeaderArt(context: Context, private val spec: ArtSpec = ArtSpec.HEADER) : 
             m.postTranslate(f.left, f.top)
         }
         shader.setLocalMatrix(m)
-        paint.shader = withEdges(shader)
+        paint.shader = withSide(withEdges(shader))
         paint.alpha = (255 * alpha).toInt().coerceIn(0, 255)
         if (hole.isEmpty) canvas.drawRoundRect(f, radius, radius, paint) else drawRound(canvas, f)
     }
 
     /**
-     * The picture round the live picture's place ([setHole]), in four plain strips (above, below, left and right of
-     * it) and its rounded corners, as the wallpaper is drawn round it: square frames only (the hero's).
+     * The picture round the live picture's place ([setHole]), in four plain strips and its rounded corners, as the
+     * wallpaper is drawn round it ([HoleCut]): square frames only (the hero's).
      */
     private fun drawRound(canvas: Canvas, f: RectF) {
-        val l = maxOf(f.left, 0f)
-        val t = maxOf(f.top, 0f)
-        val r = minOf(f.right, width.toFloat())
-        val b = minOf(f.bottom, height.toFloat())
-        if (r <= l || b <= t) return
-        val hl = hole.left.coerceIn(l, r)
-        val hr = hole.right.coerceIn(hl, r)
-        val ht = maxOf(hole.top, holeCut).coerceIn(t, b)
-        val hb = hole.bottom.coerceIn(ht, b)
-        if (ht > t) canvas.drawRect(l, t, r, ht, paint)
-        if (b > hb) canvas.drawRect(l, hb, r, b, paint)
-        if (hl > l && hb > ht) canvas.drawRect(l, ht, hl, hb, paint)
-        if (r > hr && hb > ht) canvas.drawRect(hr, ht, r, hb, paint)
-        if (ringWidth <= 0f || hr <= hl || hb <= ht) return
-        // Only inside the hole's box (the strips are drawn already): its corners, square where it's cut.
-        ringPaint.shader = paint.shader
-        ringPaint.alpha = paint.alpha
-        ringPaint.strokeWidth = ringWidth
-        canvas.save()
-        canvas.clipRect(hl, ht, hr, hb)
-        canvas.drawRoundRect(ring, ringRadius, ringRadius, ringPaint)
-        canvas.restore()
+        hole.drawRound(canvas, maxOf(f.left, 0f), maxOf(f.top, 0f), minOf(f.right, width.toFloat()), minOf(f.bottom, height.toFloat()), paint)
     }
 }

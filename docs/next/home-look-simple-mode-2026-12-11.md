@@ -361,3 +361,24 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
    about 309 KB (about 195 KB before). The words still end above the buttons; they stay whole under a page lift of up
    to 26.8 dp (40.8 before). Rows that lift the page further (a first row of posters with its titles) already faded
    them.
+
+## Third batch (2026-12-11): banners under the live picture, artwork clarity
+
+1. **Banners under the live picture.** Pages without a Continue Watching row right under the banner (My List, the
+   service pages and the Disney+ studio pages) keep the banner's whole width when the live picture comes
+   (`PipRules.banner`: `UNDER`). The picture's 405 x 228 dp window lies over the banner's right part, where it is on
+   every page, and stays there as the page scrolls.
+   - The words, logo and pods are laid out as without the picture: nothing narrows, shrinks or fades. The words' column
+     ends 13 dp left of the window.
+   - The dots move left of the window (`VodSizes.pipOverDotsX`), clear of the buttons.
+   - The hero's middle moves to the screen's centre, as before, and the hero is tinted to the shade's colour towards
+     the window (`VodSizes.pipOverShade`). The tint starts 48 dp left of the window's edge and is whole 48 dp inside it,
+     at the shade's own strength. It is drawn in the picture's own shader pass (`SRC_ATOP`), so it follows the picture's
+     baked fades and never ends in a line; nothing more is drawn or kept.
+   - Closing the picture runs the same motion backwards: the hero slides back right, the tint slides out past the right
+     edge and the dots go back to the centre. Nothing is laid out again.
+   - The banner's shading round the words now leaves the window's place clear (`HoleCut`, shared with the hero's
+     picture), so it never darkens the live picture. That also holds on Home, Movies and TV Shows while their banner
+     narrows.
+   - My List's rows still start under the window (288 dp) while it shows, so no poster is cut by it.
+   - Home, Movies and TV Shows are unchanged: their banner narrows beside the window.

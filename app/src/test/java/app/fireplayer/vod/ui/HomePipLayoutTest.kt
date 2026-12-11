@@ -132,10 +132,11 @@ class HomePipLayoutTest {
         assertTrue(VodSizes.headerShade(card, h / 2f, card) < 0.02f)
     }
 
-    @Test fun theOtherPagesBannersNarrowBesideThePictureAsHomesDoes() {
-        // Movies, TV Shows, My List and a service's or studio's page have the live picture where Home has it (no
-        // Recent channels; 2026-12-11): their banner, at the content's left, narrows to end where Home's narrow one
-        // does, the same gap from the picture's window.
+    @Test fun moviesAndTvShowsBannersNarrowBesideThePictureAsHomesDoes() {
+        // Movies and TV Shows have the live picture where Home has it, a Continue Watching row right under the banner
+        // (2026-12-11): their banner, at the content's left without Recent channels, narrows to end where Home's
+        // narrow one does, the same gap from the picture's window. (My List's, a service's and a studio's keep their
+        // width under it: PipOverBannerTest.)
         val card = VodSizes.pipHeaderW(VodSizes.PAGE_X)
         assertEquals(421f, card, 0.001f)
         assertEquals(VodSizes.homeHeaderRight(1f), VodSizes.PAGE_X + card, 0.001f)
