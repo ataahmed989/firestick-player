@@ -40,6 +40,12 @@ build, pass `-Pfireplayer.r8.<stage>=false`.
   - A test with two names removed from `seeds.txt` failed the check, as it should.
 - Resources reached by name: there is no `getIdentifier()` in app code. `R.raw.whats_new` and `@xml/update_paths`
   (the updater's `FileProvider`) are referenced directly, and both are in the shrunk APK.
+- Media3 loads the FFmpeg renderers with `Class.forName`. R8 turned those calls into direct class references in
+  the dex, so the renamed classes (`FfmpegAudioRenderer` is `c`, `ExperimentalFfmpegVideoRenderer` is `a`) still
+  load, and Media3's rules keep their constructors. The TV log should still say "Loaded FfmpegAudioRenderer." and
+  "Loaded FfmpegVideoRenderer." at each player build.
+- FirePlayer's `SideAudioDecoder` (now `g`) declares no native methods of its own. It calls the extension's, which
+  keep their names, so renaming it is safe.
 
 ## The build
 | | 1.0.464 (main) | 1.0.466 (this branch) |
