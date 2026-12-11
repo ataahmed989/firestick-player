@@ -1,7 +1,8 @@
 # HDR10+ after a jump: the 4K Max's HEVC decoder (11 Dec)
 
 **Status: a fix on branch `claude/hdr10plus-seek-fix` (f97a229, test build 1.0.465), from `main` at d85c797 (release
-1.0.464). Not merged. What the TV showed was not checked: the evidence is the decoder's own log.**
+1.0.464). Not merged: quick jumps may be slower with it, and that is left to decide (see "On the TV"). What the TV
+showed was not checked: the evidence is the decoder's own log.**
 
 ## What happens today
 - On the Fire TV Stick 4K Max (AFTKRT), HEVC goes to `OMX.MTK.VIDEO.DECODER.HEVC`. While a film's HDR10+ reaches it,
@@ -69,4 +70,79 @@ decoder that hasn't started yet.
 `Hdr10PlusRenewTest` has 8 tests: decoder and device, given HDR10+ or not, masked, gate, a new decoder, quick jumps.
 
 ## On the TV
-(pending)
+Tested on 10 Dec in the evening, with the TV idle:
+- 1.0.464 and 1.0.465 played the same copy (the 93.9 GB HDR10+ Remux), two runs each.
+- 1.0.466 (the R8 experiment) ran once more on that copy. It doesn't have this fix, so it flushes like 1.0.464.
+- Every run made the same jumps from the film's resume point: +10 s, −10 s, three quick jumps (+10, −10, +10, about
+  1.3 s apart), then −30 s from three quick presses.
+- Subtitles were off.
+
+### The decoder's HDR10+
+Counts per 10 s; every frame would be 240.
+
+| Build | After the quick jumps |
+|---|---|
+| 1.0.464 | `FULL` 165–240 a run, no `updateFormatChanged`, until the film was left |
+| 1.0.465 | No `FULL` at any jump. `updateFormatChanged` came back after every jump, up to 245 |
+| 1.0.466 (no fix) | `FULL` up to 240, no `updateFormatChanged`, to the end of the capture |
+
+Both runs with the fix were free of the stuck state. This comes from the decoder's log, not from the TV's picture.
+
+### First picture after each jump (ms)
+| Build | +10 | −10 | Quick (three) | −30 | Dropped |
+|---|---|---|---|---|---|
+| 1.0.464 | 1,071 | 395 | 329, 1,792, 213 | 373 | 0 |
+| 1.0.464 | 1,092 | 925 | 243, 256, 1,905 | 415 | 1 |
+| 1.0.465 | 972 | 485 | 1,481, 1,330, 1,264 | 487 | 0 |
+| 1.0.465 | 1,091 | 687 | 1,886, 1,571, 524 | 629 | 1 |
+| 1.0.466 (no fix) | 1,255 | 735 | 1,229, 1,145, 2,343 | 265 | 2 |
+| 1.0.465, plain HDR10 copy (flushed) | 611 | 321 | 274, 1,921, 914 | 684 | 1 |
+
+What the table shows:
+- Every jump started with nothing loaded ahead ("rebuffer start … ahead=0ms after a jump"). Most of each time is the
+  network's.
+- Sound was +0 ms from the picture at every jump, on every build.
+- Making the decoder afresh took 111–251 ms. All 12 jumps on the HDR10+ copy remade it.
+- Three quick presses still made one jump (the −30 column).
+- Single jumps showed no difference: median 658 ms made afresh (n=6), 735 ms flushed (n=9, 1.0.464 and 1.0.466).
+- One 1.0.465 run also stalled once in normal play, away from any jump. The copy was arriving at 0.80× its bitrate,
+  so the network caused it.
+
+Quick jumps were slower with the fix in these runs. The samples can't say by how much:
+
+| Quick jumps | Range | Median | Under 0.6 s |
+|---|---|---|---|
+| Made afresh (1.0.465) | 524–1,886 ms | 1.41 s | 1 of 6 |
+| Flushed (1.0.464) | 213–1,905 ms | 0.29 s | 4 of 6 |
+| Flushed (1.0.466, the same evening) | 1,145–2,343 ms | 1.23 s | 0 of 3 |
+| All flushed runs on this copy | 213–2,343 ms | 1.15 s | 4 of 9 |
+
+The median cost is between about 0.3 s (against all flushed runs) and 1.1 s (against 1.0.464 alone). One possible
+cause, not shown: the new decoder sets up its 4K picture buffers again while memory is tight.
+
+### Memory and decoders
+- Each run had one HEVC decoder throughout. It was released when the player was left.
+- Over a run with six remakes, RSS plus swap went from 232 MB to 204 MB. It didn't grow.
+- Android stopped background apps for memory at film starts on both builds. It stopped three more when the player
+  was left after one 1.0.465 run. It never stopped FirePlayer.
+- "Activity pause timeout" when the 4K player is left shows on 1.0.464 too.
+
+### Only the HDR10+ path
+These were checked on 1.0.465 with two films:
+- the 45 s gaps clip, which has 12 frames without HDR10+ at 15.0–15.5 s;
+- the plain HDR10 copy.
+
+| Case | What happened |
+|---|---|
+| HDR10+ masked during the play | Masked at 15 s, then six jumps. All were flushed; none made the decoder afresh. |
+| Masked from the saved finding (the clip played again) | Masked from the first frame. Six jumps, all flushed. The decoder was released once, when the player was left. |
+| Plain HDR10 (Dolby Vision profile 7 played as HDR10) | All jumps flushed. One decoder from start to finish. |
+
+### Not checked
+- The TV's picture: whether the Samsung showed HDR10+ before or after a jump, on either build.
+- Whether a decoder made afresh shows a flash or a blank frame.
+- Subtitle timing after a remake. Subtitles were off, though the change doesn't touch the text renderer.
+
+### Left to decide
+The fix kept HDR10+ going after every jump tested. Quick jumps may be 0.3–1.1 s slower with it. That trade-off is not
+chosen here, so the branch stays as it is: not merged.
