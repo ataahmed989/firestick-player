@@ -132,6 +132,30 @@ class HomePipLayoutTest {
         assertTrue(VodSizes.headerShade(card, h / 2f, card) < 0.02f)
     }
 
+    @Test fun theOtherPagesBannersNarrowBesideThePictureAsHomesDoes() {
+        // Movies, TV Shows, My List and a service's or studio's page have the live picture where Home has it (no
+        // Recent channels; 2026-12-11): their banner, at the content's left, narrows to end where Home's narrow one
+        // does, the same gap from the picture's window.
+        val card = VodSizes.pipHeaderW(VodSizes.PAGE_X)
+        assertEquals(421f, card, 0.001f)
+        assertEquals(VodSizes.homeHeaderRight(1f), VodSizes.PAGE_X + card, 0.001f)
+        assertEquals(VodSizes.WINDOW_GAP, VodSizes.windowX(pip = true) - (VodSizes.PAGE_X + card), 0.001f)
+        assertTrue(VodSizes.beside(card))
+        // Home's is the width it was.
+        assertEquals(VodSizes.homeHeaderW(pip = true), VodSizes.pipHeaderW(VodSizes.HOME_HEADER_X), 0.001f)
+        // Its words: 225 dp, the logo at Home's size inside them.
+        val story = VodSizes.storyW(card)
+        assertEquals(225f, story, 0.001f)
+        assertTrue(VodSizes.headerLogoW(card) <= story)
+        assertEquals(VodSizes.headerLogoW(VodSizes.homeHeaderW()), VodSizes.headerLogoW(card), 0.001f)
+        // The dots at its bottom right, clear of the words, inside its margin.
+        val dotsX = VodSizes.headerDotsX(card)
+        assertTrue(dotsX >= VodSizes.HEADER_INSET + story)
+        assertTrue(dotsX + VodSizes.DOTS_W <= card - VodSizes.HEADER_INSET + 0.001f)
+        // The shade gone by its right edge, beside the picture's window.
+        assertTrue(VodSizes.headerShade(card, VodSizes.HEADER_H / 2f, card) < 0.02f)
+    }
+
     @Test fun theMotionsBoundsMoveTogetherKeepingTheGap() {
         val windowRight = VodSizes.windowX(pip = false) + VodSizes.WINDOW_W
         assertEquals(windowRight, VodSizes.windowX(pip = true) + VodSizes.PIP_WINDOW_W, 0.001f)

@@ -2,9 +2,13 @@ package app.fireplayer.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.util.TypedValue
@@ -30,13 +34,18 @@ import kotlin.math.max
  * colour: the star character isn't in the app's font, and the one the TV draws in its place comes in colour. Not
  * focusable.
  *
+ * [matte] pods (the banner's; the user's request of 2026-12-11) are the collapsed rail's matte, nothing of the picture
+ * behind them through them: in the glass look the rail's colour layer over the wallpaper's blurred picture where they
+ * are ([StillGlass], already made for the glass: one shader on it, nothing copied or blurred), in the classic look the
+ * rail's own fill, solid (matte_solid).
+ *
  * One view draws them all at its own fixed size, straight onto its canvas (nothing baked or kept per pod): new facts
  * are measured and drawn, never laid out, and the same facts again change nothing. Give it a fixed width (or its
  * row's): the pods that fit it are worked out again only when that width changes. A look change redraws it
  * ([applyLook]).
  */
 @SuppressLint("ViewConstructor")
-class InfoPods(context: Context, private val t: Tokens, private val spec: Spec) : View(context) {
+class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, private val matte: Boolean = false) : View(context) {
 
     /**
      * The pods' sizes, dp, and their words' style (the star takes the words' colour): each pod [height] tall (the view
@@ -105,8 +114,13 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec) 
         strokeWidth = max(1f, t.dpf(BADGE_RIM_DP))
         color = BADGE_RIM
     }
-    private val matteFill = ContextCompat.getColor(context, R.color.matte_fill)
+    private val matteFill = ContextCompat.getColor(context, if (matte) R.color.matte_solid else R.color.matte_fill)
     private val matteRim = ContextCompat.getColor(context, R.color.matte_rim)
+    /** A [matte] row's ground under the glass's colour layer ([ground]); the picture its shader was made for. */
+    private val groundPaint = if (matte) Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) else null
+    private var groundFor: Bitmap? = null
+    private val groundMatrix = Matrix()
+    private val onScreen = IntArray(2)
     private val cornerPx = t.dpf(spec.corner)
     private val box = RectF()
     private val metrics = Paint.FontMetrics()
@@ -204,9 +218,10 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec) 
         val glass = Glass.on
         fill.color = if (glass) Glass.railShade.color else matteFill
         rim.color = if (glass) GlassStyle.HAIRLINE else matteRim
+        val under = if (glass && shown > 0) ground() else null
         for (i in 0 until shown) {
             val f = facts[i]
-            drawPod(canvas, podX[i], podW[i], if (f.badge) null else fill, if (f.badge) badgeRim else rim)
+            drawPod(canvas, podX[i], podW[i], if (f.badge) null else fill, if (f.badge) badgeRim else rim, if (f.badge) null else under)
             // What's in the pod is centred in it: the star, then the words.
             var x = podX[i] + (podW[i] - contentW[i]) / 2f
             if (f.star) {
@@ -220,9 +235,40 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec) 
         }
     }
 
-    /** One pod's box at [x], [w] wide: [surface] (none for a badge) and its [outline], the outline inside its edge. */
-    private fun drawPod(canvas: Canvas, x: Float, w: Float, surface: Paint?, outline: Paint) {
+    /**
+     * A [matte] row's ground in the glass look, as the rail at rest has under its colour layer: the wallpaper's blurred
+     * picture for buttons, lined up with the screen where this view is now, or its colour until that picture is made.
+     * Null for a row that isn't matte.
+     */
+    private fun ground(): Paint? {
+        val p = groundPaint ?: return null
+        val still = Glass.stillFor(context)
+        if (still == null) {
+            p.shader = null
+            groundFor = null
+            p.color = GlassStyle.WINDOW_SOLID
+            return p
+        }
+        val picture = still.frame(GlassBackdrop.Kind.CONTROL)
+        if (picture !== groundFor || p.shader == null) {
+            groundFor = picture
+            p.shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        getLocationOnScreen(onScreen)
+        groundMatrix.setScale(still.screenScale, still.screenScaleY)
+        groundMatrix.postTranslate((still.originX - onScreen[0]).toFloat(), (still.originY - onScreen[1]).toFloat())
+        p.shader.setLocalMatrix(groundMatrix)
+        p.color = 0xFF000000.toInt()
+        return p
+    }
+
+    /**
+     * One pod's box at [x], [w] wide: its [ground] (a matte row's), [surface] (none for a badge) and its [outline], the
+     * outline inside its edge.
+     */
+    private fun drawPod(canvas: Canvas, x: Float, w: Float, surface: Paint?, outline: Paint, ground: Paint? = null) {
         box.set(x, podTop.toFloat(), x + w, (podTop + podH).toFloat())
+        if (ground != null) canvas.drawRoundRect(box, cornerPx, cornerPx, ground)
         if (surface != null && surface.alpha > 0) canvas.drawRoundRect(box, cornerPx, cornerPx, surface)
         val half = outline.strokeWidth / 2f
         box.inset(half, half)

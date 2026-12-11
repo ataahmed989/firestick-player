@@ -188,9 +188,10 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
         applyLook()
     }
 
+    /** Its window: the rail's matte, the banner's picture never through it ([Glass.matteSurface]). */
     fun applyLook() {
         surface?.callback = null
-        surface = Glass.surface(context, Glass.Kind.PANEL).also { it.callback = this }
+        surface = Glass.matteSurface(context, Glass.Kind.PANEL, R.drawable.bg_panel_matte).also { it.callback = this }
         invalidate()
     }
 

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="140"
+    android:exitFadeDuration="140">
+    <item android:state_focused="true" android:drawable="@drawable/focus_pill" />
+    <!-- At rest: the rail's solid matte with the matte hairline (colors.xml, matte_solid): the banner's Watch now and
+         Details, and Search's kinds. The title pages keep bg_pill_matte; the players' controls bg_pill. -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/matte_solid" />
+            <stroke android:width="0.5dp" android:color="@color/matte_rim" />
+            <corners android:radius="@dimen/radius_pill" />
+        </shape>
+    </item>
+</selector>

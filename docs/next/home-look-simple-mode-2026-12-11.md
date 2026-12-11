@@ -324,3 +324,39 @@ The same walk as above.
 - The label fix (not in a build yet).
 - Startup and the walk with Glass on.
 - The other profile and a profile without Continue Watching.
+
+## Second design batch (2026-12-11, test build 1.0.476)
+
+The user's list, as built (tests first; nothing tested on the TV yet):
+
+1. **Matte controls.** The banner's Watch now, Details and pods, the clock, Recent channels, and Search's Movies /
+   TV Shows / Live TV pills and its bin rest on the collapsed rail's matte, so the banner's picture no longer shows
+   through them.
+   - Classic: the rail's own fill, solid (`matte_solid`, #10131A), with each control's outline as before.
+   - Glass: the rail's tint over the wallpaper's blurred picture where the control is (`Glass.matte`). That picture is
+     the one the glass already makes when the wallpaper loads, so nothing new is blurred, copied or kept: each control
+     draws one more rounded rectangle when it is redrawn.
+   - Focused, each looks as before: the matte fades out as the focus look fades in.
+   - The title page's pods and buttons are unchanged (they weren't in the list).
+2. **Banners on the other pages.** My List, the streaming-service pages and the Disney+ studio pages have Home's
+   full-bleed banner and shade. A service's or studio's logo stays at the top left, inside the shade's strongest part.
+3. **The fade by the rail.** The banner's shade fades in across its left edge: none where the page's background meets
+   it, full strength 24 dp in, where the title, pods and story start (`VodSizes.headerShadeRamp`). Both looks, every
+   banner. The title page's picture has its own baked fade and no separate shade, so it is unchanged.
+4. **Page names** are gone from Home, Movies, TV Shows, My List, Search and Settings. Service and studio logos stay;
+   See all keeps its own name.
+5. **The live picture** carries on top right on every page but Live TV, in the same place however far the page
+   scrolls (the rows are drawn around it).
+   - Search and Settings have it where Search always had it. Settings' two columns are 232 dp (240 before), so they
+     end clear of it.
+   - Opening a title page closes it. My List's rows start lower (288 dp) while it shows.
+   - Recent channels shows on Home, Movies and TV Shows only. The settings are now "Recent channels on Home, Movies
+     and TV Shows" and "Keep live TV playing on other pages". Close focuses Recent channels' first channel there.
+   - Every banner's picture centres beside the live picture, as Home's does.
+6. **Focus** starts on Watch now on the banner-first pages (Hulu, Netflix, Prime Video, HBO Max, Apple TV and every
+   studio page). Disney+'s own page still starts on its rows.
+7. **Larger title logos.** The title's box is 66 dp tall (52 before); logos up to 220 dp wide on Home and 300 dp on
+   the wider banners (205 and 240 before); a name without a logo 34 sp (28 before). A logo kept in memory is up to
+   about 309 KB (about 195 KB before). The words still end above the buttons; they stay whole under a page lift of up
+   to 26.8 dp (40.8 before). Rows that lift the page further (a first row of posters with its titles) already faded
+   them.

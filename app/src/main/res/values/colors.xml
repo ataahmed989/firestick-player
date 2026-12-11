@@ -96,4 +96,10 @@
     -->
     <color name="matte_fill">#B3141820</color>
     <color name="matte_rim">#2EFFFFFF</color>
+    <!--
+        Matte, solid: the collapsed rail's own fill (RailShape.CLASSIC_FILL), with nothing of a picture through it, for
+        the banner's Watch now, Details and pods, the clock, Recent channels and Search's buttons (the user's request of
+        2026-12-11: the rail's matte, not a see-through surface). They keep their outlines (matte_rim, panel_stroke).
+    -->
+    <color name="matte_solid">#FF10131A</color>
 </resources>

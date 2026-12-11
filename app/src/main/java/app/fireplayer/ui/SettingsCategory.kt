@@ -27,8 +27,8 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
             "Multiview pictures", "Multiview with 3 or 4",
         ),
     ),
-    // The live picture on Home and Search (automatic picture-in-picture): whether leaving Live TV keeps the channel
-    // playing there, and whether it starts with its sound.
+    // The live picture on the app's other pages (automatic picture-in-picture): whether Home, Movies and TV Shows show
+    // Recent channels, whether leaving Live TV keeps the channel playing, and whether it starts with its sound.
     PICTURE_IN_PICTURE(
         "Picture-in-picture",
         R.drawable.ic_pip,

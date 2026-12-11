@@ -95,4 +95,25 @@ class VodSizesPipTest {
             VodSizes.PIP_WORDS_GAP - buttons
         assertTrue("room for the channel's name on Search: $words dp", words >= 100f)
     }
+
+    @Test fun theSettingsTabsColumnsEndClearOfThePictureAtSearchsSpot() {
+        // The live picture is at Search's spot on the Settings tab too (2026-12-11): its two columns end 6 dp short.
+        val end = VodSizes.SETTINGS_X + 2 * VodSizes.SETTINGS_COLUMN_W + VodSizes.SETTINGS_COLUMN_GAP
+        assertTrue("$end", end + 6f <= VodSizes.searchPipX())
+        // A row still has room for the longest category's words ("Accounts & services", 19 letters at 15 sp, at most
+        // about 0.56 em a letter in Figtree SemiBold) beside its icon.
+        val room = VodSizes.SETTINGS_COLUMN_W - 2 * app.fireplayer.ui.PageRow.PAD_DP - app.fireplayer.ui.PageRow.ICON_DP -
+            app.fireplayer.ui.PageRow.ICON_GAP_DP
+        assertTrue("$room", room >= 19 * 0.56f * app.fireplayer.ui.PageRow.TEXT_SP)
+    }
+
+    @Test fun nothingOfThePagesReachesThePictureAtRest() {
+        // The picture stays in its place however far a page scrolls; at rest the rows start under it.
+        val pipBottom = VodSizes.VIEWPORT_TOP + VodSizes.HEADER_H
+        assertTrue(VodSizes.VIEWPORT_TOP + VodSizes.firstRowTop() >= pipBottom)
+        // My List's rows start under it while it's there, under the banner as before otherwise.
+        assertTrue(VodSizes.fixedRowsTop(pip = true) >= pipBottom + VodSizes.HEADER_GAP)
+        assertEquals(VodSizes.fixedRowsTop(), VodSizes.fixedRowsTop(pip = false), 0f)
+        assertEquals(246f, VodSizes.fixedRowsTop(pip = false), 0f)
+    }
 }

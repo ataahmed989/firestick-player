@@ -1,14 +1,15 @@
 package app.fireplayer.live.ui
 
 /**
- * The live picture on Home and Search (automatic picture-in-picture; Design-References/search-pip-2026-11-19/
- * DECISIONS.md, the user's answers): its rules, without Android, so they're unit-tested.
+ * The live picture on the app's pages (automatic picture-in-picture; Design-References/search-pip-2026-11-19/
+ * DECISIONS.md, the user's answers, and those of 2026-12-11): its rules, without Android, so they're unit-tested.
  *
- * - Leaving a playing channel on Live TV for Home or Search keeps it playing there, top right: on Home in Recent
- *   channels' place, on Search beside the page's name. Only those two pages show it ([keepsPicture]); going to
- *   Movies, TV Shows, My List or Settings stops the channel (remembered, as leaving Live TV always did), and going
- *   back to Live TV carries on with it in the guide's miniature ([whenGoingTo]). Settings › Picture-in-picture can
- *   switch it off ([keepOnLeavingLive]): leaving Live TV then stops the channel, as before.
+ * - Leaving a playing channel on Live TV for any other page keeps it playing there, top right, in the same place on
+ *   every page however far it scrolls ([keepsPicture], [spot]): in Recent channels' place on Home, Movies, TV Shows,
+ *   My List and a service's or studio's page, and where Search has always had it on Search and Settings. Going back to
+ *   Live TV carries on with it in the guide's miniature ([whenGoingTo]); opening a title closes it. Settings ›
+ *   Picture-in-picture can switch it off ([keepOnLeavingLive]): leaving Live TV then stops the channel, as before.
+ * - Recent channels shows on Home, Movies and TV Shows only ([recentChannels]).
  * - The slim strip under the picture (the channel and programme, Volume, Full screen and Close) shows only while one
  *   of its buttons has focus ([stripShown]). Focus arrives on Volume ([ARRIVES_ON]); the arrows move along the
  *   buttons, and out of the strip Left from Volume and Down from any ([step]).
@@ -21,18 +22,28 @@ object PipRules {
     /** The app's pages (the rail's tabs). */
     enum class Page { SEARCH, HOME, MOVIES, TV_SHOWS, MY_LIST, LIVE, SETTINGS }
 
-    /**
-     * Whether [page] shows the live picture: Search always, Home (and a service's page, which is Home's layout) only
-     * while Settings › Picture-in-picture › Live TV on Home is on ([liveOnHome]).
-     */
-    fun keepsPicture(page: Page, liveOnHome: Boolean = HOME_DEFAULT): Boolean =
-        page == Page.SEARCH || (page == Page.HOME && liveOnHome)
+    /** Whether [page] shows the live picture: every page but Live TV itself (which has it in its guide). */
+    fun keepsPicture(page: Page): Boolean = page != Page.LIVE
+
+    /** Where the picture is on a page. */
+    enum class Spot {
+        /** In Recent channels' place, beside the banner (narrowed beside it). */
+        TOP_RIGHT,
+        /** Where Search has it, at the top right above the bar. */
+        SEARCH,
+    }
+
+    fun spot(page: Page): Spot = if (page == Page.SEARCH || page == Page.SETTINGS) Spot.SEARCH else Spot.TOP_RIGHT
 
     /**
-     * Home's top right: Recent channels, or the live picture in its place. Only where Live TV can be reached
-     * ([liveShown]: not a kids profile's hidden Live TV) and Live TV on Home is on; off, Home lays out as Movies does
-     * (its banner across the page, scrolling with it) and nothing live plays there.
+     * Recent channels, at the top right of Home, Movies and TV Shows (not a service's or a studio's page,
+     * [servicePage]): only where Live TV can be reached ([liveShown]: not a kids profile's hidden Live TV) and
+     * Settings › Picture-in-picture › Recent channels is on ([liveOnHome]); off, the page's banner is across it.
      */
+    fun recentChannels(page: Page, servicePage: Boolean, liveShown: Boolean, liveOnHome: Boolean): Boolean =
+        !servicePage && (page == Page.HOME || page == Page.MOVIES || page == Page.TV_SHOWS) && homeCorner(liveShown, liveOnHome)
+
+    /** Recent channels can show at all: Live TV can be reached ([liveShown]) and the setting is on ([liveOnHome]). */
     fun homeCorner(liveShown: Boolean, liveOnHome: Boolean): Boolean = liveShown && liveOnHome
 
     /**
@@ -42,25 +53,18 @@ object PipRules {
      * still in the corner with nothing there to start it again (the strip has no Play, and Play/Pause isn't Home's),
      * so it stops, remembered, as leaving Live TV always did.
      */
-    fun keepOnLeavingLive(
-        enabled: Boolean, to: Page, playing: Boolean, multiview: Boolean, paused: Boolean, liveOnHome: Boolean = HOME_DEFAULT,
-    ): Boolean = enabled && playing && !paused && !multiview && keepsPicture(to, liveOnHome)
+    fun keepOnLeavingLive(enabled: Boolean, to: Page, playing: Boolean, multiview: Boolean, paused: Boolean): Boolean =
+        enabled && playing && !paused && !multiview && keepsPicture(to)
 
     /** What the picture does as the viewer goes to another page while it plays. */
     enum class Move {
-        /** It goes along (Home and Search). */
+        /** It goes along (every page but Live TV). */
         KEEP,
-        /** The channel stops, remembered for Live TV (Movies, TV Shows, My List, Settings). */
-        STOP,
         /** Live TV: the channel carries on in the guide's miniature, with its sound. */
         LIVE,
     }
 
-    fun whenGoingTo(to: Page, liveOnHome: Boolean = HOME_DEFAULT): Move = when {
-        to == Page.LIVE -> Move.LIVE
-        keepsPicture(to, liveOnHome) -> Move.KEEP
-        else -> Move.STOP
-    }
+    fun whenGoingTo(to: Page): Move = if (to == Page.LIVE) Move.LIVE else Move.KEEP
 
     /** The strip's buttons, left to right. */
     enum class Button { VOLUME, FULL_SCREEN, CLOSE }
@@ -115,13 +119,14 @@ object PipRules {
 
     /** Where focus goes after Close. */
     enum class AfterClose {
-        /** Home: Recent channels takes the picture's place, its first channel focused. */
+        /** Home, Movies, TV Shows: Recent channels takes the picture's place, its first channel focused. */
         FIRST_RECENT,
-        /** Search: back to where it came from (the bin), else the bar. */
+        /** The other pages: back to where it came from (Search's bin, the banner's Details), else the page's first place. */
         WHERE_IT_WAS,
     }
 
-    fun focusAfterClose(page: Page): AfterClose = if (page == Page.HOME) AfterClose.FIRST_RECENT else AfterClose.WHERE_IT_WAS
+    fun focusAfterClose(page: Page): AfterClose =
+        if (page == Page.HOME || page == Page.MOVIES || page == Page.TV_SHOWS) AfterClose.FIRST_RECENT else AfterClose.WHERE_IT_WAS
 
     /**
      * Whether the picture shows on its page now, rather than playing on under the page's wallpaper (its sound on as it
@@ -137,17 +142,17 @@ object PipRules {
 
     /**
      * A setting changed while the picture plays on [page]: whether it stops now. Off, Keep live TV playing stops it
-     * anywhere ([keep]); Live TV on Home off stops it on Home only (Search keeps it). Nothing else is touched: a channel
-     * on Live TV itself, or in the player, isn't the picture's.
+     * anywhere ([keep]); Recent channels on or off stops nothing (the picture keeps its place either way). Nothing else
+     * is touched: a channel on Live TV itself, or in the player, isn't the picture's.
      */
-    fun stopsAfterChange(pipOn: Boolean, page: Page, keep: Boolean, liveOnHome: Boolean): Boolean =
-        pipOn && (!keep || !keepsPicture(page, liveOnHome))
+    @Suppress("UNUSED_PARAMETER")
+    fun stopsAfterChange(pipOn: Boolean, page: Page, keep: Boolean): Boolean = pipOn && !keep
 
     // Settings › Picture-in-picture: its rows and their defaults.
-    /** Home's top right (Recent channels, or the live picture in their place): on, as it always was. */
-    const val HOME_LABEL = "Live TV on Home"
+    /** Recent channels at the top right of Home, Movies and TV Shows: on, as Home's always was. */
+    const val HOME_LABEL = "Recent channels on Home, Movies and TV Shows"
     const val HOME_DEFAULT = true
-    const val KEEP_LABEL = "Keep live TV playing on Home and Search"
+    const val KEEP_LABEL = "Keep live TV playing on other pages"
     const val SOUND_LABEL = "Start with sound"
     const val KEEP_DEFAULT = true
     const val SOUND_DEFAULT = true

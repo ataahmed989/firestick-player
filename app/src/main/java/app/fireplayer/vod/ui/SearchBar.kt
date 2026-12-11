@@ -47,7 +47,7 @@ class SearchBar(context: Context, private val t: Tokens) : LinearLayout(context)
     private val main = Handler(Looper.getMainLooper())
     val input = EditText(context)
     val bar = PageRow(context, R.drawable.ic_search_rail, input, BAR_GLASS)
-    val trash = Buttons.RoundButton(context, t, VodSizes.SEARCH_TRASH, VodSizes.SEARCH_TRASH_ICON).apply {
+    val trash = Buttons.RoundButton(context, t, VodSizes.SEARCH_TRASH, VodSizes.SEARCH_TRASH_ICON, matte = true).apply {
         set(R.drawable.ic_trash, "Clear history")
     }
     /** The words now. */
@@ -259,8 +259,9 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
 
     fun owns(v: View?): Boolean = v != null && v in pills
 
+    /** The kinds' pills: the rail's matte at rest, as the bin ([Glass.matte]). */
     fun applyLook() {
-        for (pill in pills) Glass.background(pill, Glass.Kind.PILL)
+        for (pill in pills) Glass.matte(pill, Glass.Kind.PILL, app.fireplayer.R.drawable.bg_pill_matte_solid)
     }
 
     private fun onKey(kind: SearchKind, keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {

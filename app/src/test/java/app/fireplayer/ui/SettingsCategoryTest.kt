@@ -77,10 +77,12 @@ class SettingsCategoryTest {
             "Preferred bitrate",
             // Multiview: how many pictures at most, and how 3 or 4 open.
             "Multiview pictures", "Multiview with 3 or 4",
-            // Picture-in-picture: the live picture on Home and Search, and whether it starts with its sound.
-            "Keep live TV playing on Home and Search", "Start with sound",
-            // ...and whether Home's banner has Recent channels / the live picture at its right (on by default).
-            "Live TV on Home",
+            // Picture-in-picture: the live picture on every page but Live TV ("...on Home and Search" until 2026-12-11),
+            // and whether it starts with its sound.
+            "Keep live TV playing on other pages", "Start with sound",
+            // ...and whether Home, Movies and TV Shows have Recent channels at their top right, on by default ("Live TV
+            // on Home" until 2026-12-11, when the picture went to every page).
+            "Recent channels on Home, Movies and TV Shows",
             // Settings › Rows: the order of Home's streaming services, and the rail's service shortcuts.
             "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut",
             // Look: the three glasses, each a dropdown of its Tint and Dimness, the row that keeps their changes, and
@@ -119,7 +121,7 @@ class SettingsCategoryTest {
         assertEquals(SettingsCategory.THIS_TV, where("Best for this TV"))
         assertEquals(SettingsCategory.HOME_HEADER, where(SettingsCategory.HOME_HEADER_MATCH))
         assertEquals(SettingsCategory.HOME_HEADER, where(SettingsCategory.HOME_HEADER_TIME))
-        assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Keep live TV playing on Home and Search"))
+        assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Keep live TV playing on other pages"))
         assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Start with sound"))
     }
 

@@ -68,6 +68,13 @@ class GlassDrawable(
     private val overlay: Boolean = false,
     /** In the calm style: the outline alone (hairline and top highlight), nothing inside or outside ([Glass.edge]). */
     private val edgeOnly: Boolean = false,
+    /**
+     * In the calm style: a matte surface in the page ([Glass.matte]), as the collapsed rail is: under the tint, the
+     * wallpaper's blurred picture ([backdrop], a [StillGlass]) where the glass is on screen, so nothing of a picture
+     * behind it shows through; until that picture is made, the wallpaper's own colour ([GlassStyle.WINDOW_SOLID]). One
+     * more rounded rectangle when drawn, of a picture already in memory: nothing is copied, blurred or kept for it.
+     */
+    private val matte: Boolean = false,
 ) : Drawable() {
 
     private val density = context.resources.displayMetrics.density
@@ -157,6 +164,8 @@ class GlassDrawable(
     private val bakeFocusedPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val filmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** A matte's ground before the wallpaper's picture is made ([drawMatte]). */
+    private val matteGround = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GlassStyle.WINDOW_SOLID }
 
     // The newest film and the one before (for crossfades), each with its own shader: a shader's matrix is
     // this shape's position, so it can't be shared between shapes.
@@ -230,8 +239,11 @@ class GlassDrawable(
         updateFilters()
         val now = SystemClock.uptimeMillis()
         val a = alphaValue / 255f
-        // The film style always shows its film; the calm style only as a window over the page.
-        if (source != null && !edgeOnly && (!calm || (overlay && backdropOn))) drawFilm(canvas, source, a)
+        val t = fade.value(now)
+        // The film style always shows its film; the calm style only as a window over the page, or matte: its ground
+        // goes as the selected look comes, which stays as every selected button's.
+        if (matte && !edgeOnly) drawMatte(canvas, a * (1f - t))
+        else if (source != null && !edgeOnly && (!calm || (overlay && backdropOn))) drawFilm(canvas, source, a)
         if (flat) {
             // The strip along the screen's edge is the rail's glass (Rail, cards & header).
             val flatColor = if (calm) Glass.railShade.color else FLAT_GLAZE
@@ -240,7 +252,6 @@ class GlassDrawable(
             canvas.drawRect(shape, flatGlaze)
             return
         }
-        val t = fade.value(now)
         if (t < 1f && !focusOnly) drawBake(canvas, focusedLook = false, strength = a * (1f - t))
         if (t > 0f) drawBake(canvas, focusedLook = true, strength = a * t)
         if (fade.running) invalidateSelf()
@@ -298,6 +309,24 @@ class GlassDrawable(
             if (seen && !bd.navigating) bd.onFadeDrawn(this)
         }
         if (seen) bd.onGlassDrawn() else bd.onGlassHidden()
+    }
+
+    /**
+     * The matte's ground ([matte]), at [a] of its strength: the wallpaper's blurred picture for buttons lined up with the
+     * screen, as the rail at rest has it under its tint, or its colour before that picture is made.
+     */
+    private fun drawMatte(canvas: Canvas, a: Float) {
+        if (a <= 0f) return
+        val still = backdrop as? StillGlass
+        if (still == null) {
+            matteGround.alpha = (255 * a).roundToInt()
+            canvas.drawRoundRect(shape, radius, radius, matteGround)
+            return
+        }
+        placeFilm(still)
+        filmPaint.shader = shaderFor(still.frame(GlassBackdrop.Kind.CONTROL))
+        filmPaint.alpha = (255 * a).roundToInt()
+        canvas.drawRoundRect(shape, radius, radius, filmPaint)
     }
 
     /** Its last drawing was where it couldn't be seen: what it shows may be out of date once it comes into view. */

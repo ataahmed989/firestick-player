@@ -60,6 +60,12 @@ interface GlassSource {
         val glassSource: GlassSource?
 
         /**
+         * The wallpaper's blurred pictures ([StillGlass]), whatever [glassSource] shows just now (the live picture's,
+         * under full-screen live controls): what matte glass in the pages shows ([Glass.matte]). Null until made.
+         */
+        val stillGlass: StillGlass? get() = glassSource as? StillGlass
+
+        /**
          * What windows over this screen's page show through their glass ([Glass.overlay]): the page itself, blurred
          * ([PageGlass]); null where there's none (their glass is then dark).
          */

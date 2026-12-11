@@ -2,6 +2,7 @@ package app.fireplayer.vod.ui
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -112,7 +113,7 @@ class VodPage(
      * there (each row on its chosen card, the page at the row chosen last); null for a page opened the first time.
      */
     place: PagePlace? = null,
-) : TitleRow.Listener, SeeAllPage.Host, HoldWindow.Host, TitleStack.Host, VodHeader.Listener {
+) : TitleRow.Listener, SeeAllPage.Host, HoldWindow.Host, TitleStack.Host, VodHeader.Listener, PipHolder {
 
     /** What the shell gives a page: the same as Live TV's (HomeActivity implements both). */
     interface Host {
@@ -151,15 +152,15 @@ class VodPage(
          * follows it by transforms only; [pipMoved] puts it there for good at the end.
          */
         fun pipResize() {}
-        /** The page glides: the live picture moves with its box by [dy] px (0 at rest, less while the rows are up). */
-        fun pipFollow(dy: Float) {}
+        /** A title page opens over the page: the live picture closes (its channel stops, remembered for Live TV). */
+        fun pipStop() {}
         /** The live picture's strip is showing (focus came to it): what's on is read again for it. */
         fun pipStripShown() {}
         /** Whether Live TV can be reached: false for a kids profile whose Live TV is hidden (Home then has no corner). */
         fun liveShown(): Boolean = true
         /**
-         * Home's top right shows (Recent channels, or the live picture in their place): Live TV reached and Settings ›
-         * Picture-in-picture › Live TV on Home on ([app.fireplayer.live.ui.PipRules.homeCorner]).
+         * Recent channels can show (on Home, Movies and TV Shows): Live TV reached and Settings › Picture-in-picture ›
+         * Recent channels on ([app.fireplayer.live.ui.PipRules.homeCorner]).
          */
         fun homeCornerShown(): Boolean = liveShown()
     }
@@ -170,11 +171,21 @@ class VodPage(
     private val page: Page? = tab.page
     private val myList = tab == VodTab.MY_LIST
     private val search = tab == VodTab.SEARCH
+    /** The page as the live picture's rules know it ([PipRules.Page]). */
+    private val pipPage = when (tab) {
+        VodTab.HOME -> PipRules.Page.HOME
+        VodTab.MOVIES -> PipRules.Page.MOVIES
+        VodTab.SHOWS -> PipRules.Page.TV_SHOWS
+        VodTab.MY_LIST -> PipRules.Page.MY_LIST
+        VodTab.SEARCH -> PipRules.Page.SEARCH
+    }
     /**
-     * Home's top right corner: its recent channels' window, with the header narrowed beside it. Not when Live TV is
-     * hidden (a kids profile's): Home then lays out as Movies does. Pages are made again when that changes.
+     * The top right corner of Home, Movies and TV Shows (not a service's or a studio's page): Recent channels' window,
+     * with the banner narrowed beside it ([PipRules.recentChannels]). Not when Live TV is hidden (a kids profile's) or
+     * the setting is off: the page then lays out as My List's banner does. Pages are made again when that changes.
      */
-    private val homeCorner = page == Page.HOME && host.homeCornerShown()
+    private val homeCorner = host.homeCornerShown() &&
+        PipRules.recentChannels(pipPage, servicePage = service != null, liveShown = true, liveOnHome = true)
     private var repoRef: VodRepository? = repoOf()
     override val repo: VodRepository? get() = repoRef
 
@@ -182,26 +193,34 @@ class VodPage(
     private val nameLine = LinearLayout(ctx)
     private val nameText = t.label(ctx, VodSizes.PAGE_NAME)
     private val clockText = t.label(ctx, VodSizes.CLOCK)
-    /**
-     * Home, Movies and TV Shows: no name line of their own (the rail names them; See all still names its grid), and
-     * their banner's picture is the page's full-bleed hero, behind the rows from the screen's top ([VodHeader.placeHero]).
-     * The other pages (My List, a service's, a studio's, Search) keep their name or logo at the top left.
-     */
+    /** Home, Movies and TV Shows (not a service's or a studio's page, which are Home's tab too). */
     private val mainPage = !myList && !search && service == null && studio == null
+    /**
+     * Every page with a banner (all but Search): its picture is the page's full-bleed hero, behind the rows from the
+     * screen's top ([VodHeader.placeHero]). No page has its name at the top left any more (the user's answer of
+     * 2026-12-11), but a service's and a studio's logo, in the hero's shading; See all still names its grid.
+     */
+    private val heroPage = !search
     /** The date and time in a pill floating at the top right of every page. */
     private val clockPill = FrameLayout(ctx)
-    /** Under the name line; clips, so nothing shows above it. */
-    private val viewport = FrameLayout(ctx)
+    /** Under the name line; clips, so nothing shows above it, nor over the live picture's place ([clipOutPip]). */
+    private val viewport = object : FrameLayout(ctx) {
+        override fun dispatchDraw(canvas: Canvas) {
+            if (!clipOutPip(canvas, this) { super.dispatchDraw(canvas) }) super.dispatchDraw(canvas)
+        }
+    }
     private val column = if (search) PageColumn(ctx, t, VodSizes.searchTopH(), VodSizes.SEARCH_GAP) else PageColumn(ctx, t)
     private val headerBand = FrameLayout(ctx)
     private val headerW = if (homeCorner) VodSizes.homeHeaderW() else VodSizes.tabHeaderW()
+    /** The banner's left edge in the page: Home's reaches out towards the rail ([VodSizes.HOME_HEADER_X]). */
+    private val headerXDp = if (homeCorner) VodSizes.HOME_HEADER_X else VodSizes.PAGE_X
     /** My List's banner holds still above its rows: shorter, and without buttons ([VodSizes.MY_LIST_HEADER_H]). */
     private val headerH = if (myList) VodSizes.MY_LIST_HEADER_H else VodSizes.HEADER_H
-    /** Home's narrows beside the live picture's 16:9 window ([VodSizes.homeHeaderW] (pip), [topRight]). */
+    /** It narrows beside the live picture's 16:9 window ([VodSizes.pipHeaderW], [topRight]), its hero centred between. */
     private val header = VodHeader(
         ctx, t, headerW, headerH, actions = !myList,
-        narrowW = if (homeCorner) VodSizes.homeHeaderW(pip = true) else headerW,
-        hero = mainPage,
+        narrowW = if (search) headerW else VodSizes.pipHeaderW(headerXDp),
+        hero = heroPage,
     )
     /** OK on one of the banner's buttons: its release acts on the title that showed when it went down. */
     private val headerPress = HeaderPress<VodHeader.Button, Card>()
@@ -254,27 +273,27 @@ class VodPage(
     /** The column's upward offset, px: 0 shows the header. */
     private val pageSpring = Spring(omega = VodSizes.PAGE_OMEGA, settle = VodSizes.PAGE_SETTLE, name = "page scroll") {
         column.translationY = -it
-        header.scrollHero(it)
+        // My List's banner and hero hold still above its rows.
+        if (!myList) header.scrollHero(it)
         // The banner's words keep clear of its top while the page hides a little of it (My List's holds still).
         if (!myList && !search) header.setHiddenTop(it)
-        // The live picture goes up and down with the banner (or the bar), frame by frame (translations only).
-        if (pipOn && shown) {
-            placePipBox()
-            host.pipFollow(-it)
+        // The live picture stays where it is (the hero going up leaves its place clear all the way, the rows go
+        // round it).
+        if (pipOn) {
+            holeHero()
+            cutViewport()
         }
-        if (pipOn) holeHero()
     }
 
     /**
-     * The live picture's box ([PipRules]): on Home in Recent channels' place, 16:9 (wider than Recent channels: the
-     * banner narrows beside it, [topRight]), on Search in the top right beside the page's name; shown while a channel
-     * plays on in it ([setPip]). The picture is the shell's (behind the window).
+     * The live picture's box ([PipRules]): in Recent channels' place at the top right, 16:9 (wider than Recent
+     * channels: the banner narrows beside it, [topRight]), on Search at its own top right; shown while a channel plays
+     * on in it ([setPip]), in the same place however far the page scrolls. The picture is the shell's (behind the
+     * window). None where Live TV is hidden (a kids profile's).
      */
-    private val pipBox: PipBox? = if (homeCorner || search) PipBox(ctx, t) else null
+    private val pipBox: PipBox? = if (host.liveShown()) PipBox(ctx, t) else null
     /** The live picture is on this page. */
     private var pipOn = false
-    /** The part of the picture's box under the viewport's top, in the box ([placePipBox]). */
-    private val pipClip = android.graphics.Rect()
     /** Where focus was when it came to the picture's strip: Back (and Left from Volume) go back there. */
     private var pipFrom: View? = null
     private var pipBackDown = false
@@ -330,12 +349,12 @@ class VodPage(
     /** The row focus was last in (focus memory for the rail, windows and tab switches). */
     private var lastRow: TitleRow? = null
     /**
-     * Hulu's, Netflix's, Prime Video's, HBO Max's and Apple TV's pages ([Services.startsOnDetails]): focus starts on the
-     * banner's Details when the page opens, and while no row has been chosen on it yet.
+     * Hulu's, Netflix's, Prime Video's, HBO Max's and Apple TV's pages, and the studios' ([Services.startsOnBanner]):
+     * focus starts on the banner's Watch now when the page opens, and while no row has been chosen on it yet.
      */
-    private val detailsFirst = studio == null && service?.let { Services.startsOnDetails(it) } == true
-    /** Focus is to go to the banner's Details (the page opened), once its titles have come ([takePendingFocus]). */
-    private var openOnDetails = false
+    private val bannerFirst = service != null && Services.startsOnBanner(service, studio)
+    /** Focus is to go to the banner's Watch now (the page opened), once its titles have come ([takePendingFocus]). */
+    private var openOnBanner = false
     /** A service page's banner has been given its rows' titles ([updateServiceFeed]). */
     private var serviceFeedSet = false
     /** Where the viewer was when this page was let go of before ([PagePlace]): its rows' cards, taken as they show. */
@@ -393,9 +412,9 @@ class VodPage(
         nameText.text = pageName
         nameLogoBitmap?.let { b -> nameLogo?.let { nameLine.addView(it, LinearLayout.LayoutParams(b.width, t.dp(VodSizes.NAME_LOGO_H))) } }
         nameLine.addView(nameText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // Home, Movies and TV Shows have no name there (See all shows its own: [updateName]).
-        if (mainPage) nameText.visibility = View.GONE
-        // Home's, Movies' and TV Shows' hero, behind everything: the page's width from the screen's top, its own height.
+        // No page has its name there (See all shows its own: [updateName]); a service's or studio's logo stays.
+        if (service == null) nameText.visibility = View.GONE
+        // The banner's hero, behind everything: the page's width from the screen's top, its own height.
         for (v in header.heroViews) {
             root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, t.dp(VodSizes.heroH())))
         }
@@ -407,11 +426,10 @@ class VodPage(
         // The header band: the header card, and on Home the window beside it.
         headerBand.clipChildren = false
         // Home's reaches out towards the rail, its words in line with the rows' titles ([VodSizes.HOME_HEADER_X]).
-        val headerX = if (homeCorner) t.dp(VodSizes.HOME_HEADER_X) else pageX
+        val headerX = t.dp(headerXDp)
         header.placeHero(headerX, t.dp(VodSizes.VIEWPORT_TOP), window = homeCorner)
-        // Full-bleed: without Home's window the banner (and its picture) reaches the screen's right edge; beside the
-        // window its picture eases away at its right instead.
-        val bleedRight = if (homeCorner) 0 else t.dp(VodSizes.RIGHT_MARGIN)
+        // A hero's banner is its width (the picture is the page's own); Search's, never shown, as it was.
+        val bleedRight = if (homeCorner || heroPage) 0 else t.dp(VodSizes.RIGHT_MARGIN)
         headerBand.addView(header, FrameLayout.LayoutParams(t.dp(headerW) + bleedRight, t.dp(headerH)).apply { leftMargin = headerX })
         header.setArtRightFade(if (homeCorner) VodSizes.BANNER_FADE_RIGHT else 0f)
         window?.let {
@@ -454,18 +472,18 @@ class VodPage(
             else -> column.header = headerBand
         }
         column.onRowsMoved = { onRowsMoved() }
-        // What scrolls up past the viewport's top is cut there; Home's, Movies' and TV Shows' hero is behind it (in the
-        // page), so it shows to the screen's top and scrolls away whole.
+        // What scrolls up past the viewport's top is cut there; the banner's hero is behind it (in the page), so it shows
+        // to the screen's top and scrolls away whole.
         viewport.clipChildren = true
         viewport.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(viewport, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
             topMargin = t.dp(if (myList) VodSizes.fixedRowsTop() else VodSizes.VIEWPORT_TOP)
         })
-        // The live picture's box, over the rows (which never reach it) and under the page's windows; the picture's
-        // place is its margins ([pipSpot]).
+        // The live picture's box, over the rows (which are cut round it: [clipOutPip]) and under the page's windows;
+        // the picture's place is its margins ([pipSpot]), the same however far the page scrolls.
         pipBox?.let { box ->
             box.visibility = View.INVISIBLE
-            // Home's laid out where the picture stays (its 16:9 window); drawn narrower as it widens there.
+            // Laid out where the picture stays (its 16:9 window); on Home drawn narrower as it widens there.
             val w = if (search) VodSizes.SEARCH_PIP_W else VodSizes.windowW(pip = true)
             val h = if (search) VodSizes.SEARCH_PIP_H else VodSizes.HEADER_H
             root.addView(box, FrameLayout.LayoutParams(t.dp(w), t.dp(h)).apply {
@@ -565,14 +583,20 @@ class VodPage(
      * The clock's pill: the look's own small glass (a chip's), or without it dark matte with a light hairline, like the
      * banner's pods.
      */
+    /** The clock's pill: the rail's matte in either look, the banner's picture never through it ([Glass.matte]). */
     private fun applyClockLook() {
         if (Glass.on) {
-            Glass.background(clockPill, Glass.Kind.CHIP)
+            val l = clockPill.paddingLeft
+            val tp = clockPill.paddingTop
+            val r = clockPill.paddingRight
+            val b = clockPill.paddingBottom
+            clockPill.background = Glass.matteDrawable(ctx, Glass.Kind.CHIP)
+            clockPill.setPadding(l, tp, r, b)
         } else {
-            // The classic look's dark matte with its hairline, as the info pods and the pages' buttons at rest.
+            // The classic look's solid matte with its hairline, as the banner's pods and buttons at rest.
             clockPill.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = t.dpf(VodSizes.CLOCK_PILL_H / 2f)
-                setColor(androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_fill))
+                setColor(androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_solid))
                 setStroke(app.fireplayer.ui.GlassStyle.hairlinePx(t.density).roundToInt(), androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_rim))
             }
         }
@@ -593,8 +617,8 @@ class VodPage(
 
     /** The name line shows the service's logo, and the page's name over See all. */
     private fun updateName() {
-        // Home, Movies and TV Shows: only See all's name ("Popular · Movies").
-        if (mainPage) {
+        // Every page but a service's or a studio's: only See all's name ("Popular · Movies").
+        if (service == null) {
             nameText.visibility = if (seeAll?.isOpen == true) View.VISIBLE else View.GONE
             return
         }
@@ -611,8 +635,8 @@ class VodPage(
         if (released) return
         // Seen: loads from here on are kept as any page's.
         madeAhead = false
-        // Opened (shown after another page): Hulu's and the like start on the banner's Details ([takeFocus]).
-        if (!shown && detailsFirst) openOnDetails = true
+        // Opened (shown after another page): Hulu's and the like start on the banner's Watch now ([takeFocus]).
+        if (!shown && bannerFirst) openOnBanner = true
         shown = true
         root.visibility = View.VISIBLE
         resume()
@@ -627,7 +651,7 @@ class VodPage(
         shown = false
         focusPending = false
         pendingFrom = null
-        openOnDetails = false
+        openOnBanner = false
         // A Back held to full screen went with its release unseen here.
         pipBackDown = false
         searchBackDown = false
@@ -819,19 +843,19 @@ class VodPage(
             if (row == null || !row.focusChosen()) bar.focusBar()
             return
         }
-        // Hulu, Netflix, Prime Video, HBO Max, Apple TV: opened (or no row chosen yet), the banner's Details; until its
-        // titles come, focus waits for them.
-        if (detailsFirst && (openOnDetails || lastRow == null)) {
-            val opened = openOnDetails
-            openOnDetails = true
-            if (header.focusButton(VodHeader.Button.DETAILS)) {
+        // Hulu, Netflix, Prime Video, HBO Max, Apple TV and the studios: opened (or no row chosen yet), the banner's
+        // Watch now; until its titles come, focus waits for them.
+        if (bannerFirst && (openOnBanner || lastRow == null)) {
+            val opened = openOnBanner
+            openOnBanner = true
+            if (header.focusButton(VodHeader.Button.WATCH)) {
                 // Opened this frame where it was left further down: at its top at once, not gliding up as it appears.
                 if (opened) pageSpring.snap(0f)
                 return
             }
             if (!serviceFeedSet) return waitForRows()
             // The banner has no title to show: into the rows, as on every page.
-            openOnDetails = false
+            openOnBanner = false
         }
         val row = lastRow?.takeIf { it.visibility == View.VISIBLE && it.items.isNotEmpty() } ?: firstReadyRow()
         if (row == null || !row.focusChosen()) waitForRows()
@@ -963,7 +987,7 @@ class VodPage(
     private fun itemFocused(row: TitleRow, index: Int) {
         focusPending = false
         pendingFrom = null
-        openOnDetails = false
+        openOnBanner = false
         // The viewer is on the page now: it follows them from here, not the place it was made again at.
         placeHeld = false
         placeRow = null
@@ -1041,7 +1065,8 @@ class VodPage(
             dir > 0 -> Unit
             // Search: Up from the first row of results, back to the bar (the results stay).
             searchBar != null -> searchBar.focusBar()
-            // Up from the first row: the banner's Watch now.
+            // Up from the first row: the banner's Watch now; My List's banner has no buttons: the live picture's strip.
+            k == 0 && myList -> focusPip()
             k == 0 && headerShows() -> header.focusButton(VodHeader.Button.WATCH)
         }
     }
@@ -1052,7 +1077,7 @@ class VodPage(
         if (has) {
             focusPending = false
             pendingFrom = null
-            openOnDetails = false
+            openOnBanner = false
             press.cancel()
             // The banner whole (a first row of posters had moved it up a little); rows that come now leave it there.
             anchorRow = null
@@ -1368,6 +1393,9 @@ class VodPage(
         origin = from
         titles.open(card.title, soon)
         cover(true)
+        // The live picture closes as a title page opens (the user's answer of 2026-12-11): its channel stops,
+        // remembered for Live TV.
+        if (pipOn) host.pipStop()
         updateHeaderPause()
         // Only the title page's pictures, and the poster it came from (for coming back): the rows' and See all's go,
         // their queued downloads too, and are bound again when the last title page closes (onStackClosed).
@@ -1402,7 +1430,7 @@ class VodPage(
         if (empty.visibility != View.GONE) empty.visibility = v
         updateListHeader()
         updateSearchView()
-        // A title page covers the live picture's place: it plays on unseen until the page is back.
+        // The live picture's box hides while the page is covered (a title page then closes it: [openTitle]).
         syncPip()
     }
 
@@ -1948,16 +1976,16 @@ class VodPage(
         // Asked for while loading (and the viewer stayed on the rail's tab), or nothing has focus at all: never taken
         // from the rail otherwise.
         if (!stillPending() && root.rootView.findFocus() != null) return
-        if (openOnDetails) {
-            // The banner's Details, once its titles have come (made from the rows' answers: [updateServiceFeed]).
-            if (header.focusButton(VodHeader.Button.DETAILS)) {
-                openOnDetails = false
+        if (openOnBanner) {
+            // The banner's Watch now, once its titles have come (made from the rows' answers: [updateServiceFeed]).
+            if (header.focusButton(VodHeader.Button.WATCH)) {
+                openOnBanner = false
                 focusPending = false
                 pendingFrom = null
                 return
             }
             if (!serviceFeedSet) return
-            openOnDetails = false
+            openOnBanner = false
         }
         // A page made again: back to the row chosen before, once it's in ([placeShown]).
         val row = lastRow?.takeIf { placeHeld && it.visibility == View.VISIBLE && it.items.isNotEmpty() } ?: firstReadyRow() ?: return
@@ -2487,11 +2515,12 @@ class VodPage(
     // ---- The live picture (automatic picture-in-picture, PipRules) -------------------------------------------------
 
     /**
-     * The live picture comes to this page ([on]: a channel plays on in it) or goes; [muted]: its sound is off. On Home it
-     * takes Recent channels' place; on Search the bar and the history shorten to clear it. Going, focus on its strip
-     * goes back to where it came from first ([pipOff]).
+     * The live picture comes to this page ([on]: a channel plays on in it) or goes; [muted]: its sound is off. At the
+     * top right it takes Recent channels' place where the page has them, the banner narrowing beside it; on Search the
+     * bar and the history shorten to clear it; on My List the rows start under it. It stays in its place however far
+     * the page scrolls. Going, focus on its strip goes back to where it came from first ([pipOff]).
      */
-    fun setPip(on: Boolean, muted: Boolean) {
+    override fun setPip(on: Boolean, muted: Boolean) {
         val box = pipBox ?: return
         box.setMuted(muted)
         if (!on) return pipOff(closed = false)
@@ -2503,21 +2532,21 @@ class VodPage(
             w.visibility = View.INVISIBLE
         }
         narrowSearch(true)
+        lowerListRows(true)
         showClock()
-        placePipBox()
-        // Home: the picture's window widens from Recent channels' as the banner narrows (drawn from there first, so
-        // the picture is put there below).
+        // The banner narrows as the picture's window comes (on Home it widens from Recent channels': drawn from there
+        // first, so the picture is put there below).
         shapeTopRight(pip = true)
         syncPip()
         holeHero()
     }
 
     /**
-     * The live picture leaves this page: Recent channels (Home) or the full bar (Search) come back. Focus on its strip
-     * moves first, never left to fall anywhere: [closed] (its Close) as [PipRules.focusAfterClose] says (Home: the first
-     * recent channel), otherwise back to where it came from.
+     * The live picture leaves this page: Recent channels or the full bar come back, and the banner its width. Focus on
+     * its strip moves first, never left to fall anywhere: [closed] (its Close) as [PipRules.focusAfterClose] says (the
+     * first recent channel where the page has them), otherwise back to where it came from.
      */
-    fun pipOff(closed: Boolean) {
+    override fun pipOff(closed: Boolean) {
         val box = pipBox ?: return
         if (!pipOn) return
         pipOn = false
@@ -2526,9 +2555,9 @@ class VodPage(
         val w = window
         w?.visibility = View.VISIBLE
         narrowSearch(false)
+        lowerListRows(false)
         showClock()
-        val page = if (search) PipRules.Page.SEARCH else PipRules.Page.HOME
-        if (closed && w != null && PipRules.focusAfterClose(page) == PipRules.AfterClose.FIRST_RECENT) {
+        if (closed && w != null && PipRules.focusAfterClose(pipPage) == PipRules.AfterClose.FIRST_RECENT) {
             // With no channel listed yet, focus waits on the banner's Details and comes to the first once read.
             w.focusFirst { focusBackFromPip() }
         } else if (inStrip) {
@@ -2537,34 +2566,33 @@ class VodPage(
         pipFrom = null
         box.hideStrip()
         box.visibility = View.INVISIBLE
-        box.translationY = 0f
-        box.clipBounds = null
-        // Home: Recent channels narrows back from the picture's window as the banner widens, then its channels show.
+        cutViewport()
+        // Recent channels narrows back from the picture's window as the banner widens, then its channels show.
         shapeTopRight(pip = false)
         holeHero()
     }
 
     /** The strip's Volume shows the picture's sound off ([muted]) or on. */
-    fun pipMuted(muted: Boolean) {
+    override fun pipMuted(muted: Boolean) {
         pipBox?.setMuted(muted)
     }
 
     /** The channel's [name] and what's on it now on the picture's strip. */
-    fun pipInfo(name: String, programme: String?) {
+    override fun pipInfo(name: String, programme: String?) {
         pipBox?.setInfo(name, programme)
     }
 
     /**
-     * Where the live picture goes: its box with the page at rest (the shell moves it with the page itself, [pipShift]),
-     * in this page's coordinates, from the box's own layout (known before any layout pass); null while it isn't here.
+     * Where the live picture goes: its box, in this page's coordinates, from the box's own layout (known before any
+     * layout pass); null while it isn't here. It never moves with the page.
      */
-    fun pipSpot(): RectF? = RectF().takeIf { pipSpotNow(it) }
+    override fun pipSpot(): RectF? = RectF().takeIf { pipSpotNow(it) }
 
     /**
      * [pipSpot] into [out] (nothing made: it's asked each frame while Home's window changes width, where it's drawn
      * then); false while the picture isn't here.
      */
-    fun pipSpotNow(out: RectF): Boolean {
+    override fun pipSpotNow(out: RectF): Boolean {
         val box = pipBox ?: return false
         if (!pipOn) return false
         val lp = box.layoutParams as FrameLayout.LayoutParams
@@ -2574,50 +2602,67 @@ class VodPage(
     }
 
     /** The picture's corners: the box's (Recent channels' window shape). */
-    fun pipRadius(): Float = pipBox?.let {
+    override fun pipRadius(): Float = pipBox?.let {
         val lp = it.layoutParams
         Glass.cornerRadius(ctx, Glass.Kind.PANEL, lp.width, lp.height)
     } ?: 0f
 
-    /** How far the page has moved the picture's box from its place now (px, 0 at rest, less while the rows are up). */
-    fun pipShift(): Float = if (pipOn) -pageSpring.value else 0f
-
-    /** Where the page is taking the picture's box to (px, as [pipShift]): it may show again before it gets there. */
-    fun pipShiftTarget(): Float = if (pipOn) -pageSpring.target else 0f
-
-    /**
-     * The line the picture is cut at as the page takes it up (px in this page; 0: none): the top of the rows' viewport,
-     * where the banner beside it is cut too. Search's picture sits beside the page's name, above that line, and isn't cut.
-     */
-    fun pipClipTop(): Float = if (window != null) t.dp(VodSizes.VIEWPORT_TOP).toFloat() else 0f
-
-    /**
-     * The picture's box where the page has it now: moved up with the banner (translation only) and cut at the
-     * viewport's top with it ([pipClipTop]), so nothing of it shows over the name line.
-     */
-    private fun placePipBox() {
-        val box = pipBox ?: return
-        val up = pageSpring.value
-        box.translationY = -up
-        if (window == null || up <= 0f) {
-            box.clipBounds = null
-            return
-        }
-        val lp = box.layoutParams
-        pipClip.set(0, up.toInt(), lp.width, lp.height.coerceAtLeast(up.toInt()))
-        box.clipBounds = pipClip
-    }
-
     /** Something covers the picture's place (a title page, See all), or the page is hidden: it plays on unseen. */
-    fun pipCovered(): Boolean = !shown || covered || seeAll?.isOpen == true
+    override fun pipCovered(): Boolean = !shown || covered || seeAll?.isOpen == true
 
     /**
      * Whether a held Back here is the picture's (full screen): the page itself is in front, with no small window, title
      * page or See all over it, and the press didn't just close one.
      */
-    fun pipInFront(): Boolean = pipOn && shown && !covered && seeAll?.isOpen != true && !hold.isOpen && !backClosedPopup
+    override fun pipInFront(): Boolean = pipOn && shown && !covered && seeAll?.isOpen != true && !hold.isOpen && !backClosedPopup
 
-    /** Focus to the picture's strip, on Volume (Right from the banner's Details, or from Search's bin). */
+    /**
+     * Whether the rows' viewport is drawn round the live picture's place now ([clipOutPip]): only while the picture
+     * shows and the page has scrolled (at rest nothing of the rows reaches it).
+     */
+    private var viewportCut = false
+
+    /** The viewport drawn round the picture's place, or whole again, as [viewportCut] says it should be now. */
+    private fun cutViewport() {
+        val box = pipBox
+        val cut = pipOn && box != null && box.visibility == View.VISIBLE && pageSpring.value > 0f
+        if (cut == viewportCut) return
+        viewportCut = cut
+        viewport.invalidate()
+    }
+
+    /**
+     * The viewport's children drawn round the live picture's place while [viewportCut]: left of it the whole height and
+     * right of it only below it, in two plain clips (as the hero is drawn round it), so the rows going up never cover
+     * the picture; true when that's done (the caller draws nothing more).
+     */
+    private fun clipOutPip(canvas: Canvas, v: View, draw: () -> Unit): Boolean {
+        val box = pipBox ?: return false
+        if (!viewportCut) return false
+        val left = (box.left - v.left).toFloat()
+        val bottom = (box.bottom - v.top).toFloat()
+        canvas.save()
+        canvas.clipRect(0f, 0f, left, v.height.toFloat())
+        draw()
+        canvas.restore()
+        canvas.save()
+        canvas.clipRect(left, bottom, v.width.toFloat(), v.height.toFloat())
+        draw()
+        canvas.restore()
+        return true
+    }
+
+    /** My List: its rows start under the live picture while it's here ([pip]), under the banner otherwise. */
+    private fun lowerListRows(pip: Boolean) {
+        if (!myList) return
+        val lp = viewport.layoutParams as? FrameLayout.LayoutParams ?: return
+        val top = t.dp(VodSizes.fixedRowsTop(pip))
+        if (lp.topMargin == top) return
+        lp.topMargin = top
+        viewport.layoutParams = lp
+    }
+
+    /** Focus to the picture's strip, on Volume (Right from the banner's Details, Search's bin; Up from My List's rows). */
     private fun focusPip(): Boolean {
         val box = pipBox ?: return false
         // Its window at its full width first: the strip shows across it.
@@ -2638,7 +2683,7 @@ class VodPage(
         }
     }
 
-    /** Back to where focus was before the strip; else the banner's Details (Home) or the bin (Search). */
+    /** Back to where focus was before the strip; else the banner's Details, the bin (Search) or the first row. */
     private fun focusBackFromPip() {
         val from = pipFrom?.takeIf { it.isShown && it.isFocusable }
         if (from != null && from.requestFocus()) return
@@ -2657,18 +2702,22 @@ class VodPage(
         if (!show && box.hasFocus()) focusBackFromPip()
         if (!show) box.hideStrip()
         box.visibility = if (show) View.VISIBLE else View.INVISIBLE
+        cutViewport()
         host.pipMoved()
     }
 
-    // ---- Home's top right: Recent channels, or the live picture's 16:9 window ([topRight]) ------------------------
+    // ---- The top right: Recent channels, or the live picture's 16:9 window ([topRight]) ---------------------------
+
+    /** The banner narrows beside the live picture here (every page's but Search's, which has no banner). */
+    private fun narrows(): Boolean = !search
 
     /**
-     * Home's top right heads for the live picture's layout ([pip]) or Recent channels': in one motion while the page is
-     * on screen, otherwise there at once. The banner's words fade out meanwhile; Recent channels' contents wait for
-     * its own width.
+     * The top right heads for the live picture's layout ([pip]) or its own (Recent channels', or the banner at its
+     * width): in one motion while the page is on screen, otherwise there at once. The banner's words fade out
+     * meanwhile; Recent channels' contents wait for its own width.
      */
     private fun shapeTopRight(pip: Boolean) {
-        val w = window ?: return
+        if (!narrows()) return
         val to = if (pip) 1f else 0f
         if (!canMoveTopRight()) {
             stopTopRightFrames()
@@ -2684,7 +2733,7 @@ class VodPage(
             return
         }
         header.veilWords(true, animate = true)
-        if (!pip) w.showContents(false, animate = false)
+        if (!pip) window?.showContents(false, animate = false)
         // Where everything stands now, this frame (the picture is put in its window by the caller).
         drawTopRight(follow = false)
         if (topRightTicking) return
@@ -2693,9 +2742,9 @@ class VodPage(
         Choreographer.getInstance().postFrameCallback(topRightFrame)
     }
 
-    /** Whether Home's top right can move now: the page on screen and laid out, the TV's animations on. */
+    /** Whether the top right can move now: the page on screen, uncovered and laid out, the TV's animations on. */
     private fun canMoveTopRight(): Boolean =
-        shown && started && !released && root.isShown && root.isLaidOut && root.windowVisibility == View.VISIBLE &&
+        shown && started && !released && !covered && root.isShown && root.isLaidOut && root.windowVisibility == View.VISIBLE &&
             (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || android.animation.ValueAnimator.areAnimatorsEnabled())
 
     private fun onTopRightFrame(nanos: Long) {
@@ -2722,9 +2771,9 @@ class VodPage(
         Choreographer.getInstance().removeFrameCallback(topRightFrame)
     }
 
-    /** A motion of Home's top right under way ends where it was heading, at once (focus is going there, or it's hidden). */
+    /** A motion of the top right under way ends where it was heading, at once (focus is going there, or it's hidden). */
     private fun finishTopRight() {
-        if (window == null || (!topRightTicking && !topRight.running)) return
+        if (!narrows() || (!topRightTicking && !topRight.running)) return
         stopTopRightFrames()
         topRight.snap(topRight.target)
         settleTopRight(animate = false)
@@ -2735,33 +2784,37 @@ class VodPage(
         VodSizes.mix(t.dp(VodSizes.windowX(pip = false)).toFloat(), t.dp(VodSizes.windowX(pip = true)).toFloat(), p)
 
     /**
-     * Home's top right drawn where the motion has it now: the banner's right edge, and the window's left edge drawn on
-     * Recent channels (reaching left of it) and on the picture's box (starting right of its left edge); with [follow],
-     * the picture told to follow ([Host.pipResize]). Drawing only.
+     * The top right drawn where the motion has it now: the banner's right edge (its hero's middle moving with it) and,
+     * where the page has Recent channels, the window's left edge drawn on them (reaching left of it) and on the
+     * picture's box (starting right of its left edge); with [follow], the picture told to follow ([Host.pipResize]).
+     * Without Recent channels the picture's box stands at its place all along. Drawing only.
      */
     private fun drawTopRight(follow: Boolean) {
-        val w = window ?: return
+        if (!narrows()) return
         val p = topRight.value
         header.drawAt(p)
-        val left = windowLeftPx(p)
-        w.drawFrom(left - t.dp(VodSizes.windowX(pip = false)))
-        pipBox?.drawFrom(left - t.dp(VodSizes.windowX(pip = true)))
+        window?.let { w ->
+            val left = windowLeftPx(p)
+            w.drawFrom(left - t.dp(VodSizes.windowX(pip = false)))
+            pipBox?.drawFrom(left - t.dp(VodSizes.windowX(pip = true)))
+            if (follow && pipOn) host.pipResize()
+        }
         holeHero()
-        if (follow && pipOn) host.pipResize()
     }
 
-    /** Where Home's hero leaves the live picture's place clear ([holeHero]); made once. */
+    /** Where the hero leaves the live picture's place clear ([holeHero]); made once. */
     private val heroHole = RectF()
 
     /**
-     * Home's hero leaves the live picture's place clear while it plays here (the picture is behind the window, as the
-     * wallpaper's hole: [pipSpotNow], its corners, cut where the page has taken it up to, [pipClipTop]); called each
-     * frame the place moves. The hero goes up with the page, so in it the place stays where it is; the line moves down.
+     * The hero leaves the live picture's place clear while it plays here (the picture is behind the window, as the
+     * wallpaper's hole: [pipSpotNow], its corners); called each frame the place or the page moves. The hero goes up
+     * with the page (My List's holds still) while the picture stays, so in it the place moves down.
      */
     private fun holeHero() {
-        if (!mainPage || window == null) return
+        if (!heroPage) return
         if (!pipSpotNow(heroHole)) return header.setHeroHole(null, 0f, 0f)
-        header.setHeroHole(heroHole, pipRadius(), pipClipTop() + pageSpring.value)
+        if (!myList) heroHole.offset(0f, pageSpring.value)
+        header.setHeroHole(heroHole, pipRadius(), 0f)
     }
 
     /**
@@ -2769,12 +2822,12 @@ class VodPage(
      * words back, Recent channels' contents in ([animate]: fading), and the picture put in its window for good.
      */
     private fun settleTopRight(animate: Boolean) {
-        val w = window ?: return
+        if (!narrows()) return
         val pip = topRight.target == 1f
         header.setNarrow(pip)
         drawTopRight(follow = false)
         header.veilWords(false, animate)
-        if (!pip) w.showContents(true, animate)
+        if (!pip) window?.showContents(true, animate)
         // Only this page's picture, while it's the one on screen.
         if (pipOn && shown) host.pipMoved()
     }

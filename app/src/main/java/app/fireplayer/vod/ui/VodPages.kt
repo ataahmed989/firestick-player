@@ -107,9 +107,10 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
     }
 
     /**
-     * Settings › Picture-in-picture › Live TV on Home changed: the pages laid out as Home is (Home's, and the service
-     * and studio pages, which are Home's layout) go, each keeping its place ([PagePlace]), and are made again for the
-     * new layout the next time they show (the shown one at once: [HomeActivity] shows it again). The others stay.
+     * Settings › Picture-in-picture › Recent channels changed: the pages that show it (Home, Movies and TV Shows; not a
+     * service's or a studio's page, [app.fireplayer.live.ui.PipRules.recentChannels]) go, each keeping its place
+     * ([PagePlace]), and are made again for the new layout the next time they show (the shown one at once:
+     * [HomeActivity] shows it again). The others stay.
      */
     fun remakeHomeLayouts() {
         val shown = current
@@ -117,7 +118,7 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
             val it = map.values.iterator()
             while (it.hasNext()) {
                 val page = it.next()
-                if (page.tab != VodTab.HOME) continue
+                if (!recentChannelsPage(page)) continue
                 places[PagePlace.keyOf(page.tab, page.service, page.studio)] = page.place()
                 page.release()
                 container.removeView(page.root)
@@ -127,6 +128,9 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         }
         prebuiltUnseen.retainAll(pages.keys)
     }
+
+    private fun recentChannelsPage(page: VodPage): Boolean =
+        page.service == null && page.studio == null && (page.tab == VodTab.HOME || page.tab == VodTab.MOVIES || page.tab == VodTab.SHOWS)
 
     /**
      * Every page goes, the one shown and Home's too, and no place is kept: another profile is in use, so each tab's page

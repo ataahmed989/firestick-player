@@ -3,12 +3,16 @@ package app.fireplayer.vod.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -59,9 +63,14 @@ import kotlin.math.min
  * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come. So is
  * every title's parental rating ([findRating]), shown after the year as the details window's badge.
  *
- * On Home, Movies and TV Shows ([hero]) its picture is the page's full-bleed hero ([VodSizes.heroH],
+ * On every page with a banner ([hero]) its picture is the page's full-bleed hero ([VodSizes.heroH],
  * [HeaderArt.ArtSpec.HERO]): it and its shading are the page's to lay out behind its rows ([heroViews], [placeHero]),
- * across the whole page from the screen's top, scrolling with the banner ([scrollHero]).
+ * across the whole page from the screen's top, scrolling with the banner ([scrollHero]). The shading fades in across
+ * the banner's left edge ([VodSizes.headerShadeRamp]), so the page's background meets it there with no line.
+ *
+ * Every banner but My List's narrows beside the live picture at the top right ([narrowW]): Home's beside Recent
+ * channels' place, the others from the content's left ([VodSizes.pipHeaderW]); the hero's middle moves to the
+ * screen's centre as it does ([VodSizes.heroShift]).
  */
 @SuppressLint("ViewConstructor")
 class VodHeader(
@@ -72,9 +81,9 @@ class VodHeader(
     private val heightDp: Float = VodSizes.HEADER_H,
     /** Whether it has the Watch now and Details buttons (My List's follows the chosen poster and has none). */
     private val actions: Boolean = true,
-    /** Home's: its width beside the live picture ([setNarrow], [drawAt]); every other banner's never changes. */
+    /** Its width beside the live picture ([setNarrow], [drawAt]); the same as [wideW] where it never narrows. */
     private val narrowW: Float = wideW,
-    /** Home's, Movies' and TV Shows': the picture is the page's full-bleed hero ([placeHero]). */
+    /** The picture is the page's full-bleed hero ([placeHero]): every page's banner now. */
     private val hero: Boolean = false,
 ) : FrameLayout(context) {
 
@@ -161,8 +170,11 @@ class VodHeader(
         if (!hero) return
         heroWindow = window
         shade.bleedFrom(cardLeft.toFloat(), cardTop.toFloat())
-        moveHero(if (window && cardW == narrowW && narrowW != wideW) 1f else 0f)
+        moveHero(if (narrowNow()) 1f else 0f)
     }
+
+    /** Laid out beside the live picture now. */
+    private fun narrowNow(): Boolean = cardW == narrowW && narrowW != wideW
 
     /** The hero's frame for Home's top right [p] of the way to the live picture's layout ([VodSizes.heroShift]). */
     private fun moveHero(p: Float) {
@@ -243,18 +255,21 @@ class VodHeader(
     /** The logo's box is the same at both of Home's widths ([VodSizes.headerLogoW]): made once. */
     private val title = HeaderTitle(context, t, wideW)
     /** The facts under the title, a rounded pod each ([InfoPods]): only whole pods show, the last ones going first. */
-    private val facts = InfoPods(context, t, VodSizes.HEADER_PODS)
+    private val facts = InfoPods(context, t, VodSizes.HEADER_PODS, matte = true)
     private val story = t.label(context, VodSizes.STORY).apply {
         // Always two lines, in a box two lines tall (see init): new words never change its height, so they're only
         // redrawn (a wrapped height would lay the page out again whenever one line became two).
         setLines(VodSizes.HEADER_STORY_LINES)
     }
+    /** Watch now and Details: the rail's matte at rest, the picture never through them ([Glass.matte]). */
     private val pillSpec = Buttons.PillSpec(
         height = VodSizes.HEADER_BUTTON_H,
         pad = VodSizes.HEADER_BUTTON_PAD,
         text = VodSizes.HEADER_BUTTON,
         icon = VodSizes.HEADER_BUTTON_ICON,
         iconGap = VodSizes.HEADER_BUTTON_ICON_GAP,
+        classic = R.drawable.bg_pill_matte_solid,
+        matte = true,
     )
     private val watch = Buttons.ActionPill(context, t, pillSpec).apply { set(WATCH_NOW, R.drawable.ic_play) }
     private val details = Buttons.ActionPill(context, t, pillSpec).apply { set(DETAILS, null) }
@@ -351,7 +366,7 @@ class VodHeader(
         art.radius = 0f
         shade.radius = 0f
         if (hero) {
-            moveHero(if (heroWindow && cardW == narrowW && narrowW != wideW) 1f else 0f)
+            moveHero(if (narrowNow()) 1f else 0f)
         } else {
             val h = t.dp(heightDp)
             val artW = t.dp(VodSizes.backdropW(cardW))
@@ -430,6 +445,8 @@ class VodHeader(
         }
         shade.cardW = w
         shade.refit()
+        // A wide banner's logo drawn at Home's size beside the picture (its column is narrower than its box).
+        title.fitTo(VodSizes.headerLogoW(w) / VodSizes.headerLogoW(wideW))
         layoutParams?.let {
             it.width = t.dp(w)
             layoutParams = it
@@ -784,6 +801,9 @@ class VodHeader(
                 invalidate()
             }
         private val round = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+        /** The oval's gradient, and the fade across the card's left edge it's drawn through ([VodSizes.headerShadeRamp]). */
+        private var radial: RadialGradient? = null
+        private var ramp: LinearGradient? = null
         private val box = RectF()
         /** The oval's own stretch, and that stretch widened [across] times while the card changes width ([drawAs]). */
         private val oval = Matrix()
@@ -839,7 +859,7 @@ class VodHeader(
                 this.across = across
                 ovalNow.set(oval)
                 ovalNow.postScale(across, 1f, ox, 0f)
-                round.shader?.setLocalMatrix(ovalNow)
+                setOval()
             }
             if (bleed) fitBox() else box.right = width + shift
             invalidate()
@@ -868,10 +888,33 @@ class VodHeader(
             oval.setScale(1f, ry / rx, cx, cy)
             ovalNow.set(oval)
             ovalNow.postScale(across, 1f, ox, 0f)
-            round.shader = RadialGradient(
+            radial = RadialGradient(
                 cx, cy, rx,
                 IntArray(VodSizes.HEADER_SHADE_ALPHAS.size) { (VodSizes.HEADER_SHADE_ALPHAS[it] shl 24) or rgb }, null, Shader.TileMode.CLAMP,
-            ).apply { setLocalMatrix(ovalNow) }
+            )
+            // Clear at the card's left edge, whole where the words start: the page's background meets it unseen.
+            ramp = LinearGradient(
+                ox, 0f, ox + t.dpf(VodSizes.HEADER_INSET), 0f,
+                IntArray(VodSizes.HEADER_SHADE_RAMP_ALPHAS.size) { VodSizes.HEADER_SHADE_RAMP_ALPHAS[it] shl 24 }, null, Shader.TileMode.CLAMP,
+            )
+            round.shader = null
+            setOval()
+        }
+
+        /**
+         * The oval's stretch now ([ovalNow]) on its gradient, drawn through the ramp. From Android 9 a gradient's new
+         * stretch reaches the shader it's drawn through by itself; before, that shader is made again with it (only
+         * while the card changes width).
+         */
+        private fun setOval() {
+            val r = radial ?: return
+            r.setLocalMatrix(ovalNow)
+            val f = ramp
+            if (f == null) {
+                round.shader = r
+            } else if (round.shader == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                round.shader = ComposeShader(r, f, PorterDuff.Mode.DST_IN)
+            }
         }
 
         override fun onDraw(canvas: Canvas) {

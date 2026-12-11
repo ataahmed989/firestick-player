@@ -40,6 +40,8 @@ object Buttons {
      * from the pill's ends (a pill with round ends keeps it in its straight part); unset, the pill's padding. [shape]:
      * a pill, or a page's main action's rounded box ([Glass.Kind.BUTTON]), with [classic] its surface in the classic
      * look. [wordsLift]: how far the icon and words rise while the progress line shows, so the two read as two lines.
+     * [matte]: at rest the rail's matte, nothing of a picture behind through it ([Glass.matte]; [classic] then its
+     * solid surface): the banner's buttons.
      */
     class PillSpec(
         val height: Float,
@@ -54,6 +56,7 @@ object Buttons {
         val shape: Glass.Kind = Glass.Kind.PILL,
         val classic: Int = R.drawable.bg_pill_matte,
         val wordsLift: Float = 0f,
+        val matte: Boolean = false,
     )
 
     // The main action's pill in the glass look, while it isn't focused: the same glass with a faint light inside it and
@@ -183,8 +186,11 @@ object Buttons {
             contentDescription = text
         }
 
-        /** The pages' pill (banners, title pages) or main button: glass, or in the classic look the dark matte at rest. */
-        fun applyLook() = Glass.background(this, spec.shape, spec.classic)
+        /**
+         * The pages' pill (banners, title pages) or main button: glass, or in the classic look the dark matte at rest;
+         * a [PillSpec.matte] one the rail's matte in either look.
+         */
+        fun applyLook() = if (spec.matte) Glass.matte(this, spec.shape, spec.classic) else Glass.background(this, spec.shape, spec.classic)
 
         /** Over the pill's glass, under its icon and words: the main action's light and hairline. */
         override fun onDraw(canvas: Canvas) {
@@ -230,10 +236,18 @@ object Buttons {
     /**
      * A round button and its name under it, shown only while it's focused (Live TV's ButtonLabel): [button] is the
      * focusable circle ([Glass.Kind.CIRCLE]), growing [Tokens.GROW_CIRCLE]; [label] hangs below without widening the
-     * row. [toggle] buttons stay blue while on ([setOn]).
+     * row. [toggle] buttons stay blue while on ([setOn]). A [matte] one is the rail's matte at rest ([Glass.matte]:
+     * Search's bin).
      */
     @SuppressLint("ViewConstructor")
-    class RoundButton(context: Context, t: Tokens, sizeDp: Float, iconDp: Float, toggle: Boolean = false) : LinearLayout(context) {
+    class RoundButton(
+        context: Context,
+        t: Tokens,
+        sizeDp: Float,
+        iconDp: Float,
+        toggle: Boolean = false,
+        private val matte: Boolean = false,
+    ) : LinearLayout(context) {
         val button = ImageView(context).apply {
             isFocusable = true
             isClickable = false
@@ -274,7 +288,9 @@ object Buttons {
         }
 
         /** The pages' round button (banners, title pages): glass, or in the classic look the dark matte at rest. */
-        fun applyLook() = Glass.background(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte)
+        fun applyLook() =
+            if (matte) Glass.matte(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte_solid)
+            else Glass.background(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte)
     }
 
     /** A small chip of words beside a line of text (the title page's callout): [Glass.Kind.CHIP], not focusable. */

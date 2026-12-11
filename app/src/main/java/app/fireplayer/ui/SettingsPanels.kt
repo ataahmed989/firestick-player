@@ -338,13 +338,14 @@ class SettingsPanels(
     }
 
     /**
-     * Settings › Picture-in-picture: whether leaving a playing channel for Home or Search keeps it playing there (top
-     * right), and whether it starts with its sound. Read each time Live TV is left, so a change applies from the next
-     * time; switched off while the picture plays, it stops now ([onPipChanged]).
+     * Settings › Picture-in-picture: whether Home, Movies and TV Shows show Recent channels, whether leaving a playing
+     * channel for another page keeps it playing there (top right), and whether it starts with its sound. Read each
+     * time Live TV is left, so a change applies from the next time; Keep switched off while the picture plays stops it
+     * now ([onPipChanged]).
      */
     private fun pipSection(panel: SidePanel): Unit = with(panel) {
         header(SettingsCategory.PICTURE_IN_PICTURE.title, SettingsCategory.PICTURE_IN_PICTURE.icon)
-        row(PipRules.HOME_LABEL, onOff(prefs.liveOnHome)) {
+        row(PipRules.HOME_LABEL, onOff(prefs.liveOnHome), twoLines = true) {
             prefs.liveOnHome = !prefs.liveOnHome
             refresh()
             onPipChanged?.invoke()
@@ -358,11 +359,10 @@ class SettingsPanels(
             prefs.pipSound = !prefs.pipSound
             refresh()
         }
-        message("Live TV on Home: Recent channels, or the channel playing, at the right of Home's banner. Off: neither " +
-            "shows there, and leaving Live TV for Home stops the channel. " +
-            "The channel playing on Live TV carries on in the top right of Home and Search. Select it for its " +
-            "sound, Full screen and Close; hold Back to watch it full screen. Movies, TV Shows, My List and Settings " +
-            "stop it. Off: leaving Live TV stops the channel.")
+        message("Recent channels: at the right of the banner on Home, Movies and TV Shows. Off: the banner is across it. " +
+            "The channel playing on Live TV carries on in the top right of every other page, in the same place " +
+            "however far the page scrolls. Select it for its sound, Full screen and Close; hold Back to watch it " +
+            "full screen. Opening a title stops it. Off: leaving Live TV stops the channel.")
     }
 
     fun lookSection(panel: SidePanel): Unit = with(panel) {

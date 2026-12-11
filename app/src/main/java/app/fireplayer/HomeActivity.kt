@@ -73,8 +73,11 @@ import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.ui.PipHolder
+import app.fireplayer.vod.ui.SettingsPip
 import app.fireplayer.vod.ui.VodPage
 import app.fireplayer.vod.ui.VodPages
+import app.fireplayer.vod.ui.VodSizes
 
 /**
  * What opens from the Fire TV home screen: the app shell. A tab rail (one FirePlayer mark; only tabs that work are
@@ -104,6 +107,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** When [play] last handed a film to the player (elapsedRealtime ms); cleared once this screen shows again. */
     private var launchedAt = Long.MIN_VALUE / 2
     override val glassSource: GlassSource? get() = if (filmOn) film ?: still else still
+    override val stillGlass: app.fireplayer.ui.StillGlass? get() = still as? app.fireplayer.ui.StillGlass
     /** What glass windows over the pages show: the wallpaper and the page behind them, blurred ([PageGlass]). */
     private var behind: app.fireplayer.ui.PageGlass? = null
     override val pageGlass: GlassSource? get() = behind
@@ -125,6 +129,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private lateinit var vodPages: VodPages
     private lateinit var glassPrebake: app.fireplayer.ui.GlassPrebake
     private lateinit var settingsPage: LinearLayout
+    /** The live picture's box on the Settings tab ([pipHolder]). */
+    private lateinit var settingsPip: SettingsPip
     private var consumeBackUp = false
     private var lookOn = false
     /** The user's glass (Settings › Look) this screen was last drawn with ([Glass.shadeChanges]). */
@@ -196,10 +202,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         settingsPanels.liveWindows = { liveSettings.openCategory(it) }
         // The Search bubble (Search and App Settings; Live TV's settings window): Live TV search from Live TV.
         settingsPanels.onSearch = { openSearch(if (rail.selected == NavRail.Tab.LIVE) SearchKind.LIVE else SearchKind.VOD) }
-        // Settings › Picture-in-picture switched off while the picture plays: it stops now; Live TV on Home changed:
-        // Home is made again for it, where the viewer was.
+        // Settings › Picture-in-picture switched off while the picture plays: it stops now; Recent channels changed:
+        // Home, Movies and TV Shows are made again for it, where the viewer was (the picture plays on).
         settingsPanels.onPipChanged = {
-            if (PipRules.stopsAfterChange(pipOn, pipPageOf(rail.selected), prefs.pipKeep, prefs.liveOnHome)) stopPip(closed = false)
+            if (PipRules.stopsAfterChange(pipOn, pipPageOf(rail.selected), prefs.pipKeep)) stopPip(closed = false)
             followLiveOnHome()
         }
 
@@ -262,7 +268,17 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Each frame Home draws is noted (its time only): spare work that waits for a still screen waits for a pause.
         root.viewTreeObserver.addOnDrawListener { SpareRoom.frameDrawn() }
         settingsPage = buildSettingsPage()
-        pages.addView(settingsPage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL).apply { leftMargin = tokens.dp(40) })
+        pages.addView(settingsPage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL).apply {
+            leftMargin = tokens.dp(VodSizes.SETTINGS_X)
+        })
+        // The live picture on the Settings tab: where Search has it, clear of the tab's columns.
+        settingsPip = SettingsPip(this, shellTokens).apply {
+            box.onButton = { pipButton(it) }
+            box.onStripShown = { pipStripShown() }
+            focusBack = { settingsRows.firstOrNull()?.requestFocus() }
+            covered = { panel.isOpen }
+        }
+        pages.addView(settingsPip.box, settingsPip.layoutParams())
 
         player.attach(surface)
         player.addListener(videoSizeListener)
@@ -358,7 +374,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         followLiveOnHome()
         if (pipResume) {
             pipResume = false
-            val back = PipRules.keepsPicture(pipPageOf(rail.selected), Prefs(this).liveOnHome) && Prefs(this).pipKeep && live.keepAgain()
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
             if (back) showPip(fresh = false, muted = pipResumeMuted) else placeVideo(null, 0f, false)
         }
         armLiveRoom(rail.selected == NavRail.Tab.LIVE, pictureFull)
@@ -620,7 +636,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         NavRail.Tab.MY_LIST -> PipRules.Page.MY_LIST
         NavRail.Tab.LIVE -> PipRules.Page.LIVE
         NavRail.Tab.SETTINGS -> PipRules.Page.SETTINGS
-        // A service's page is Home's layout: the picture stays there the same way.
+        // A service's page is Home's tab (without Recent channels): the picture stays there the same way.
         NavRail.Tab.SERVICE_1, NavRail.Tab.SERVICE_2, NavRail.Tab.SERVICE_PAGE -> PipRules.Page.HOME
     }
 
@@ -629,19 +645,24 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
      * moving from the other page (or back with the screen), its sound as it was.
      */
     private fun showPip(fresh: Boolean, muted: Boolean = pipMuted) {
-        val page = vodPages.current ?: return
+        val page = pipHolder() ?: return
         pipOn = true
         pipMuted = if (fresh) PipRules.mutedAtStart(Prefs(this).pipSound) else muted
         player.setMuted(pipMuted)
-        vodPages.pipOffExcept(page)
+        vodPages.pipOffExcept(page as? VodPage)
+        if (::settingsPip.isInitialized && page !== settingsPip) settingsPip.pipOff(closed = false)
         page.setPip(true, pipMuted)
         pipWords()
         pipMoved()
     }
 
+    /** The page the live picture is on now: the Settings tab's, or the film page shown ([PipRules.spot]). */
+    private fun pipHolder(): PipHolder? =
+        if (rail.selected == NavRail.Tab.SETTINGS) settingsPip.takeIf { ::settingsPip.isInitialized } else vodPages.current
+
     /** The strip's words: the channel playing and what's on it now. */
     private fun pipWords() {
-        live.keptInfo { name, programme -> if (pipOn) vodPages.current?.pipInfo(name, programme) }
+        live.keptInfo { name, programme -> if (pipOn) pipHolder()?.pipInfo(name, programme) }
     }
 
     /**
@@ -651,10 +672,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private fun endPip(closed: Boolean = false) {
         if (!pipOn) return
         pipOn = false
-        val page = vodPages.current
-        // Focus on the strip moves first (Close: the first recent channel on Home), then the boxes go.
+        val page = pipHolder()
+        // Focus on the strip moves first (Close: the first recent channel where the page has them), then the boxes go.
         page?.pipOff(closed)
         vodPages.pipOffExcept(null)
+        if (::settingsPip.isInitialized) settingsPip.pipOff(closed = false)
         if (pipShift != 0f && laidAt != null && mover == null && canFollow) {
             // The picture is shown shifted: the next move sets off from there.
             motion.picture.set(motion.picture.left, motion.picture.top + pipShift, motion.picture.right, motion.picture.bottom + pipShift)
@@ -699,38 +721,35 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (!pipOn) return
         // Laid out where its window is now: the frames that follow (if it's still changing) start from there.
         pipSizing = false
-        val page = vodPages.current
+        val page = pipHolder()
+        // The Settings tab's box shows or hides with what covers it (the settings window).
+        if (page is SettingsPip) page.sync()
         val spot = page?.pipSpot()
         if (page == null || spot == null) {
             placeVideo(null, 0f, false)
             return
         }
         // The page's box is laid out by its margins, in the pages' frame (right of the rail's strip): known at once,
-        // before any layout pass (the frame's margin changes as Live TV is left).
+        // before any layout pass (the frame's margin changes as Live TV is left). It stays there however far the page
+        // scrolls (the user's answer of 2026-12-11).
         val frame = pages.layoutParams as ViewGroup.MarginLayoutParams
         spot.offset(frame.marginStart.toFloat(), frame.topMargin.toFloat())
-        pipShift = page.pipShift()
-        pipClip = page.pipClipTop() + frame.topMargin
+        pipShift = 0f
+        pipClip = frame.topMargin.toFloat()
         pipVeiled = page.pipCovered() || panel.isOpen
         placeVideo(spot, page.pipRadius(), false)
     }
 
-    override fun pipFollow(dy: Float) {
-        if (!pipOn) return
-        pipShift = dy
-        // The page is on its way to where the picture shows again: its video comes back as the page moves.
-        if (seenNoted == false && !pipVeiled && endHole.bottom + (vodPages.current?.pipShiftTarget() ?: 0f) > pipClip) player.pictureComing()
-        showPipShift()
-    }
+    override fun pipStop() = stopPip(closed = false)
 
     override fun pipResize() {
         if (!pipOn) return
-        val page = vodPages.current ?: return
+        val page = pipHolder() ?: return
         if (!page.pipSpotNow(sizingSpot)) return
         val frame = pages.layoutParams as ViewGroup.MarginLayoutParams
         sizingSpot.offset(frame.marginStart.toFloat(), frame.topMargin.toFloat())
-        pipShift = page.pipShift()
-        pipClip = page.pipClipTop() + frame.topMargin
+        pipShift = 0f
+        pipClip = frame.topMargin.toFloat()
         pipSizing = true
         showPipSizing()
     }
@@ -823,7 +842,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             PipRules.Button.VOLUME -> {
                 pipMuted = !pipMuted
                 player.setMuted(pipMuted)
-                vodPages.current?.pipMuted(pipMuted)
+                pipHolder()?.pipMuted(pipMuted)
             }
             PipRules.Button.FULL_SCREEN -> pipToFull()
             PipRules.Button.CLOSE -> stopPip(closed = true)
@@ -841,7 +860,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         if (pipBackHeld) return true
         val held = event.repeatCount >= 1
-        val page = vodPages.current
+        val page = pipHolder()
         val inFront = page?.pipInFront() == true && !panel.isOpen
         if (PipRules.back(held, inStrip = false, playing = pipOn, pageInFront = inFront) != PipRules.BackAct.FULL_SCREEN) return false
         pipBackHeld = true
@@ -855,7 +874,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     override fun keptNotice(text: String) {
-        if (pipOn) vodPages.current?.showNotice(text)
+        if (pipOn) pipHolder()?.showNotice(text)
     }
 
     override fun keptGone() {
@@ -864,7 +883,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     override fun keptSleep() {
         if (!pipOn) return
-        val page = vodPages.current
+        val page = pipHolder()
         stopPip(closed = false)
         player.stop()
         page?.showNotice("Sleep timer: Live TV stopped")
@@ -919,10 +938,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private var appliedLiveOnHome: Boolean? = null
 
     /**
-     * Settings › Picture-in-picture › Live TV on Home changed (here, or in the player's settings): Home's layout (and a
-     * service's page, which is Home's) goes, each keeping its place, and the page shown is made again at once for the
-     * new layout, on the row and cards the viewer was on. Nothing starts playing: off, the picture already stopped
-     * ([PipRules.stopsAfterChange]); on, Recent channels comes back until a channel is left playing for Home.
+     * Settings › Picture-in-picture › Recent channels changed (here, or in the player's settings): Home's, Movies' and
+     * TV Shows' layouts go, each keeping its place, and the page shown is made again at once for the new layout, on the
+     * row and cards the viewer was on. The live picture, playing, plays on there ([PipRules.stopsAfterChange]).
      */
     private fun followLiveOnHome() {
         val on = Prefs(this).liveOnHome
@@ -930,7 +948,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         appliedLiveOnHome = on
         if (before == null || before == on) return
         vodPages.remakeHomeLayouts()
-        if (picker == null && vodPages.isVodTab(rail.selected) && rail.selected != NavRail.Tab.LIVE) vodPages.show(rail.selected, service, studio)
+        if (picker == null && vodPages.isVodTab(rail.selected) && rail.selected != NavRail.Tab.LIVE) {
+            vodPages.show(rail.selected, service, studio)
+            if (pipOn) showPip(fresh = false)
+        }
     }
 
     /** The rail's circle: the picture decoded for it, and for which profile and picture stamp. */
@@ -1029,7 +1050,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (rail.selected == NavRail.Tab.LIVE) {
             showTab(NavRail.Tab.LIVE)
         } else if (pipBack) {
-            val back = PipRules.keepsPicture(pipPageOf(rail.selected), Prefs(this).liveOnHome) && Prefs(this).pipKeep && live.keepAgain()
+            val back = PipRules.keepsPicture(pipPageOf(rail.selected)) && Prefs(this).pipKeep && live.keepAgain()
             if (back) showPip(fresh = false, muted = pipUnderPickerMuted) else placeVideo(null, 0f, false)
         }
         rail.focusProfile()
@@ -1283,6 +1304,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         val isLive = tab == NavRail.Tab.LIVE
         live.root.visibility = if (isLive) View.VISIBLE else View.GONE
         settingsPage.visibility = if (tab == NavRail.Tab.SETTINGS) View.VISIBLE else View.GONE
+        if (::settingsPip.isInitialized) {
+            settingsPip.shown = tab == NavRail.Tab.SETTINGS
+            settingsPip.sync()
+        }
         // Settings opening: an add-on not checked (or used) for a day is checked now, so Add-ons shows it fresh.
         if (tab == NavRail.Tab.SETTINGS && from != tab) runCatching { app.fireplayer.vod.Sources.get(this).checks?.checkStale() }
         // Search, Home, Movies, TV Shows or My List (the others hidden, their pictures let go).
@@ -1298,14 +1323,13 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         } else {
             // Multiview lives inside Live TV's full screen: leaving the tab closes it for good.
             live.endMultiview()
-            // A playing channel follows to Home and Search, top right (PipRules); other tabs stop it, remembered for
-            // Live TV, as leaving it always did.
+            // A playing channel follows to every other tab, top right (PipRules), in the same place on each.
             val to = pipPageOf(tab)
             val keep = if (from == NavRail.Tab.LIVE) {
                 val prefs = Prefs(this)
-                live.leave(PipRules.keepOnLeavingLive(prefs.pipKeep, to, playing = player.currentKey != null, multiview = live.multiviewActive, paused = player.paused, liveOnHome = prefs.liveOnHome))
+                live.leave(PipRules.keepOnLeavingLive(prefs.pipKeep, to, playing = player.currentKey != null, multiview = live.multiviewActive, paused = player.paused))
             } else {
-                (pipOn && PipRules.whenGoingTo(to, Prefs(this).liveOnHome) == PipRules.Move.KEEP).also { if (pipOn && !it) stopPip(closed = false) }
+                (pipOn && PipRules.whenGoingTo(to) == PipRules.Move.KEEP).also { if (pipOn && !it) stopPip(closed = false) }
             }
             if (keep) showPip(fresh = from == NavRail.Tab.LIVE) else placeVideo(null, 0f, false)
         }
@@ -1446,13 +1470,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
      * and Open a link last. Rows that don't fit one column under the title go on in a second ([settingsColumns]).
      */
     private fun buildSettingsPage(): LinearLayout {
+        // No title above them (the rail names the tab: the user's answer of 2026-12-11).
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        page.addView(TextView(this).apply {
-            text = "Settings"
-            typeface = tokens.bold
-            setTextColor(tokens.text)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = tokens.dp(TITLE_GAP_DP) })
         // Simple Mode leaves out TiviMate titles and Open a link ([ModeRules]); Advanced Mode lists them all.
         val simple = videoPrefs.simpleMode
         appliedSimple = simple
@@ -1464,14 +1483,16 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Its own width (the columns'): left to match the page, it would only get the title's width, as the page is
         // as wide as its widest child.
         page.addView(side, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // Narrower in two columns, so the second stays clear of the settings window (its left edge is about 644 dp in).
-        val width = tokens.dp(if (columns.size > 1) COLUMN_DP else ONE_COLUMN_DP)
+        // Narrower in two columns, so the second stays clear of the settings window (its left edge is about 644 dp in)
+        // and of the live picture at Search's spot ([VodSizes.SETTINGS_COLUMN_W]).
+        val width = tokens.dp(if (columns.size > 1) VodSizes.SETTINGS_COLUMN_W else ONE_COLUMN_DP.toFloat())
         columns.forEachIndexed { i, column ->
             val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             side.addView(list, LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (i > 0) marginStart = tokens.dp(COLUMN_GAP_DP)
+                if (i > 0) marginStart = tokens.dp(VodSizes.SETTINGS_COLUMN_GAP)
             })
-            for (row in column) settingsRows += addRow(list, row.label, row.icon, row.onClick)
+            val last = i == columns.lastIndex
+            for (row in column) settingsRows += addRow(list, row.label, row.icon, row.onClick, toPip = last)
         }
         return page
     }
@@ -1479,15 +1500,15 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private class SettingsRow(val label: String, val icon: Int, val onClick: (View) -> Unit)
 
     /**
-     * Columns for the Settings tab's [rows], from addRow's sizes: each row 44 dp and 8 dp under it, the title (26 sp,
-     * about 34 dp) and its 16 dp gap, and 27 dp kept clear above and below (the 5% a TV may cut off). On the Fire TV's
-     * 960 x 540 dp screen ten rows need 50 + 520 dp, more than its 540: two columns of five, so nothing has to scroll.
+     * Columns for the Settings tab's [rows], from addRow's sizes: each row 44 dp and 8 dp under it, and 27 dp kept clear
+     * above and below (the 5% a TV may cut off); no title since 2026-12-11. On the Fire TV's 960 x 540 dp screen nine
+     * rows fit a column (486 dp): sixteen rows go in two columns, so nothing has to scroll.
      */
     private fun settingsColumns(rows: Int): Int {
         val metrics = resources.displayMetrics
         return SettingsCategory.columnsFor(
             rows, screenDp = (metrics.heightPixels / metrics.density).toInt(), rowDp = ROW_DP, gapDp = ROW_GAP_DP,
-            titleDp = TITLE_DP + TITLE_GAP_DP, edgeDp = SAFE_EDGE_DP,
+            titleDp = 0, edgeDp = SAFE_EDGE_DP,
         )
     }
 
@@ -1632,13 +1653,22 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
     }
 
-    private fun addRow(list: LinearLayout, label: String, icon: Int, onClick: (View) -> Unit): View {
+    private fun addRow(list: LinearLayout, label: String, icon: Int, onClick: (View) -> Unit, toPip: Boolean = false): View {
         val density = resources.displayMetrics.density
         val row = PageRow(this, icon).apply { text.text = label }
         row.setOnClickListener { onClick(it) }
         // Up from the top row of a column goes to its bottom one and the other way round, like the settings lists;
-        // left and right go across, to the row beside it (or the rail).
-        row.setOnKeyListener { v, keyCode, event -> Rows.verticalNav(list, v, keyCode, event) }
+        // left and right go across, to the row beside it (or the rail); Right from the last column, to the live
+        // picture's strip while it plays here ([toPip]).
+        row.setOnKeyListener { v, keyCode, event ->
+            if (toPip && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.action == KeyEvent.ACTION_DOWN && ::settingsPip.isInitialized &&
+                settingsPip.focusStrip(v)
+            ) {
+                true
+            } else {
+                Rows.verticalNav(list, v, keyCode, event)
+            }
+        }
         list.addView(
             row,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2016,6 +2046,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (isBack && (pipOn || pipBackHeld) && pipBack(event)) return true
         // Live TV (full screen, guide gestures) next, unless the settings window is open over it.
         if (!panel.isOpen && rail.selected == NavRail.Tab.LIVE && !rail.hasFocus() && live.dispatchKey(event)) return true
+        // The Settings tab's live picture strip: Back goes back to the row focus came from (held, full screen above).
+        if (!panel.isOpen && rail.selected == NavRail.Tab.SETTINGS && ::settingsPip.isInitialized && settingsPip.dispatchKey(event)) return true
         // A film page's own Back (its small window, See all) before the shell's.
         if (!panel.isOpen && vodPages.isVodTab(rail.selected) && !rail.hasFocus() && vodPages.dispatchKey(event)) return true
         // Play/Pause still pauses the channel with a window, a small window or the rail in front, as the VOD player does.
@@ -2145,11 +2177,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // The Settings tab's sizes, in dp (see settingsColumns).
         private const val ROW_DP = PageRow.ROW_DP.toInt()
         private const val ROW_GAP_DP = PageRow.GAP_DP.toInt()
-        private const val TITLE_DP = 34
-        private const val TITLE_GAP_DP = 16
         private const val SAFE_EDGE_DP = 27
-        private const val COLUMN_DP = 240
         private const val ONE_COLUMN_DP = 380
-        private const val COLUMN_GAP_DP = 16
     }
 }

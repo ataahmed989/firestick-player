@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Home's, Movies' and TV Shows' banner picture as the page's full-bleed hero (the owner's concept art, 2026-12-11):
@@ -15,9 +16,13 @@ class VodSizesHeroTest {
 
     private val s = VodSizes
 
-    /** Every layout the hero has: no window, Recent channels, the live picture, and part way between those two. */
+    /**
+     * Every layout the hero has: no window, Recent channels, the live picture (Home's, and every other page's since
+     * 2026-12-11), and part way between those two.
+     */
     private val layouts = listOf(
         "no window" to s.heroShift(window = false),
+        "no window, live picture" to s.heroShift(window = false, pip = 1f),
         "Recent channels" to s.heroShift(window = true, pip = 0f),
         "half way" to s.heroShift(window = true, pip = 0.5f),
         "live picture" to s.heroShift(window = true, pip = 1f),
@@ -67,10 +72,14 @@ class VodSizesHeroTest {
         }
     }
 
-    @Test fun withoutAWindowItsWhereTheTitlePageHasIt() {
+    @Test fun withoutAWindowItsWhereTheTitlePageHasItAndCentredBesideTheLivePicture() {
         // A title opened from Movies or TV Shows has its picture where it was.
         assertEquals(s.TITLE_ART_SHIFT, s.heroShift(window = false), 0f)
-        assertEquals(s.TITLE_ART_SHIFT, s.heroShift(window = false, pip = 1f), 0f)
+        // With the live picture in the top right (every page has it now), its middle at the screen's centre, as Home's.
+        assertEquals(0f, s.heroShift(window = false, pip = 1f), 0f)
+        assertEquals(s.heroShift(window = true, pip = 1f), s.heroShift(window = false, pip = 1f), 0f)
+        // Part way, steadily between the two.
+        assertEquals(s.TITLE_ART_SHIFT / 2f, s.heroShift(window = false, pip = 0.5f), 0.001f)
     }
 
     @Test fun itsMiddleIsBetweenTheWordsAndHomesWindow() {
@@ -97,6 +106,7 @@ class VodSizesHeroTest {
     @Test fun theWordsStandOnItsDimSideAndItsMiddleIsWhole() {
         val wordsLeft = mapOf(
             "no window" to s.CONTENT_SCREEN_X + s.HEADER_INSET,
+            "no window, live picture" to s.CONTENT_SCREEN_X + s.HEADER_INSET,
             "Recent channels" to s.HOME_HEADER_SCREEN_X + s.HEADER_INSET,
             "half way" to s.HOME_HEADER_SCREEN_X + s.HEADER_INSET,
             "live picture" to s.HOME_HEADER_SCREEN_X + s.HEADER_INSET,
@@ -110,6 +120,32 @@ class VodSizesHeroTest {
         // Beside the live picture, the picture's middle shows whole between the words and the window.
         val live = s.heroShift(window = true, pip = 1f)
         assertEquals(1f, s.heroAlphaAcross(s.RAIL + s.windowX(pip = true), live), 0.001f)
+    }
+
+    @Test fun theShadeFadesInFromTheLineSoTheBackgroundMeetsItWithoutAnEdge() {
+        // None at the line where the page's background meets the banner (its card's left), all of it where the
+        // words, the facts and the story start (HEADER_INSET in), on every page.
+        assertEquals(0f, s.headerShadeRamp(-10f), 0f)
+        assertEquals(0f, s.headerShadeRamp(0f), 0f)
+        assertEquals(1f, s.headerShadeRamp(s.HEADER_INSET), 0f)
+        assertEquals(1f, s.headerShadeRamp(s.HEADER_INSET + 100f), 0f)
+        // Eased both ways (no corner where it starts or ends), rising steadily between.
+        assertTrue(s.headerShadeRamp(2f) < 2f / s.HEADER_INSET)
+        assertTrue(1f - s.headerShadeRamp(s.HEADER_INSET - 2f) < 2f / s.HEADER_INSET)
+        var last = 0f
+        for (i in 1..s.HEADER_INSET.toInt()) {
+            val v = s.headerShadeRamp(i.toFloat())
+            assertTrue(v > last)
+            last = v
+        }
+        // As the gradient draws it: from clear to whole in even steps across the inset.
+        val a = s.HEADER_SHADE_RAMP_ALPHAS
+        assertEquals(0, a.first())
+        assertEquals(255, a.last())
+        for (i in a.indices) assertEquals((255 * s.headerShadeRamp(s.HEADER_INSET * i / (a.size - 1))).roundToInt(), a[i])
+        // The background's band by the rail stays: the line is right of the rail on Home and on the wide banners.
+        assertTrue(s.HOME_HEADER_SCREEN_X > s.RAIL)
+        assertTrue(s.CONTENT_SCREEN_X > s.HOME_HEADER_SCREEN_X)
     }
 
     @Test fun theBakedEasingIsTheFadesStops() {

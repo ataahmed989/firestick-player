@@ -172,6 +172,39 @@ object Glass {
         else GlassDrawable(context, kind, null, calm = true)
 
     /**
+     * A matte surface in the page, as [background] (the banner's Watch now and Details, the clock, Search's kinds and
+     * bin; the user's request of 2026-12-11): what the collapsed rail shows, so nothing of a picture behind shows
+     * through. Glass: the rail's tint over the wallpaper's blurred picture where the surface is ([StillGlass], already
+     * made for the glass; nothing is copied or blurred for it). Classic: [classic], the rail's solid fill (matte_solid).
+     */
+    fun matte(view: View, kind: Kind, classic: Int) {
+        val l = view.paddingLeft
+        val t = view.paddingTop
+        val r = view.paddingRight
+        val b = view.paddingBottom
+        if (on) view.background = matteDrawable(view.context, kind) else view.setBackgroundResource(classic)
+        view.setPadding(l, t, r, b)
+    }
+
+    /** [matte]'s surface for a view that draws it itself (Recent channels' window, [DrawnSpan]). */
+    fun matteSurface(context: Context, kind: Kind, classic: Int): Drawable =
+        if (on) matteDrawable(context, kind) else requireNotNull(context.getDrawable(classic))
+
+    /** [matte]'s glass, whatever the setting: a surface in the page in the calm style, over the wallpaper's picture. */
+    fun matteDrawable(context: Context, kind: Kind): GlassDrawable =
+        GlassDrawable(context, kind, stillFor(context), calm = true, matte = true)
+
+    /** The wallpaper's blurred pictures ([GlassSource.Host.stillGlass]), or null until they're made. */
+    fun stillFor(context: Context): StillGlass? {
+        var c: Context? = context
+        while (c is ContextWrapper) {
+            if (c is Activity) return (c as? GlassSource.Host)?.stillGlass
+            c = c.baseContext
+        }
+        return null
+    }
+
+    /**
      * Glass for a window over the page (the settings window, a hold window, a small dialog, a dropdown's list, a
      * notice) when the look is on, otherwise its classic background: as [background], but on the app's own screens
      * the window shows what is really behind it, softly blurred ([PageGlass]: one shared small picture, copied when

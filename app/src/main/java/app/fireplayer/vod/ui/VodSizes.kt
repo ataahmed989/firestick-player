@@ -148,6 +148,9 @@ internal object VodSizes {
     const val MY_LIST_HEADER_H = 186f
     fun fixedRowsTop(): Float = VIEWPORT_TOP + MY_LIST_HEADER_H + HEADER_GAP
 
+    /** My List's rows' top: under its banner, or while the live picture is there, under its taller window. */
+    fun fixedRowsTop(pip: Boolean): Float = if (pip) VIEWPORT_TOP + HEADER_H + HEADER_GAP else fixedRowsTop()
+
     // The Search tab: its bar (the Settings tab's row, [PageRow]) where the header would be, the round trash button
     // beside it (the title page's round buttons, at the bar's height), the history list under it (Settings rows too),
     // and the wait after the last key before the results are asked for.
@@ -201,6 +204,14 @@ internal object VodSizes {
     const val SEARCH_PIP_GAP = 24f
     /** Page-local left of Search's picture: right-aligned at the page's right margin. */
     fun searchPipX(): Float = SCREEN_W - RAIL - RIGHT_MARGIN - SEARCH_PIP_W
+
+    /**
+     * The Settings tab: its columns' left edge in the pages' frame, and in two columns their width and the gap between,
+     * so the second ends clear of the live picture at Search's spot ([searchPipX]; 232 dp since 2026-12-11, 240 before).
+     */
+    const val SETTINGS_X = 40f
+    const val SETTINGS_COLUMN_W = 232f
+    const val SETTINGS_COLUMN_GAP = 16f
     /**
      * Where Search's results start (screen y): under the bar ([searchListTop]), or with the live picture there ([pip])
      * [SEARCH_GAP] under the picture. The history and "Searching…" stay under the bar, beside the picture.
@@ -287,15 +298,18 @@ internal object VodSizes {
     const val HOME_HEADER_X = PAGE_X - HEADER_INSET
     const val HOME_HEADER_SCREEN_X = RAIL + HOME_HEADER_X
     const val HEADER_TOP = 24f
-    /** The title's box: the logo stands in it at the left and bottom (its visible part), or the name does. */
-    const val HEADER_TITLE_H = 52f
+    /**
+     * The title's box: the logo stands in it at the left and bottom (its visible part), or the name does. Larger since
+     * 2026-12-11 (the user's request; 52 dp before), still under a service's logo at the page's top left.
+     */
+    const val HEADER_TITLE_H = 66f
     /** The name on one line; one too wide for the column at that size, on up to two lines of the smaller size. */
-    const val HEADER_TITLE_SP = 28f
-    const val HEADER_TITLE_LONG_SP = 21f
+    const val HEADER_TITLE_SP = 34f
+    const val HEADER_TITLE_LONG_SP = 26f
     const val HEADER_TITLE_LINES = 2
-    /** The logo: at most this share of the column, and never wider than this (205 dp on Home, 240 on the wide cards). */
-    const val HEADER_LOGO_SHARE = 0.7f
-    const val HEADER_LOGO_MAX = 240f
+    /** The logo: at most this share of the column, and never wider than this (220 dp on Home, 300 on the wide cards). */
+    const val HEADER_LOGO_SHARE = 0.75f
+    const val HEADER_LOGO_MAX = 300f
     /**
      * A logo is decoded with this many times its box (logos come with wide empty margins), then cut to its visible part
      * and kept no larger than it's shown (image thread), so one in memory is at most the box's pixels.
@@ -534,13 +548,13 @@ internal object VodSizes {
     fun heroH(): Float = HERO_FRAME_H * HERO_FADE_BOTTOM_TO
 
     /**
-     * How far right of the screen's left edge the hero's frame starts, dp ([pip]: Home's top right from Recent
-     * channels' layout (0) to the live picture's (1)). Without a window, the title page's [TITLE_ART_SHIFT], so a title
-     * opened from it has its picture where it was; beside Recent channels [HERO_SHIFT_RECENT], its middle between the
-     * words and the window; beside the live picture none, its middle at the screen's centre, between the words and the
+     * How far right of the screen's left edge the hero's frame starts, dp ([pip]: the top right from its own layout
+     * (0) to the live picture's (1)). Without a window, the title page's [TITLE_ART_SHIFT], so a title opened from it
+     * has its picture where it was; beside Recent channels [HERO_SHIFT_RECENT], its middle between the words and the
+     * window; beside the live picture (on any page) none, its middle at the screen's centre, between the words and the
      * picture's window. Never left of the screen's edge, so the frame always reaches the right edge.
      */
-    fun heroShift(window: Boolean, pip: Float = 0f): Float = if (!window) TITLE_ART_SHIFT else mix(HERO_SHIFT_RECENT, 0f, pip)
+    fun heroShift(window: Boolean, pip: Float = 0f): Float = mix(if (window) HERO_SHIFT_RECENT else TITLE_ART_SHIFT, 0f, pip)
 
     /** The hero's strength (0..1) [x] dp from the screen's left edge, its frame [shift] dp right: its baked left fade. */
     fun heroAlphaAcross(x: Float, shift: Float): Float =
@@ -1078,6 +1092,12 @@ internal object VodSizes {
     fun windowW(pip: Boolean): Float = if (pip) PIP_WINDOW_W else WINDOW_W
     /** Home's banner beside Recent channels (560 dp) or beside the live picture's window (445). */
     fun homeHeaderW(pip: Boolean): Float = SCREEN_W - HOME_HEADER_SCREEN_X - RIGHT_MARGIN - WINDOW_GAP - windowW(pip)
+
+    /**
+     * A banner starting at [headerX] (page-local) narrowed beside the live picture: ending where Home's does, the
+     * [WINDOW_GAP] from the picture's window (445 dp on Home, 421 on the pages whose banner is at the content's left).
+     */
+    fun pipHeaderW(headerX: Float): Float = homeHeaderRight(1f) - headerX
     /** The window's left edge (page-local): [WINDOW_GAP] past the banner. Its right edge is the same either way. */
     fun windowX(pip: Boolean): Float = HOME_HEADER_X + homeHeaderW(pip) + WINDOW_GAP
 
@@ -1126,7 +1146,8 @@ internal object VodSizes {
 
     /**
      * The room a banner's logo has across (its box is [HEADER_TITLE_H] tall). Beside the live picture it's Home's own
-     * (205 dp, inside the 249 dp words): the logo isn't decoded again as the picture comes and goes.
+     * (220 dp, inside the 249 dp words, or 225 on the other pages): Home's isn't decoded again as the picture comes and
+     * goes, and the wider pages' is drawn smaller ([HeaderTitle.fitTo]).
      */
     fun headerLogoW(cardW: Float): Float =
         if (beside(cardW)) headerLogoW(homeHeaderW()) else min(storyW(cardW) * HEADER_LOGO_SHARE, HEADER_LOGO_MAX)
@@ -1183,6 +1204,22 @@ internal object VodSizes {
         return parts.first()
     }
     const val FACTS_BETWEEN = " · "
+
+    /**
+     * Across its left edge the shade fades in (the user's request of 2026-12-11): none at the line where the page's
+     * background meets the banner (its card's left), all of it [HEADER_INSET] in, where the words start, eased both
+     * ways; so the background by the rail meets the banner's dark with no edge, in both looks. The share (0..1) of its
+     * strength [x] dp right of that line.
+     */
+    fun headerShadeRamp(x: Float): Float {
+        val s = (x / HEADER_INSET).coerceIn(0f, 1f)
+        return s * s * (3f - 2f * s)
+    }
+
+    /** [headerShadeRamp] as its gradient draws it: alphas (0..255) in even steps from the line to the words' left. */
+    const val HEADER_SHADE_RAMP_STEPS = 8
+    val HEADER_SHADE_RAMP_ALPHAS: IntArray =
+        IntArray(HEADER_SHADE_RAMP_STEPS + 1) { (255 * headerShadeRamp(HEADER_INSET * it / HEADER_SHADE_RAMP_STEPS)).roundToInt() }
 
     /** The shade's strength (0..255) [t] of the way from its centre (0) to its end (1): held, then eased both ways. */
     fun headerShadeAlpha(t: Float): Int {

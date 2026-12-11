@@ -85,12 +85,13 @@ object Services {
     )
 
     /**
-     * Whether [service]'s page, opened, starts with focus on its banner's Details (Hulu, Netflix, Prime Video, HBO Max,
-     * Apple TV); Disney+'s starts in its rows (its studios' cards first), as every other page does.
+     * Whether [service]'s page (or a Disney+ [studio]'s), opened, starts with focus on its banner's Watch now (Hulu,
+     * Netflix, Prime Video, HBO Max, Apple TV, and the studios' pages: the user's answer of 2026-12-11); Disney+'s own
+     * starts in its rows (its studios' cards first).
      */
-    fun startsOnDetails(service: Service): Boolean = service in DETAILS_FIRST
+    fun startsOnBanner(service: Service, studio: Brand?): Boolean = studio != null || service in BANNER_FIRST
 
-    private val DETAILS_FIRST = setOf(Service.HULU, Service.NETFLIX, Service.PRIME_VIDEO, Service.HBO_MAX, Service.APPLE_TV)
+    private val BANNER_FIRST = setOf(Service.HULU, Service.NETFLIX, Service.PRIME_VIDEO, Service.HBO_MAX, Service.APPLE_TV)
 
     /** A brand's whole collection on Disney+ in the US, films and series in turn, page after page. */
     fun collection(brand: Brand): RowSpec = RowSpec(

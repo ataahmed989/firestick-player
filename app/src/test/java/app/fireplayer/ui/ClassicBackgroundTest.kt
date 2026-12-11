@@ -120,4 +120,28 @@ class ClassicBackgroundTest {
         // The classic banner's backing and its picture's eased edge are the background itself, so they meet it unseen.
         assertEquals(bg or 0xFF000000.toInt(), GlassStyle.CLASSIC_SOLID)
     }
+
+    @Test
+    fun theClassicMatteIsTheRailsOwnFillSolid() {
+        // The classic look's matte controls (the banner's buttons and pods, the clock, Recent channels, Search's
+        // buttons) are the collapsed rail's fill, solid, as Glass's show the rail's glass: no picture through them.
+        assertEquals(RailShape.CLASSIC_FILL, colorsXml("matte_solid"))
+        assertEquals(0xFF, colorsXml("matte_solid") ushr 24)
+    }
+
+    @Test
+    fun theMatteControlsRestOnItAndKeepTheirFocusAndOutline() {
+        // The pills (the banner's Watch now and Details, Search's kinds), the round bin and Recent channels' window: at
+        // rest the solid matte with the outline each had; focused the same focus look as every page button.
+        for ((name, focus) in listOf("bg_pill_matte_solid" to "@drawable/focus_pill", "bg_circle_matte_solid" to "@drawable/focus_circle")) {
+            val xml = file("res/drawable/$name.xml").readText()
+            assertTrue(name, xml.contains("android:state_focused=\"true\" android:drawable=\"$focus\""))
+            assertTrue(name, xml.contains("<solid android:color=\"@color/matte_solid\" />"))
+            assertTrue(name, xml.contains("<stroke android:width=\"0.5dp\" android:color=\"@color/matte_rim\" />"))
+        }
+        val panel = file("res/drawable/bg_panel_matte.xml").readText()
+        assertTrue(panel.contains("<solid android:color=\"@color/matte_solid\" />"))
+        assertTrue(panel.contains("<stroke android:width=\"1dp\" android:color=\"@color/panel_stroke\" />"))
+        assertTrue(panel.contains("<corners android:radius=\"@dimen/radius_panel\" />"))
+    }
 }

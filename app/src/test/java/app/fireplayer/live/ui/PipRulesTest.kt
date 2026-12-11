@@ -12,18 +12,21 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The live picture on Home and Search: the user's answers of 2026-11-19 (DECISIONS.md). */
+/**
+ * The live picture: the user's answers of 2026-11-19 (DECISIONS.md), and of 2026-12-11: it follows to every page, at
+ * the same place on each, and Recent channels shows on Home, Movies and TV Shows.
+ */
 class PipRulesTest {
 
-    @Test fun onlyHomeAndSearchShowThePicture() {
-        assertEquals(listOf(Page.SEARCH, Page.HOME), Page.entries.filter { PipRules.keepsPicture(it) })
+    private val notLive = Page.entries.filter { it != Page.LIVE }
+
+    @Test fun everyPageButLiveTvShowsThePicture() {
+        assertEquals(notLive, Page.entries.filter { PipRules.keepsPicture(it) })
     }
 
-    @Test fun leavingLiveTvKeepsAPlayingChannelForHomeAndSearchOnly() {
-        assertTrue(PipRules.keepOnLeavingLive(enabled = true, to = Page.HOME, playing = true, multiview = false, paused = false))
-        assertTrue(PipRules.keepOnLeavingLive(enabled = true, to = Page.SEARCH, playing = true, multiview = false, paused = false))
-        for (to in listOf(Page.MOVIES, Page.TV_SHOWS, Page.MY_LIST, Page.SETTINGS)) {
-            assertFalse(to.name, PipRules.keepOnLeavingLive(enabled = true, to = to, playing = true, multiview = false, paused = false))
+    @Test fun leavingLiveTvKeepsAPlayingChannelForEveryPage() {
+        for (to in notLive) {
+            assertTrue(to.name, PipRules.keepOnLeavingLive(enabled = true, to = to, playing = true, multiview = false, paused = false))
         }
     }
 
@@ -33,18 +36,24 @@ class PipRulesTest {
         assertFalse(PipRules.keepOnLeavingLive(enabled = true, to = Page.SEARCH, playing = true, multiview = true, paused = false))
     }
 
-    @Test fun aChannelPausedOnLiveTvDoesNotFollowToHomeOrSearch() {
-        // Still in the corner with no Play on the strip (and Play/Pause unused on Home): it stops, remembered.
-        for (to in listOf(Page.HOME, Page.SEARCH)) {
+    @Test fun aChannelPausedOnLiveTvDoesNotFollow() {
+        // Still in the corner with no Play on the strip (and Play/Pause unused on the pages): it stops, remembered.
+        for (to in notLive) {
             assertFalse(to.name, PipRules.keepOnLeavingLive(enabled = true, to = to, playing = true, multiview = false, paused = true))
         }
     }
 
-    @Test fun whileThePicturePlaysOtherTabsStopItAndLiveTvTakesItBack() {
-        assertEquals(Move.KEEP, PipRules.whenGoingTo(Page.HOME))
-        assertEquals(Move.KEEP, PipRules.whenGoingTo(Page.SEARCH))
+    @Test fun whileThePicturePlaysEveryPageKeepsItAndLiveTvTakesItBack() {
+        for (to in notLive) assertEquals(to.name, Move.KEEP, PipRules.whenGoingTo(to))
         assertEquals(Move.LIVE, PipRules.whenGoingTo(Page.LIVE))
-        for (to in listOf(Page.MOVIES, Page.TV_SHOWS, Page.MY_LIST, Page.SETTINGS)) assertEquals(to.name, Move.STOP, PipRules.whenGoingTo(to))
+    }
+
+    @Test fun searchAndSettingsHaveItAtSearchsSpotTheOthersInRecentChannelsPlace() {
+        assertEquals(PipRules.Spot.SEARCH, PipRules.spot(Page.SEARCH))
+        assertEquals(PipRules.Spot.SEARCH, PipRules.spot(Page.SETTINGS))
+        for (page in listOf(Page.HOME, Page.MOVIES, Page.TV_SHOWS, Page.MY_LIST)) {
+            assertEquals(page.name, PipRules.Spot.TOP_RIGHT, PipRules.spot(page))
+        }
     }
 
     @Test fun theStripShowsOnlyWhileItHasFocus() {
@@ -86,9 +95,13 @@ class PipRulesTest {
         assertEquals(BackAct.PAGE, PipRules.back(held = false, inStrip = true, playing = false, pageInFront = true))
     }
 
-    @Test fun closeOnHomeFocusesTheFirstRecentChannelAndOnSearchWhereItWas() {
-        assertEquals(PipRules.AfterClose.FIRST_RECENT, PipRules.focusAfterClose(Page.HOME))
-        assertEquals(PipRules.AfterClose.WHERE_IT_WAS, PipRules.focusAfterClose(Page.SEARCH))
+    @Test fun closeFocusesTheFirstRecentChannelWhereThePageHasThemElseWhereItWas() {
+        for (page in listOf(Page.HOME, Page.MOVIES, Page.TV_SHOWS)) {
+            assertEquals(page.name, PipRules.AfterClose.FIRST_RECENT, PipRules.focusAfterClose(page))
+        }
+        for (page in listOf(Page.SEARCH, Page.MY_LIST, Page.SETTINGS)) {
+            assertEquals(page.name, PipRules.AfterClose.WHERE_IT_WAS, PipRules.focusAfterClose(page))
+        }
     }
 
     @Test fun thePictureShowsUnlessCoveredAndFollowsThePageWhereItCan() {
@@ -116,39 +129,36 @@ class PipRulesTest {
         assertEquals("Picture-in-picture", SettingsCategory.PICTURE_IN_PICTURE.title)
     }
 
-    // ---- Settings › Picture-in-picture › Live TV on Home ---------------------------------------------------------
+    // ---- Settings › Picture-in-picture › Recent channels on Home, Movies and TV Shows ------------------------------
 
-    @Test fun liveTvOnHomeIsOnByDefaultAsItAlwaysWas() {
+    @Test fun recentChannelsShowOnHomeMoviesAndTvShowsOnly() {
         assertTrue(PipRules.HOME_DEFAULT)
-        assertTrue(PipRules.homeCorner(liveShown = true, liveOnHome = PipRules.HOME_DEFAULT))
-        assertEquals(listOf(Page.SEARCH, Page.HOME), Page.entries.filter { PipRules.keepsPicture(it, liveOnHome = true) })
+        for (page in listOf(Page.HOME, Page.MOVIES, Page.TV_SHOWS)) {
+            assertTrue(page.name, PipRules.recentChannels(page, servicePage = false, liveShown = true, liveOnHome = PipRules.HOME_DEFAULT))
+            // Not on a service's page or a studio's (which are laid out as Home is).
+            assertFalse(page.name, PipRules.recentChannels(page, servicePage = true, liveShown = true, liveOnHome = true))
+            // Switched off, or a kids profile's hidden Live TV: none.
+            assertFalse(page.name, PipRules.recentChannels(page, servicePage = false, liveShown = true, liveOnHome = false))
+            assertFalse(page.name, PipRules.recentChannels(page, servicePage = false, liveShown = false, liveOnHome = true))
+        }
+        for (page in listOf(Page.SEARCH, Page.MY_LIST, Page.LIVE, Page.SETTINGS)) {
+            assertFalse(page.name, PipRules.recentChannels(page, servicePage = false, liveShown = true, liveOnHome = true))
+        }
     }
 
-    @Test fun offHomeShowsNeitherRecentChannelsNorThePictureButSearchKeepsIt() {
-        assertFalse(PipRules.homeCorner(liveShown = true, liveOnHome = false))
-        assertEquals(listOf(Page.SEARCH), Page.entries.filter { PipRules.keepsPicture(it, liveOnHome = false) })
-        // A kids profile's hidden Live TV has no corner either way.
-        assertFalse(PipRules.homeCorner(liveShown = false, liveOnHome = true))
+    @Test fun recentChannelsOffNoLongerStopsThePicture() {
+        // Only Keep live TV playing stops it, anywhere; switching Recent channels off or on stops nothing.
+        for (page in notLive) {
+            assertFalse(page.name, PipRules.stopsAfterChange(pipOn = true, page = page, keep = true))
+            assertTrue(page.name, PipRules.stopsAfterChange(pipOn = true, page = page, keep = false))
+        }
+        // Nothing is stopped where no picture plays (Live TV's own channel, the player's).
+        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.LIVE, keep = false))
+        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.HOME, keep = false))
     }
 
-    @Test fun offLeavingLiveTvForHomeStopsTheChannelNoHiddenPlayerOnHome() {
-        assertFalse(PipRules.keepOnLeavingLive(enabled = true, to = Page.HOME, playing = true, multiview = false, paused = false, liveOnHome = false))
-        assertTrue(PipRules.keepOnLeavingLive(enabled = true, to = Page.SEARCH, playing = true, multiview = false, paused = false, liveOnHome = false))
-        assertEquals(Move.STOP, PipRules.whenGoingTo(Page.HOME, liveOnHome = false))
-        assertEquals(Move.KEEP, PipRules.whenGoingTo(Page.SEARCH, liveOnHome = false))
-        assertEquals(Move.LIVE, PipRules.whenGoingTo(Page.LIVE, liveOnHome = false))
-    }
-
-    @Test fun switchingOffStopsOnlyThePictureOnHome() {
-        // The picture on Home stops; on Search it carries on; nothing is stopped where no picture plays (Live TV's own
-        // channel, the player's).
-        assertTrue(PipRules.stopsAfterChange(pipOn = true, page = Page.HOME, keep = true, liveOnHome = false))
-        assertFalse(PipRules.stopsAfterChange(pipOn = true, page = Page.SEARCH, keep = true, liveOnHome = false))
-        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.LIVE, keep = true, liveOnHome = false))
-        assertFalse(PipRules.stopsAfterChange(pipOn = false, page = Page.HOME, keep = false, liveOnHome = false))
-        // Switching it on never starts anything, and stops nothing.
-        assertFalse(PipRules.stopsAfterChange(pipOn = true, page = Page.HOME, keep = true, liveOnHome = true))
-        // Keep live TV playing off stops it anywhere, as before.
-        assertTrue(PipRules.stopsAfterChange(pipOn = true, page = Page.SEARCH, keep = false, liveOnHome = true))
+    @Test fun theLabelsSayWhatTheyDoNow() {
+        assertEquals("Recent channels on Home, Movies and TV Shows", PipRules.HOME_LABEL)
+        assertEquals("Keep live TV playing on other pages", PipRules.KEEP_LABEL)
     }
 }
