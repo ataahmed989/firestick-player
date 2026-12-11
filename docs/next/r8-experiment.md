@@ -4,6 +4,9 @@
 1.0.464). Not merged. Compared on the TV with 1.0.464, then with 1.0.469 (unchanged main) in "Matched comparisons". It
 follows the audit in `docs/next/r8-audit-2026-12-10.md`, which is on `claude/memory-cleanup` (574ff00), not on main.**
 
+**11 Dec: no reproducible playback or memory regression found; the stronger candidate. Not released. See
+"Recommendation" at the end for the limits.**
+
 ## Switches
 Each stage has its own switch in `gradle.properties`. All four are `true` in this build. To turn one off for a single
 build, pass `-Pfireplayer.r8.<stage>=false`.
@@ -114,13 +117,16 @@ The film was the 93.9 GB HDR10+ copy.
 | Swap | 43 MB | 50 MB |
 | Free memory | 170 MB | 154 MB |
 
-The jump run on the same copy is in `docs/next/hdr/hdr10plus-after-seek.md`:
+The jump run on the same copy is in `docs/next/hdr/hdr10plus-after-seek.md` (on `claude/hdr10plus-seek-fix`):
 - Sound was +0 ms at every jump. 2 frames were dropped. There was one HEVC decoder.
 - RSS went from 108 MB to 93 MB and swap from 45.5 MB to 46.9 MB.
 - The buffer budget was 59.8–85.0 MB, within what 1.0.464 used that evening (57.5–112 MB across its films).
 - The baseline's HDR10+ problem is still there, as expected: `FULL` on every frame after the quick jumps.
 
-Over the whole session, Android stopped 8 background apps for memory. It never stopped FirePlayer.
+Over the whole session, Android stopped 8 background apps for memory. It didn't stop FirePlayer. On 11 Dec Fire OS did
+stop FirePlayer once, on 1.0.468 (the HDR10+ test build, without R8), after 52 minutes of jumps with the whole TV out
+of swap (the HDR10+ report on `claude/hdr10plus-seek-fix`). No build has been run that long under that load for
+comparison.
 
 ### Live TV and Multiview
 | Step | 1.0.464 | 1.0.466 |
@@ -238,18 +244,58 @@ The walk from "On the TV", twice per build: a cold start, Home, the title page f
 - **Memory: the gains held.** With R8, PSS was 14–35 MB lower at Home and 10–22 MB lower after play and at the end.
   RSS after a cold start was 22–27 MB lower and after 60 s of play 4–46 MB lower. Code PSS was 17.7–21.4 MB against
   21.9–32.4.
-- **One measure went the other way:** the title page's first open, 181–183 MB with R8 against 138–155 MB. Nearly all
-  of it is native memory (79–85 MB against 41–44). The reading is taken 5 s after the page opens, while its pictures
-  are still being decoded; 1.0.464's walk on 10 Dec read 203 MB there. Opened again after Sources, the page was 155–159
-  MB against 156–173. Not explained.
+- **The title page's first open: higher in these walks, but temporary and not from R8.** R8 read 181–183 MB there
+  against 138–155 MB. Nearly all of the difference was native memory (79–85 MB against 41–44). Every walk with the
+  same steps and timing (the reading 5–7 s after the page opens, the next 14 s later on Sources, the page again 35 s
+  after the first open):
+
+  | Walks | Native, first open (MB) | RSS, first open → 14 s later (MB) | Native, the page again (MB) |
+  |---|---|---|---|
+  | 1.0.466 (R8): 10 Dec, a, b | 71.7, 79.1, 84.6 | 197→158, 202→153, 198→153 | 44.8, 44.6, 42.8 |
+  | 1.0.464 (main), 10 Dec | 84.7 | 221→171 | 43.7 |
+  | Six walks of earlier builds without R8, 10 Dec | 86.9–106.0 | 219–249 → 169–186 | 59.5–61.5 |
+  | 1.0.469 (main), a, b | 44.4, 41.2 | 162→159, 166→164 | 45.0, 42.3 |
+
+  - The high first-open reading came in 10 of 12 walks, with and without R8. The two 1.0.469 walks were the low ones.
+  - It was gone by the next reading in every walk. Opened again, R8 and main read the same native memory (42.8–44.8
+    against 42.3–45.0 MB). So it isn't retained.
+  - Likely pictures still being decoded, or decoded ones waiting for a collection: the loader leaves pictures dropped
+    from its cache to the next collection. The data can't tell these apart. Both 1.0.469 walks had a native-memory
+    collection during the open and R8's didn't, but three earlier walks had one and still read high.
+  - Each reading makes FirePlayer run a full collection just after the figures are taken (Android's `dumpsys
+    meminfo` does this). Both builds were read at the same points, so the comparison holds. But the drop 14 s later
+    follows such a collection, so these walks don't show how long the memory stays without one.
+- **Memory during play: the same.** In the subtitle cycles and walks, the Java heap less the film buffer rested at
+  47–51 MB on both builds.
 - **Buffer: unchanged.** All four started at 85 MiB and loaded 8 s ahead. The two cuts came from Fire OS's low-memory
   signals, as on any build. R8 walk a's cut came during play, so it had less ahead (6.0 s).
 - **Start: faster with R8.** Cold starts took 741–813 ms against 864–1,007 ms, with 0.4–0.6 s less CPU in the first
   20 s.
 - **Title pages: not consistently worse.** A janky open came on both builds: R8 walk a's first and fourth, and main
   walk b's third. R8 walk b and main walk a had the same janky counts at every open.
-- Sound: all four main starts and all of R8's chose the film's TrueHD 7.1 track.
+- Sound: in these cycles and walks, every start on both builds chose the film's TrueHD 7.1 track. Over all of R8's
+  Avatar starts, 1 of 10 took the 5.1 AC3 track (10 Dec), against 2 of 12 on main. That is a fault already in main:
+  Fire OS reports no HDMI sound formats for 1–2.5 s during the switch to 24 Hz, and Media3 picks the track again then
+  (the HDR10+ report on `claude/hdr10plus-seek-fix`).
 
 ### Not checked
 - Live TV and Multiview were compared once (above), not again.
-- Why the title page's first-open reading is higher with R8 (see above).
+- How long the title page's first-open memory stays without a collection (each reading forces one; see above).
+- A long session under heavy memory pressure, like the one in which Fire OS stopped 1.0.468. Not run on any build,
+  and not to be run toward another stop.
+
+## Recommendation (11 Dec)
+R8 is the stronger candidate. A focused memory check of the existing captures found no reproducible playback or memory
+regression:
+- memory lower at Home, after play and at the end; the Java heap during play the same as main's;
+- faster cold starts; playback, the buffer, picture subtitles as text, VsyncFix, FFmpeg and styled ASS all working;
+- the one higher reading, the title page's first open, is temporary and comes without R8 too.
+
+Fit for a release when the owner decides. Its limits:
+- Long sessions under heavy memory pressure aren't tested on any build.
+- Live TV and Multiview were compared once.
+- The AC3-at-start fault is in main and stays with R8.
+- Crash traces and some log names need `retrace` with the build's `mapping.txt`. CI keeps it for 90 days, so a
+  release's copy has to be kept.
+
+Not merged, not released.
