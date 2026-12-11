@@ -99,6 +99,11 @@ class SettingsPanels(
     var onLookChanged: () -> Unit = {}
     /** Which info pods show above the time bar was changed. */
     var onChipsChanged: () -> Unit = {}
+    /**
+     * Simple / Advanced Mode was switched (App's first row): the screen's rows and pods follow at once. Nothing playing
+     * is touched ([ModeRules]).
+     */
+    var onModeChanged: () -> Unit = {}
 
     /** Settings › Profiles, and the picker's Manage profiles and Add profile. */
     val profileWindows by lazy { ProfileWindows(activity) }
@@ -185,6 +190,8 @@ class SettingsPanels(
             when {
                 // Profiles are managed from the home screen only: never while a profile's film plays.
                 category == SettingsCategory.PROFILES && inPlayer -> null
+                // Simple Mode leaves out TiviMate titles (still set as it was; Advanced Mode lists it again).
+                !ModeRules.showsCategory(prefs.simpleMode, category) -> null
                 !category.isLive -> SidePanel.IconCell(category.title, category.icon) {
                     panel.openSub(category.title) { renderCategory(this, category) }
                 }
@@ -260,6 +267,20 @@ class SettingsPanels(
      * Skipping, Defaults, Playback, Statuses, App.
      */
     fun renderPlayerVod(panel: SidePanel): Unit = with(panel) {
+        if (prefs.simpleMode) {
+            // Simple Mode (user spec), after This episode / This film's details and Sources: Glass look & refresh,
+            // Subtitle & Audio language, Play next episode, Services and font, then App (Check for updates & What's
+            // new, Search and App Settings). Every other row is left out here, set as it was (App settings has them).
+            header("Look")
+            glassRows(this)
+            header("Defaults")
+            languageRows(this)
+            header("Playback")
+            playNextRow(this)
+            statusesSection(this, addons = true)
+            appSection(this, allSettings = true)
+            return@with
+        }
         remoteSection(this)
         lookSection(this)
         skipIntroSection(this)
@@ -276,6 +297,21 @@ class SettingsPanels(
      * buffer; where the VOD window has its Playback), Statuses, App.
      */
     fun renderPlayerLive(panel: SidePanel, remoteMore: SidePanel.() -> Unit): Unit = with(panel) {
+        if (prefs.simpleMode) {
+            // Simple Mode (user spec), after Search and Playlists & EPG: Channel ▲▼ & Previous channel, Glass look &
+            // refresh, Subtitle & Audio language, Live TV buffer, then App. Every other row is left out here, set as
+            // it was.
+            header("Remote")
+            remoteMore()
+            header("Look")
+            glassRows(this)
+            header("Defaults")
+            languageRows(this)
+            header("Playback")
+            liveBufferRow(this, activity)
+            appSection(this, allSettings = true)
+            return@with
+        }
         remoteSection(this, remoteMore)
         lookSection(this)
         defaultsSection(this, autoSync = false, resume = false)
@@ -360,6 +396,11 @@ class SettingsPanels(
                 }.asSubRow()
             }
         }
+        glassRows(this)
+    }
+
+    /** Look's Glass look and, while it's on, Glass refresh: one place, so both menus read and write the same values. */
+    private fun glassRows(panel: SidePanel): Unit = with(panel) {
         row("Glass look", onOff(prefs.glassLook)) {
             prefs.glassLook = !prefs.glassLook
             Glass.on = prefs.glassLook
@@ -490,6 +531,16 @@ class SettingsPanels(
 
     fun defaultsSection(panel: SidePanel, autoSync: Boolean, resume: Boolean): Unit = with(panel) {
         header("Defaults")
+        languageRows(this)
+        if (autoSync) {
+            autoSyncRow(this)
+            likeLastRow(this)
+        }
+        if (resume) resumeRow(this)
+    }
+
+    /** Defaults' Subtitle language and Audio language. */
+    private fun languageRows(panel: SidePanel): Unit = with(panel) {
         // Off first, as Never is in every other list of choices.
         val subLanguages = listOf("") + languages
         choice("Subtitle language", subLanguages.map { languageName(it) }, subLanguages.indexOf(prefs.subtitleLanguage)) {
@@ -498,11 +549,6 @@ class SettingsPanels(
         choice("Audio language", languages.map { languageName(it) }, languages.indexOf(prefs.audioLanguage)) {
             prefs.audioLanguage = languages[it]
         }
-        if (autoSync) {
-            autoSyncRow(this)
-            likeLastRow(this)
-        }
-        if (resume) resumeRow(this)
     }
 
     /** Subtitles like last episode's ([app.fireplayer.subs.LikeLast]): at an episode's start, ask, put them on, or not. */
@@ -751,6 +797,12 @@ class SettingsPanels(
     /** App: Check for updates; in a player's window also "App settings" (every setting, in its categories). */
     fun appSection(panel: SidePanel, allSettings: Boolean): Unit = with(panel) {
         header("App")
+        // Each profile's own; switched here, the window and the screen under it follow at once ([onModeChanged]).
+        row(ModeRules.LABEL, ModeRules.label(prefs.simpleMode)) {
+            prefs.simpleMode = !prefs.simpleMode
+            refresh()
+            onModeChanged()
+        }
         val row = row("Check for updates", updateStatus ?: "Version ${updater.installedName}") {
             // Already checking: dimmed, and a second press does nothing.
             if (updateStatus == CHECKING) return@row

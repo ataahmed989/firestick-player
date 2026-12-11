@@ -90,6 +90,8 @@ class SettingsCategoryTest {
             "Start with", "Manage profiles",
             // App: what the update installed brought.
             "What's new",
+            // App: each profile's Simple / Advanced Mode.
+            "Simple / Advanced Mode",
         )
         val kept = before.map { renamed[it] ?: it }
         val now = SettingsCategory.entries.flatMap { it.settings }.toSet()
@@ -132,11 +134,20 @@ class SettingsCategoryTest {
         assertEquals(listOf(8, 8), SettingsCategory.inColumns((1..16).toList(), 2).map { it.size })
     }
 
+    @Test fun simpleModesSettingsTabStillTakesTwoEvenColumns() {
+        // Simple Mode leaves out TiviMate titles and Open a link: fourteen rows, two columns of seven.
+        val rows = SettingsCategory.entries.count { ModeRules.showsCategory(simple = true, category = it) } +
+            (if (ModeRules.showsOpenLink(true)) 1 else 0)
+        assertEquals(14, rows)
+        assertEquals(2, columns(rows, 540))
+        assertEquals(listOf(7, 7), SettingsCategory.inColumns((1..rows).toList(), 2).map { it.size })
+    }
+
     @Test fun profilesSitJustBeforeAppWithTheirOwnIcon() {
         val all = SettingsCategory.entries
         assertEquals(all.indexOf(SettingsCategory.APP) - 1, all.indexOf(SettingsCategory.PROFILES))
         assertEquals(listOf("Start with", "Manage profiles"), SettingsCategory.PROFILES.settings)
-        assertEquals(listOf("Check for updates", "What's new"), SettingsCategory.APP.settings)
+        assertEquals(listOf(ModeRules.LABEL, "Check for updates", "What's new"), SettingsCategory.APP.settings)
         assertEquals(1, all.count { it.icon == SettingsCategory.PROFILES.icon })
         assertEquals(all.size, all.map { it.title }.toSet().size)
     }

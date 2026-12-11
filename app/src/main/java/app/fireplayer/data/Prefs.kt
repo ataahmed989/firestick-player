@@ -103,10 +103,28 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("play_next_episode", true)
         set(v) = sp.edit().putBoolean("play_next_episode", v).apply()
 
-    /** The info pods above the time bar left out by hand: "quality", "fps", "format", "sound", "source". */
+    /**
+     * The info pods above the time bar left out by hand: "quality", "fps", "format", "sound", "source". Each mode keeps
+     * its own choice ([app.fireplayer.ui.ModeRules.podsKey]): Advanced Mode's under the key every earlier version used,
+     * Simple Mode's apart from it (all five hidden until changed), so switching modes resets neither.
+     */
     var hiddenChips: Set<String>
-        get() = sp.getStringSet("chips_hidden", emptySet())?.toSet().orEmpty()
-        set(v) = sp.edit().putStringSet("chips_hidden", v).apply()
+        get() {
+            val simple = simpleMode
+            val key = app.fireplayer.ui.ModeRules.podsKey(simple)
+            val saved = if (sp.contains(key)) sp.getStringSet(key, emptySet())?.toSet().orEmpty() else null
+            return app.fireplayer.ui.ModeRules.hiddenPods(simple, saved)
+        }
+        set(v) = sp.edit().putStringSet(app.fireplayer.ui.ModeRules.podsKey(simpleMode), v).apply()
+
+    /**
+     * Simple / Advanced Mode, the current profile's own ([Profiles.key]): Simple until switched, for every profile, new
+     * or already there ([app.fireplayer.ui.ModeRules]). It only trims what's shown: no other setting is read, changed
+     * or reset by it.
+     */
+    var simpleMode: Boolean
+        get() = sp.getBoolean(profiles.key("simple_mode"), app.fireplayer.ui.ModeRules.SIMPLE_DEFAULT)
+        set(v) = sp.edit().putBoolean(profiles.key("simple_mode"), v).apply()
 
     /** Skip intro / recap / credits buttons, and the end card at the credits, from chapters or TheIntroDB. */
     var skipIntro: Boolean

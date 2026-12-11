@@ -656,9 +656,17 @@ class TitlePage(
         return VodLaunch.fromTitlePage(tgt, currentStart(), list, sources?.library)
     }
 
-    /** The source line: the strip while Play waits, why the last play stopped, else which source Play would start. */
+    /** The settings, for Simple / Advanced Mode ([app.fireplayer.ui.ModeRules]). */
+    private val prefs by lazy { app.fireplayer.data.Prefs(ctx) }
+
+    /**
+     * The source line: the strip while Play waits, why the last play stopped, else which source Play would start and
+     * how it's made. Simple Mode leaves that last, technical line out (its height stays, so nothing moves); the wait
+     * and why a play stopped still show.
+     */
     private fun showSourceLine() {
-        header.setSourceLine(strip ?: stopped ?: PlayRules.sourceLine(shownList))
+        val details = if (app.fireplayer.ui.ModeRules.showsSourceDetails(prefs.simpleMode)) PlayRules.sourceLine(shownList) else null
+        header.setSourceLine(strip ?: stopped ?: details)
     }
 
     private fun stopSources() {

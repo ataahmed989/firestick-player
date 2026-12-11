@@ -33,6 +33,7 @@ import app.fireplayer.playback.PlayerHost
 import app.fireplayer.shell.HeaderClock
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Glass
+import app.fireplayer.ui.ModeRules
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -150,6 +151,7 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
         listOf(btnPlay, btnGoLive, guideButton, btnHistory, btnCaptions, btnFavorite).forEach { if (it.id == View.NO_ID) it.id = generateViewId() }
         buildMoreRow()
         app.fireplayer.ui.ExtraRowFit.attach(moreRow)
+        applyMode()
         // Each of the two rows that swap holds all its selected button draws (glow, shadow, growth): fading as a whole,
         // a row would otherwise cut them off flat at its edge until the fade ends.
         val button = resources.getDimensionPixelSize(R.dimen.player_main_button)
@@ -191,6 +193,34 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
         add(DIM, R.drawable.ic_dim, "Screen dimmer")
         add(SLEEP, R.drawable.ic_sleep, "Sleep timer")
         add(SETTINGS, R.drawable.ic_settings, "Settings")
+    }
+
+    /**
+     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]): the Extra row's items Simple Mode leaves out
+     * (External PiP, Audio delay, Settings) go, focus moving on from one that goes ([ModeRules.focusAfterHiding]). The
+     * pods follow the mode's own choice at the page's next status. The channel plays on untouched.
+     */
+    fun applyMode() {
+        val simple = prefs.simpleMode
+        val shown = { key: String -> ModeRules.showsExtra(simple, live = true, key = key) }
+        val moveTo = ModeRules.focusAfterHiding(moreItems.keys.toList(), moreItems.entries.firstOrNull { it.value.view.hasFocus() }?.key, shown)
+        for ((key, item) in moreItems) {
+            val visibility = if (shown(key)) VISIBLE else GONE
+            if (item.view.visibility != visibility) item.view.visibility = visibility
+        }
+        moveTo?.let { moreItems[it]?.view?.requestFocus() }
+        app.fireplayer.ui.ExtraRowFit.fit(moreRow)
+    }
+
+    /**
+     * [v], or, when it's an Extra row item no longer shown (Settings, after Simple Mode was chosen in the window it
+     * opened), the one shown next to it, so focus never comes back to a hidden button.
+     */
+    fun shownOrNear(v: View): View {
+        if (v.parent !== moreRow || v.visibility == VISIBLE) return v
+        val key = moreItems.entries.firstOrNull { it.value.view === v }?.key
+        val near = ModeRules.focusAfterHiding(moreItems.keys.toList(), key) { moreItems[it]?.view?.let { i -> i.visibility == VISIBLE && i.isFocusable } == true }
+        return near?.let { moreItems[it]?.view } ?: moreItems.values.firstOrNull { it.view.isFocusable && it.view.visibility == VISIBLE }?.view ?: v
     }
 
     /** The value shown under an extra-row button. */

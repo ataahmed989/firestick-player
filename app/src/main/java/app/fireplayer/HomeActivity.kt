@@ -50,6 +50,7 @@ import app.fireplayer.subs.SubtitleStyler
 import app.fireplayer.titles.TitleService
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
+import app.fireplayer.ui.ModeRules
 import app.fireplayer.ui.PageRow
 import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ProfileCircle
@@ -276,6 +277,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         settingsPanels.onAssStylingChanged = { applyCaptionStyle() }
         // Info pods are one setting for films and live channels: the live controls follow a change at once.
         settingsPanels.onChipsChanged = { live.refreshPods() }
+        // Simple / Advanced Mode switched (Settings › App): the Settings tab and the live controls follow at once.
+        settingsPanels.onModeChanged = { applyMode() }
         // Look › Reset to defaults forgets Default's unsaved display dimness: full screen's darkness follows at once.
         settingsPanels.onShadesReset = { applyLiveDim() }
         filmMode = FilmMode(this, object : FilmMode.Hooks {
@@ -1075,6 +1078,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         appliedKids = ProfileRules.kidsState(Profiles.of(this).current())
         appliedKidsPages = ProfileRules.kidsPagesState(Profiles.of(this).current())
         live.profileChanged()
+        // Each profile has its own Simple / Advanced Mode.
+        applyMode()
         vodPages.releaseAll()
         filmMode.forgetSnapshot()
         val home = fromPicker || vodPages.isVodTab(rail.selected)
@@ -1406,6 +1411,34 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The Settings tab's rows, column by column: App settings' categories, then Open a link. */
     private val settingsRows = ArrayList<View>()
 
+    /** The Simple / Advanced Mode the Settings tab was made for (null until it's made). */
+    private var appliedSimple: Boolean? = null
+
+    /**
+     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]), switched or another profile's: the Settings
+     * tab is made again for it when it lists other rows (TiviMate titles and Open a link are Advanced Mode's; their
+     * settings keep working either way), and the live controls follow. Nothing playing is touched.
+     */
+    private fun applyMode() {
+        live.applyMode()
+        if (!::settingsPage.isInitialized || appliedSimple == videoPrefs.simpleMode) return
+        val index = pages.indexOfChild(settingsPage)
+        val params = settingsPage.layoutParams
+        val visibility = settingsPage.visibility
+        val alpha = settingsPage.alpha
+        val focused = settingsRows.firstOrNull { it.hasFocus() }?.let { rowLabel(it) }
+        pages.removeView(settingsPage)
+        settingsRows.clear()
+        settingsPage = buildSettingsPage().apply {
+            this.visibility = visibility
+            this.alpha = alpha
+        }
+        pages.addView(settingsPage, index, params)
+        if (focused != null) (settingsRows.firstOrNull { rowLabel(it) == focused } ?: settingsRows.firstOrNull())?.requestFocus()
+    }
+
+    private fun rowLabel(row: View): String? = (row as? PageRow)?.text?.text?.toString()
+
     /**
      * The Settings tab: a row for each category of App settings ([SettingsCategory]), each opening its own window,
      * and Open a link last. Rows that don't fit one column under the title go on in a second ([settingsColumns]).
@@ -1418,9 +1451,12 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             setTextColor(tokens.text)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = tokens.dp(TITLE_GAP_DP) })
-        val rows = SettingsCategory.entries.map { category ->
+        // Simple Mode leaves out TiviMate titles and Open a link ([ModeRules]); Advanced Mode lists them all.
+        val simple = videoPrefs.simpleMode
+        appliedSimple = simple
+        val rows = SettingsCategory.entries.filter { ModeRules.showsCategory(simple, it) }.map { category ->
             SettingsRow(category.title, category.icon) { from -> openCategory(category, from) }
-        } + SettingsRow(SettingsCategory.OPEN_A_LINK, R.drawable.ic_link) { openLink() }
+        } + listOfNotNull(SettingsRow(SettingsCategory.OPEN_A_LINK, R.drawable.ic_link) { openLink() }.takeIf { ModeRules.showsOpenLink(simple) })
         val columns = SettingsCategory.inColumns(rows, settingsColumns(rows.size))
         val side = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         // Its own width (the columns'): left to match the page, it would only get the title's width, as the page is
@@ -1488,8 +1524,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     private fun restore(from: View) {
         stepForward(settingsPage)
-        // The row it was opened from, if it's on screen (Menu can open Settings over the Live TV tab).
-        if (from.isShown) from.requestFocus() else focusPage()
+        // The row it was opened from, if it's on screen (Menu can open Settings over the Live TV tab); the same row made
+        // again when Simple / Advanced Mode was switched in the window.
+        val again = if (from.isShown) from else rowLabel(from)?.let { label -> settingsRows.firstOrNull { rowLabel(it) == label && it.isShown } }
+        if (again != null) again.requestFocus() else focusPage()
     }
 
     private fun openPanel(title: String, from: View, render: SidePanel.() -> Unit) {

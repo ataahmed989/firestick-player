@@ -86,7 +86,8 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     TITLES("TiviMate titles", R.drawable.ic_head_tv, listOf("English titles in TiviMate", "Check playlists now")),
     // Everyone's own profile: the one to start with (or ask every time), and the profiles themselves.
     PROFILES("Profiles", R.drawable.ic_head_profiles, listOf("Start with", "Manage profiles")),
-    APP("App", R.drawable.ic_head_app, listOf("Check for updates", "What's new")),
+    // Simple / Advanced Mode first, under App's header (each profile's own; ModeRules).
+    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new")),
     ;
 
     /** Drawn by Live TV's own windows (LiveSettings), which only a screen with them can open. */

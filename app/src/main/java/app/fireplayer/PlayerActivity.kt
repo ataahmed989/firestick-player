@@ -174,6 +174,7 @@ import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.GlassBackdrop
 import app.fireplayer.ui.GlassLoad
+import app.fireplayer.ui.ModeRules
 import app.fireplayer.ui.SeekBarView
 import app.fireplayer.ui.SeekPreview
 import app.fireplayer.ui.SettingsPanels
@@ -784,11 +785,15 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         panel.onWidthChanged = { w -> if (panel.isOpen) subtitlesBeside(w) }
         buildMoreRow()
         ExtraRowFit.attach(moreRow)
+        // Simple / Advanced Mode (this profile's): which of the Extra row's items show.
+        applyMode()
         // Settings › Look's glass: the windows over the film's (Playback glass), and the app's other two.
         GlassShades(this).apply()
         applyLook()
         settingsPanels.onLookChanged = { applyLook() }
         settingsPanels.onChipsChanged = { updateChips() }
+        // Switched in the menu's App section: the rows and pods follow at once; the film plays on untouched.
+        settingsPanels.onModeChanged = { applyMode() }
         // Look › Reset to defaults forgets Default's unsaved display dimness: the film's darkness follows at once.
         settingsPanels.onShadesReset = { applyDim() }
         // Search and App Settings' Search bubble: the film ends here (its place saved, as on Back) and Search opens on Home.
@@ -4234,7 +4239,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         backdrop?.wake()
         // The sink only holds focus while everything is hidden; otherwise D-pad left could land on it.
         focusSink.isFocusable = false
-        val target = focus ?: btnPlay
+        val target = shownOrNear(focus ?: btnPlay)
         // Coming back from a window opened from the icon row returns to that row.
         if (target.parent === moreRow) showMoreRow(target, animate = false) else showMainRow(focusRow = false, animate = false)
         updateOverlay()
@@ -4263,6 +4268,36 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         ExtraRowFit.fit(moreRow)
         swapRows(show = moreRow, hide = mainRow, showArrow = arrowUp, hideArrow = arrowDown, up = true, animate = animate && changed)
         focus.requestFocus()
+    }
+
+    /**
+     * [v], or, when it's an Extra row item no longer shown (Settings, after Simple Mode was chosen in the window it
+     * opened), the item shown next to it ([ModeRules.focusAfterHiding]), so focus never lands on a hidden button.
+     */
+    private fun shownOrNear(v: View): View {
+        if (v.parent !== moreRow || v.visibility == View.VISIBLE) return v
+        val key = moreItems.entries.firstOrNull { it.value.view === v }?.key
+        val near = ModeRules.focusAfterHiding(moreItems.keys.toList(), key) { moreItems[it]?.view?.visibility == View.VISIBLE }
+        return near?.let { moreItems[it]?.view } ?: firstMoreItem()
+    }
+
+    /**
+     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]): the Extra row's items Simple Mode leaves out
+     * (Audio delay, Settings) go, focus moving on from one that goes, and the info pods follow the mode's own choice.
+     * Nothing else changes: the film, its decoder and its settings stay as they are.
+     */
+    private fun applyMode() {
+        val simple = prefs.simpleMode
+        val keys = moreItems.keys.toList()
+        val shown = { key: String -> ModeRules.showsExtra(simple, live = false, key = key) }
+        val moveTo = ModeRules.focusAfterHiding(keys, moreItems.entries.firstOrNull { it.value.view.hasFocus() }?.key, shown)
+        for ((key, item) in moreItems) {
+            val visibility = if (shown(key)) View.VISIBLE else View.GONE
+            if (item.view.visibility != visibility) item.view.visibility = visibility
+        }
+        moveTo?.let { moreItems[it]?.view?.requestFocus() }
+        ExtraRowFit.fit(moreRow)
+        updateChips()
     }
 
     /** The extra row's first item that shows (the D-pad's way into the row). */
@@ -6274,6 +6309,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             thisTitleOpen = false
         }
         val vod = source?.takeIf { entry.storeKey != null }
+        // Simple Mode (user spec): the details and Sources only, as rows of their own; the match and Picture & sound
+        // are Advanced Mode's (left out, never changed).
+        val simple = prefs.simpleMode
         if (vod != null) {
             // From Films & Shows: the film or episode came with its IMDb id (and season and number), so it is matched;
             // nothing is looked up by name. Fix match puts right what the player shows and asks about it (its name,
@@ -6281,6 +6319,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             val ref = vod.request.target.episode
             val ep = guideEpisode(entry)
             header(if (ref != null) "This episode" else "This film")
+            if (simple) {
+                row(if (ref != null) "Show details" else "Film details") { openDetails(show = ref != null) }
+                row("Sources", vod.session.list?.sources?.size?.let { "$it" }) { openSourcesPanel(vod) }
+                return
+            }
             dropdownRow(PlayerMeta.thisTitleName(vodMeta(vod.request), vodFix), "Matched", Rows.Badge.ACTIVE, thisTitleOpen) {
                 thisTitleOpen = !thisTitleOpen
                 refresh()
@@ -6302,7 +6345,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         val portal = NextEpisode.portal(entry.uri)
         val episode = findsNextEpisode && NextEpisode.canFind(entry.uri)
-        if (episode) {
+        if (episode && simple) {
+            // Simple Mode: Show details once the show is matched with TMDB; nothing while it's looked up.
+            val g = guide ?: return
+            if (guideEpisode(entry) == null || !tmdb.isConfigured || g.tmdbId <= 0) return
+            header("This episode")
+            row("Show details") { openDetails(show = true) }
+        } else if (episode) {
             header("This episode")
             val g = guide
             val ep = guideEpisode(entry)
@@ -6323,6 +6372,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             if (thisTitleOpen) episodeMatchRows(g, ep, portal)
             if (tmdb.isConfigured && g.tmdbId > 0) row("Show details") { openDetails(show = true) }.asSubRow()
             row("Picture & sound") { openQuality(show = true) }.asSubRow()
+        } else if (portal != null && entry.info.episode == null && simple) {
+            if (!tmdb.isConfigured) return
+            header("This film")
+            row("Film details") { openDetails(show = false) }
         } else if (portal != null && entry.info.episode == null) {
             header("This film")
             val fixed = filmFix(entry)
