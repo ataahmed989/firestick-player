@@ -294,7 +294,7 @@ object Buttons {
      */
     fun flatChipBackground(t: Tokens, radius: Float, rim: Float, selectedAlpha: Int, selectedRim: Float): Drawable =
         StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = radius; setColor(t.focusFill); setStroke(t.dp(2f), t.focusRim) })
+            addState(intArrayOf(android.R.attr.state_focused), FocusLook.drawable(t, radius))
             addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(ColorUtils.setAlphaComponent(t.accent, selectedAlpha))

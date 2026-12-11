@@ -170,8 +170,8 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
     /** The widest digit in the numbers' face (measured once). */
     private val digitW = FloatArray(10).also { numberPaint.getTextWidths("0123456789", it) }.max()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    /** The selected row's sky rim (Icy Mist + Sky Rim). */
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(2f) }
+    /** The focused row's Icy Mist + Sky Rim. */
+    private val focusLook = app.fireplayer.ui.FocusLook.Painter(context)
     private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = t.dpf(LiveWidths.OV_CHEVRON_STROKE)
@@ -413,12 +413,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
             if (active && focus >= 0) {
                 val pt = rowsTop + pill * rowH - scrollY
                 rect.set(padX, pt + pillInset, w - padX, pt + rowH - pillInset)
-                fill.color = t.focusFill
-                canvas.drawRoundRect(rect, pillRadius, pillRadius, fill)
-                val half = rimPaint.strokeWidth / 2f
-                rimPaint.color = t.focusRim
-                rect.inset(half, half)
-                canvas.drawRoundRect(rect, pillRadius - half, pillRadius - half, rimPaint)
+                focusLook.draw(canvas, rect, pillRadius)
             }
             val first = (scrollY / rowH).toInt().coerceAtLeast(0)
             val last = (ceil((scrollY + bottom - rowsTop) / rowH).toInt() - 1).coerceAtMost(n - 1)

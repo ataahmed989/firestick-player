@@ -29,8 +29,10 @@ class Tokens(context: Context) {
     val text = ContextCompat.getColor(context, R.color.text)
     val textMuted = ContextCompat.getColor(context, R.color.text_muted)
     val focusFill = ContextCompat.getColor(context, R.color.focus_fill)
-    /** Icy Mist + Sky Rim's ring, and the dark words and icons on the mist. */
+    /** Icy Mist + Sky Rim's ring, the navy band inside it and the mist's bright edge ([app.fireplayer.ui.FocusLook]). */
     val focusRim = ContextCompat.getColor(context, R.color.focus_rim)
+    val focusBand = ContextCompat.getColor(context, R.color.focus_band)
+    val focusShine = ContextCompat.getColor(context, R.color.focus_shine)
     val textDark = ContextCompat.getColor(context, R.color.text_dark)
     /** The collapsed rail's white tab (only the widened rail turns icy). */
     val whiteFill = ContextCompat.getColor(context, R.color.white_fill)

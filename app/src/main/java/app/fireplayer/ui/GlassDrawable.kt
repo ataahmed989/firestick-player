@@ -37,7 +37,7 @@ import java.util.WeakHashMap
 
 /**
  * One piece of glass (Glass look): the blurred film behind it ([GlassBackdrop]), a milky glaze, a soft inner
- * bevel, a bright rim and a shadow. Selected controls and rows turn glossy white with the blue ring and glow.
+ * bevel, a bright rim and a shadow. Selected controls and rows turn Icy Mist + Sky Rim ([FocusLook]): a sky rim, a navy band, then the mist.
  * A window (the settings window, a hold window, a small dialog) is a pane instead ([GlassStyle.paneTint]): the blurred
  * picture behind it with no glaze, under only the Playback glass layer over playback (the players' dimness preset on:
  * its glass tint, then its glass dimness; none by default), a reflective rim and a soft shadow. The player's other glass
@@ -818,7 +818,7 @@ private class Baker(private val density: Float) {
                     // Round ends on a one-line row; a taller one (a search result with its cover) keeps the row's
                     // soft corners, so what's inside never pokes out of the white.
                     val br = min(min(body.width(), body.height()) / 2f, r - margin)
-                    outside(c, pad, w, h, body, br, ROW_GLOW)
+                    // A crisp rim, as the reference photo: no glow round it.
                     focusedBody(c, pad, w, h, body, br)
                 }
             }
@@ -829,7 +829,8 @@ private class Baker(private val density: Float) {
                 crescent(c, rect, r, px(0.75f), GlassStyle.ROW_HIGHLIGHT)
             }
             focused -> {
-                outside(c, pad, w, h, rect, r, FOCUS_SHADOW, FOCUS_GLOW)
+                // Its soft shadow below; the rim stays crisp, with no glow round it (the reference photo).
+                outside(c, pad, w, h, rect, r, FOCUS_SHADOW)
                 focusedBody(c, pad, w, h, rect, r)
             }
             // A window over the page, or over playback (the film style's): its pane.
@@ -929,21 +930,24 @@ private class Baker(private val density: Float) {
         crescent(c, rect, r, px(0.75f), RIM_CRESCENT)
     }
 
-    /** The icy mist of a selected control or row (Icy Mist + Sky Rim), with its inner shade, top highlight and sky ring. */
+    /**
+     * A selected control or row (Icy Mist + Sky Rim, [FocusLook]): the sky rim at the body's edge and the navy band
+     * inside it, then the mist, a gentle frost from top to bottom with its inner shade, its top highlight and its
+     * bright frosted edge.
+     */
     private fun focusedBody(c: Canvas, pad: Int, w: Int, h: Int, body: RectF, r: Float) {
+        fill(c, body, r, FOCUS_BAND)
+        stroke(c, body, r, px(FocusLook.RING_DP), FOCUS_RIM)
+        val mist = RectF()
+        if (!FocusLook.mistBox(body, density, mist)) return
+        val mr = min(FocusLook.mistRadius(r, density), min(mist.width(), mist.height()) / 2f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = css(160f, body, FOCUS_BODY, FOCUS_BODY_STOPS)
-        c.drawRoundRect(body, r, r, paint)
-        val ring = px(2f)
-        // Both inside the ring, or the ring would hide them.
-        val inner = RectF(body).apply { inset(ring, ring) }
-        val ir = max(r - ring, 0f)
-        if (inner.width() > 0f && inner.height() > 0f) {
-            val lifted = RectF(inner).apply { offset(0f, -px(1.5f)) }
-            innerLayer(c, pad, w, h, inner, ir, intArrayOf(FOCUS_SHADE), lifted, ir, px(2f), reach = 0f)
-            crescent(c, inner, ir, px(1f), FOCUS_HIGHLIGHT)
-        }
-        stroke(c, body, r, ring, FOCUS_RIM)
+        paint.shader = css(160f, mist, FOCUS_BODY, FOCUS_BODY_STOPS)
+        c.drawRoundRect(mist, mr, mr, paint)
+        val lifted = RectF(mist).apply { offset(0f, -px(1.5f)) }
+        innerLayer(c, pad, w, h, mist, mr, intArrayOf(FOCUS_SHADE), lifted, mr, px(2f), reach = 0f)
+        crescent(c, mist, mr, px(1f), FOCUS_HIGHLIGHT)
+        stroke(c, mist, mr, px(FocusLook.SHINE_DP), FOCUS_SHINE)
     }
 
     /**
@@ -1152,10 +1156,11 @@ private val WINDOW_SHADOW_LAYER = Shadow(GlassStyle.WINDOW_SHADOW, GlassStyle.WI
 // The calm style's (the app's own screens'), from the shared style.
 private val CALM_CONTROL_SHADOW = Shadow(GlassStyle.CONTROL_SHADOW, GlassStyle.CONTROL_SHADOW_DY, GlassStyle.CONTROL_SHADOW_BLUR)
 private val CALM_CHIP_SHADOW = Shadow(GlassStyle.CHIP_SHADOW, GlassStyle.CHIP_SHADOW_DY, GlassStyle.CHIP_SHADOW_BLUR)
-// Small and faint: the controls sit just under the time, which a big blue haze would cover.
-private val FOCUS_GLOW = Shadow(0x665AACF7, 0f, 5f)
+// Small and faint: the controls sit just under the time, which a big blue haze would cover. The glow's reach still sets
+// the room a selected control's drawing has round it ([GlassBakes.pad]), so nothing laid out moves; the rim is crisp
+// now (Icy Mist + Sky Rim's reference photo), so only the shadow is drawn there.
+private val FOCUS_GLOW = Shadow(0x6686B8EC, 0f, 5f)
 private val FOCUS_SHADOW = Shadow(0x59000000, 5f, 7f)
-private val ROW_GLOW = Shadow(0x595AACF7, 0f, 2f)
 private val TOGGLE_GLOW = Shadow(0x803D8BFF.toInt(), 0f, 3f)
 
 /** A flat strip's glaze, evenly. */
@@ -1169,13 +1174,18 @@ private val RIM_STOPS = floatArrayOf(0f, 0.3f, 0.5f, 0.85f, 1f)
 private val RIM_CRESCENT = 0x73FFFFFF
 
 
-/** Icy Mist (R.color.focus_fill at its middle): near-white ice at the top to a deeper frost at the bottom. */
-private val FOCUS_BODY = intArrayOf(0xFAEEF5FF.toInt(), 0xF5DFEBFA.toInt(), 0xEBCCDDF4.toInt())
+/**
+ * Icy Mist (R.color.focus_fill at its middle): near-white ice at the top to a deeper frost at the bottom. Opaque, as the
+ * reference photo's: the band under it never shows through.
+ */
+private val FOCUS_BODY = intArrayOf(0xFFEEF5FF.toInt(), 0xFFDFEBFA.toInt(), 0xFFCCDDF4.toInt())
 private val FOCUS_BODY_STOPS = floatArrayOf(0f, 0.55f, 1f)
 private val FOCUS_HIGHLIGHT = 0xFFFFFFFF.toInt()
-private val FOCUS_SHADE = 0x335AACF7
-/** Sky Rim (R.color.focus_rim). */
-private val FOCUS_RIM = 0xFF5AACF7.toInt()
+private val FOCUS_SHADE = 0x3386B8EC
+/** Sky Rim, the navy band inside it and the mist's bright edge (R.color.focus_rim, focus_band, focus_shine). */
+private val FOCUS_RIM = 0xFF86B8EC.toInt()
+private val FOCUS_BAND = 0xFF1B2F4B.toInt()
+private val FOCUS_SHINE = 0xFFF4F9FF.toInt()
 
 private val TOGGLE_ON = intArrayOf(0xFF5C9DFF.toInt(), 0xFF3D8BFF.toInt(), 0xFF2F78EE.toInt())
 private val TOGGLE_ON_STOPS = floatArrayOf(0f, 0.5f, 1f)

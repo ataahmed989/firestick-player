@@ -355,7 +355,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
                 minimumHeight = t.dp(ROW_DP)
                 isFocusable = true
                 background = StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { setColor(t.focusFill); setStroke(t.dp(2), t.focusRim); cornerRadius = t.dpf(11f) })
+                    addState(intArrayOf(android.R.attr.state_focused), app.fireplayer.ui.FocusLook.drawable(t, t.dpf(11f)))
                     setEnterFadeDuration(Tokens.FADE_MS.toInt())
                     setExitFadeDuration(Tokens.FADE_MS.toInt())
                 }

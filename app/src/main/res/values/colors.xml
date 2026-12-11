@@ -5,14 +5,19 @@
     <color name="text_muted">#FFC9CDD0</color>
     <color name="text_dark">#FF111315</color>
     <!--
-        Icy Mist + Sky Rim: the selected button, control and row everywhere (both looks), the widened rail's tab, the
-        guide's programme and Live TV's lists. A pale frosted ice-blue fill under dark words and icons, ringed in sky
-        blue. A restrained step from the palette: the mist sits between badge_light_text (#E4EFFF) and a frosted grey;
-        the rim is the accent (#3D8BFF) lightened and turned a little towards cyan. white_fill is the white it
-        replaced, kept where it isn't a selection (the seek bubble) and for the collapsed rail's tab, which stays white.
+        Icy Mist + Sky Rim, as the owner's reference photo of a selected control: from the outside in, a sky-blue rim
+        (focus_rim), a thin navy band (focus_band), then the pale frosted ice-blue mist (focus_fill) with a bright
+        frosted edge just inside it (focus_shine); dark words and icons on the mist. Sampled from the photo: the rim's
+        core is #85B8ED to #88BCF0, the band #163051 to #2D4762, the mist #DBEBFA to #E8F2FC with an edge of
+        #F2F5FA to #FBFFFF. Sizes in dimens.xml (focus_ring, focus_band, focus_shine) and FocusLook. The selected
+        button, control and row everywhere (both looks), the widened rail's tab, the guide's programme and Live TV's
+        lists. white_fill is the white the mist replaced, kept where it isn't a selection (the seek bubble) and for the
+        collapsed rail's tab, which stays white.
     -->
     <color name="focus_fill">#FFDFEBFA</color>
-    <color name="focus_rim">#FF5AACF7</color>
+    <color name="focus_rim">#FF86B8EC</color>
+    <color name="focus_band">#FF1B2F4B</color>
+    <color name="focus_shine">#FFF4F9FF</color>
     <color name="white_fill">#FFF4F2EE</color>
     <color name="button_fill">#1FFFFFFF</color>
     <color name="row_fill">#E61A1E24</color>

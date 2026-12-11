@@ -334,7 +334,7 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
             dimGlass(pill)
             return
         }
-        pill.background = GradientDrawable().apply {
+        pill.background = if (focused) FocusLook.drawable(activity, dp(16).toFloat()) else GradientDrawable().apply {
             cornerRadius = dp(16).toFloat()
             setColor(fill)
             // The season shown has a stronger ring, so it stands out from the others.

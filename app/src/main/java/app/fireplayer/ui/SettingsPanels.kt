@@ -173,31 +173,19 @@ class SettingsPanels(
      * App settings: every setting the app has, in its categories ([SettingsCategory]), each opening its own window
      * over this one (Back comes back here). From Menu, and from App › App settings in a player's window, so the
      * settings those windows leave out (skip steps, Hold to speed up, TiviMate titles, the subtitle font, keys) are
-     * there too. The Settings tab lists the categories itself. In two columns under the Search bubble, filled as the
-     * Settings tab fills its own: down the first column, then the second.
+     * there too. The Settings tab lists the categories itself.
      */
     fun renderCategories(panel: SidePanel): Unit = with(panel) {
-        iconColumns(SettingsCategory.inColumns(listedCategories(this), 2), search = onSearch)
-    }
-
-    /**
-     * The categories [renderCategories] lists, in the Settings tab's order, with the icons it shows beside them: one
-     * left out here closes up the columns, with no gap.
-     */
-    private fun listedCategories(panel: SidePanel): List<SidePanel.IconCell> {
+        onSearch?.let { searchBubble(it) }
         val live = liveWindows
-        return SettingsCategory.entries.mapNotNull { category ->
-            when {
-                // Profiles are managed from the home screen only: never while a profile's film plays.
-                category == SettingsCategory.PROFILES && inPlayer -> null
-                // Simple Mode leaves out TiviMate titles (still set as it was; Advanced Mode lists it again).
-                !ModeRules.showsCategory(prefs.simpleMode, category) -> null
-                !category.isLive -> SidePanel.IconCell(category.title, category.icon) {
-                    panel.openSub(category.title) { renderCategory(this, category) }
-                }
-                live != null -> SidePanel.IconCell(category.title, category.icon) { live(category) }
-                else -> null
-            }
+        // With the icons the Settings tab shows beside them.
+        for (category in SettingsCategory.entries) {
+            // Profiles are managed from the home screen only: never while a profile's film plays.
+            if (category == SettingsCategory.PROFILES && inPlayer) continue
+            // Simple Mode leaves out TiviMate titles (still set as it was; Advanced Mode lists it again).
+            if (!ModeRules.showsCategory(prefs.simpleMode, category)) continue
+            if (!category.isLive) iconRow(category.title, category.icon) { openSub(category.title) { renderCategory(this, category) } }
+            else if (live != null) iconRow(category.title, category.icon) { live(category) }
         }
     }
 

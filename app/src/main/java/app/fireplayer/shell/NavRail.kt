@@ -170,7 +170,10 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
      * The widened rail's tab is Icy Mist + Sky Rim (dark words and icon); the collapsed rail's stays white with the blue
      * icon. The fill and rim follow the widening; the words' colour turns at its middle ([focusDark]).
      */
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(TAB_RIM_DP); color = t.focusRim }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(app.fireplayer.ui.FocusLook.RING_DP); color = t.focusRim }
+    /** Icy Mist + Sky Rim's navy band inside the rim, under the mist ([app.fireplayer.ui.FocusLook]). */
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.focusBand }
+    private val mistInset = app.fireplayer.ui.FocusLook.mistInset(t.density)
     private val rimBox = RectF()
     private var focusDark = false
     private val whiteRadius = t.dpf(RailShape.TAB_RADIUS_DP)
@@ -682,16 +685,23 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             val share = glow[i]
             if (share <= 0f) continue
             val row = rows[i]
-            white.color = ColorUtils.blendARGB(t.whiteFill, t.focusFill, wide)
-            white.alpha = (whiteAlpha * share).toInt()
             tabBox.set(tabsLeft, row.top.toFloat(), tabsRight, row.bottom.toFloat())
-            canvas.drawRoundRect(tabBox, whiteRadius, whiteRadius, white)
             if (wide > 0f) {
+                // The navy band under the tab and the sky rim on its edge, both coming in with the widening.
+                bandPaint.alpha = (255 * share * wide).toInt()
+                canvas.drawRoundRect(tabBox, whiteRadius, whiteRadius, bandPaint)
                 val half = rimPaint.strokeWidth / 2f
                 rimPaint.alpha = (255 * share * wide).toInt()
                 rimBox.set(tabBox.left + half, tabBox.top + half, tabBox.right - half, tabBox.bottom - half)
                 canvas.drawRoundRect(rimBox, whiteRadius - half, whiteRadius - half, rimPaint)
             }
+            // The white (collapsed) turning to mist, drawn further inside the rim and band as they come in.
+            white.color = ColorUtils.blendARGB(t.whiteFill, t.focusFill, wide)
+            white.alpha = (whiteAlpha * share).toInt()
+            val inset = mistInset * wide
+            rimBox.set(tabBox.left + inset, tabBox.top + inset, tabBox.right - inset, tabBox.bottom - inset)
+            val r = (whiteRadius - inset).coerceAtLeast(0f)
+            canvas.drawRoundRect(rimBox, r, r, white)
         }
         // The mark, the icons and the labels: moved to the tabs' place, and cut at the window's edges, so a label
         // comes into view as the edge passes it.
@@ -1208,7 +1218,6 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         private const val NAME_LIFT_DP = 7f
         private const val SUB_DROP_DP = 9f
         /** The widened tab's sky rim. */
-        private const val TAB_RIM_DP = 2f
         /** "Switch profile": on the selected row's white, the dark words' colour at the strength a held row's detail line has. */
         private val SUB_INK = ((Tokens.HOLD_DETAIL_ALPHA * 255).toInt() shl 24) or 0x111315
     }
