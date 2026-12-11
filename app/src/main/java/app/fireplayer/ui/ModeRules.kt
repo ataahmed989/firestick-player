@@ -77,4 +77,10 @@ object ModeRules {
 
     /** Whether the title page says which source Play would start, and how it's made (its technical line). */
     fun showsSourceDetails(simple: Boolean): Boolean = !simple
+
+    /**
+     * Whether what Home made for one mode ([applied]: its Settings tab's rows; null before they're made) is made again
+     * when Home comes back: the mode ([current]) was switched in a player's menu while Home waited behind it.
+     */
+    fun needsReapply(applied: Boolean?, current: Boolean): Boolean = applied != null && applied != current
 }

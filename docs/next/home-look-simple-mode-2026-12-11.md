@@ -144,4 +144,91 @@ Pinning more would need smaller poster rows or a shorter banner. Both are outsid
 
 ## Checks and measurements
 
-(See below.)
+### Tests and builds
+
+- Phase 1 was tested on its own first (the UI, VOD, Live UI and shell suites, 1,523 tests). Its one failure,
+  `VodSizesTest` (the banner's words block had grown), was fixed by the 4 dp gaps above.
+- Full suite after Phase 2: 288 suites, 3,027 tests, 0 failures, 21 skipped.
+- Test build 1.0.472 (CI run 459, `ba235b6`): release-signed, the same signer as the releases. Installed over 1.0.469
+  at 05:34 with the TV idle.
+- One fix followed (below), with its own test, then one follow-up build, 1.0.473.
+
+### On the TV (1.0.472; classic look unless it says Glass)
+
+| Check | Result |
+|---|---|
+| Home: full-bleed banner, pods, matte Watch now and Details, clock pill top right, Recent channels at the banner's right with no LIVE badge or mute icon | Pass |
+| Focus: Details, the players' buttons and the widened rail in Icy Mist; the collapsed rail and the Continue card's white ring unchanged | Pass |
+| FirePlayer opened with Live TV on Home on: Recent channels, no channel started, no sound | Pass |
+| Live TV on Home off: no picture or Recent channels; the banner scrolls away with the rows on Home and Movies, and comes back with focus on the same card; My List keeps its banner; the clock stays | Pass |
+| Turned back on: Recent channels back, nothing started (no channel in FirePlayer's log) | Pass |
+| Title pages (a show and a film, Simple): pods with a white ★, Play in Icy Mist, Sources · N pod, round + and •••, no stream line | Pass |
+| Search and App Settings: Search centred on top; 7 and 7 in Simple, 8 and 7 in Advanced (TiviMate titles back at once); Down from the last row goes to Search, Up from Search to the last row | Pass |
+| Settings tab: 14 rows in Simple (no TiviMate titles, no Open a link), 16 in Advanced; a switch in Settings › App rebuilds it in place, focus kept on App | Pass after the fix below |
+| VOD player (Avatar: Fire and Ash, 4K HDR10+, TrueHD 7.1): Simple's main row and five centred Extra items; Advanced's seven with Audio delay and Settings; pods 0 of 5 in Simple, back in Advanced as they were; the menu trimmed to its eight in Simple | Pass |
+| Mode switched while the film played: menu trimmed at once, focus kept, no restart or decoder rebuild, position carried on. Dropped frames: 0 in each 10 s report, 3 in the minute I was moving through the menu | Pass |
+| Live TV player: Simple's main row (Play/Pause and Go live only where their rules show them) and six centred Extra items with Audio; the menu trimmed to its eight, in order | Pass |
+| Multiview: opened with 2 pictures; one picture's decoding error recovered by itself in 2.4 s; closing gave one channel back in 2.2 s | Pass |
+| Glass on: Home, two title pages, the drawer, Settings and the Live player's rows rest in the Glass presets with Icy Mist on focus; pods and buttons are capsules of one radius. Turned back off, as it was | Pass |
+| The other profile: opened in Simple (no TiviMate titles, Info pods 0 of 5); no Continue Watching, so focus starts on its first row and the banner's words fade under the lifted page, as before. Switched back | Pass |
+
+Notes:
+
+- Multiview's second picture has to come from another playlist while the first playlist's one connection is in use.
+  1.0.466 does the same. My walk script stopped at "no Multiview picker" on both builds. That check is out of date
+  (the picker is now the channel list), not a fault.
+- The VOD controls hide after 5 s. My focus check takes about 3 s per UI dump, so they had sometimes hidden before a
+  check. It looked like OK not showing them. With quick screenshots, they showed and stayed as they should.
+
+### Found and fixed
+
+- **The mode switched in the VOD player's menu didn't reach Home's Settings tab.** Back on Home, Simple Mode still
+  listed TiviMate titles and Open a link, until something else rebuilt the tab. Home's Live TV controls were behind
+  in the same way.
+- **Fix:** Home applies the mode when it comes back from the player, only if it changed (`ModeRules.needsReapply`,
+  with a test). Full suite: 3,028 tests, 0 failures.
+
+### Measurements: 1.0.472 against 1.0.469, two walks each, same morning
+
+The same walk as the R8 report: cold start, Home, the title page five times with Sources once, 60 s of Avatar from
+2:15:00, back.
+
+| | 1.0.469, a | 1.0.469, b | 1.0.472, a | 1.0.472, b |
+|---|---|---|---|---|
+| Cold start, TotalTime (ms) | 1,119 | 892 | 1,062 | 781 |
+| PSS at Home (MB) | 124.5 | 145.2 | 112.1 | 112.0 |
+| PSS, title page first open | 190.3 | 199.9 | 189.5 | 193.7 |
+| PSS, title page after Sources | 167.1 | 185.3 | 148.4 | 151.0 |
+| PSS at Home after four title pages | 192.6 | 211.9 | 175.6 | 175.1 |
+| PSS at Home at the end | 171.2 | 153.4 | 159.9 | 141.5 |
+| Janky frames, title page opens 1–5 | 23/32, 1/18, 2/18, 2/18, 1/18 | 27/32, 1/18, 17/19, 1/18, 1/18 | 7/27, 1/18, 9/18, 2/18, 2/19 | 23/32, 2/18, 17/19, 1/18, 1/18 |
+| Film: first picture (ms) | 3,678 | 2,486 | 3,233 | 2,351 |
+| Dropped frames in 60 s of 4K | 0 | 0 | 0 | 0 |
+| Leaving the player (ms) | 1,506 | 1,276 | 1,290 | 1,267 |
+
+- 1.0.469 has no R8 and 1.0.472 has, so the lower PSS is mostly R8's (code PSS 12.7–22.1 MB against 20.6–33.2). Against
+  1.0.466, R8's own build (10 Dec walks in `r8-experiment.md`), 1.0.472 is within its range: Home 112 against
+  108.5–118.3 MB, after four title pages 175 against 180–184 MB.
+- The film buffer, its cut for low memory and what was loaded ahead behaved as in the baseline. These parts are
+  unchanged.
+- Live TV: a channel shown in 2,593 ms (1.0.469: 2,453 ms), with 49 threads at Home, 59 in the guide and full screen
+  (1.0.469: 50, 60, 60). A "picture stopped" and a decoding failure were each recovered. The same streams' older logs
+  show the same recoveries, so they aren't new.
+- **Graphics memory, first title page.** In the walks, Graphics grew by about 16 MB at the first title page on 1.0.472.
+  Older builds grew by that much later, at Sources. To check, I did two more cold starts on 1.0.472: Home, hold menu,
+  title page, back.
+  - Skia's GPU caches grew the same in both: 18.6–18.7 MB at Home, then 22.6–22.8 MB on the title page (its
+    pictures), and 25.5–25.6 MB back at Home.
+  - The ~16 MB block outside them was already there at Home in one cold start (Graphics 47.8 → 53.1 MB on the
+    title page). In the other it came at the title page (32.2 → 54.3 MB).
+  - So it's a block of graphics buffers whose timing varies from one start to the next, not something the new design
+    keeps. After four title pages, Graphics was 71.4 and 68.5 MB against 77.0 (1.0.469) and 68.4 (1.0.466).
+
+### Not tested
+
+- Startup and the walk with Glass on: Glass was only checked by eye.
+- External PiP, and Live TV's Advanced menu in Glass.
+- Kids-profile limits beyond what the other profile showed.
+- Movies and TV Shows for a profile without Continue Watching.
+- HDR10+ fallback, downloads, subtitle auto-sync and Live TV recovery weren't changed, so they weren't tested beyond
+  the playback above.

@@ -874,6 +874,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         super.onRestart()
         // Service shortcuts may have been changed in the player's settings meanwhile.
         showRailServices()
+        // So may Simple / Advanced Mode (the player's App window): the Settings tab and Live TV's controls follow it.
+        if (ModeRules.needsReapply(appliedSimple, videoPrefs.simpleMode)) applyMode()
         // So may the user's glass (Settings › Look, the players' dimness presets): everything drawn again with it, once.
         if (shadesSeen != Glass.shadeChanges) {
             shadesSeen = Glass.shadeChanges

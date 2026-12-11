@@ -80,4 +80,16 @@ class ModeRulesTest {
         assertFalse(ModeRules.showsSourceDetails(true))
         assertTrue(ModeRules.showsSourceDetails(false))
     }
+
+    /** Switched in a player's menu while Home waited behind it: Home's Settings tab and live controls follow it. */
+    @Test
+    fun homeFollowsAModeSwitchedWhileItWaited() {
+        assertTrue(ModeRules.needsReapply(applied = false, current = true))
+        assertTrue(ModeRules.needsReapply(applied = true, current = false))
+        assertFalse(ModeRules.needsReapply(applied = true, current = true))
+        assertFalse(ModeRules.needsReapply(applied = false, current = false))
+        // Nothing made yet: it's made for the mode of the moment when it is.
+        assertFalse(ModeRules.needsReapply(applied = null, current = true))
+        assertFalse(ModeRules.needsReapply(applied = null, current = false))
+    }
 }
