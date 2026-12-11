@@ -274,7 +274,7 @@ The walk from "On the TV", twice per build: a cold start, Home, the title page f
 - **Title pages: not consistently worse.** A janky open came on both builds: R8 walk a's first and fourth, and main
   walk b's third. R8 walk b and main walk a had the same janky counts at every open.
 - Sound: in these cycles and walks, every start on both builds chose the film's TrueHD 7.1 track. Over all of R8's
-  Avatar starts, 1 of 10 took the 5.1 AC3 track (10 Dec), against 2 of 12 on main. That is a fault already in main:
+  Avatar starts, 1 of 10 took the 5.1 AC3 track (10 Dec), against 3 of 13 on main. That is a fault already in main:
   Fire OS reports no HDMI sound formats for 1–2.5 s during the switch to 24 Hz, and Media3 picks the track again then
   (the HDR10+ report on `claude/hdr10plus-seek-fix`).
 
