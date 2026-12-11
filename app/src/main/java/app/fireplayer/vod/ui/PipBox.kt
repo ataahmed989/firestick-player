@@ -114,7 +114,7 @@ class PipBox(context: Context, private val t: Tokens) : FrameLayout(context) {
     fun applyLook() {
         // The outline alone over the picture (glass); nothing in Classic, where the picture's own edge is the box's.
         outline?.callback = null
-        outline = Glass.edge(context, Glass.Kind.PANEL)?.also { it.callback = this }
+        outline = Glass.edge(context, SHAPE)?.also { it.callback = this }
         if (Glass.on) {
             Glass.background(strip, Glass.Kind.PILL)
         } else {
@@ -239,4 +239,16 @@ class PipBox(context: Context, private val t: Tokens) : FrameLayout(context) {
 
     /** Whether [v] is one of the strip's buttons. */
     fun owns(v: View?): Boolean = v != null && v in buttons.values
+
+    companion object {
+        /**
+         * The picture's corners: the main buttons' shape (12 dp in both looks), smaller than a window's (the user's
+         * request of 2026-12-11). The wallpaper's and the hero's holes, the rows' cut round it and the glass outline
+         * all go by it.
+         */
+        val SHAPE = Glass.Kind.BUTTON
+
+        /** The corner radius, px, of a picture [w] x [h] px in the look now on. */
+        fun radius(context: Context, w: Int, h: Int): Float = Glass.cornerRadius(context, SHAPE, w, h)
+    }
 }

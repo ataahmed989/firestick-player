@@ -269,18 +269,36 @@ class VodHeader(
         override fun hasOverlappingRendering() = false
     }
 
+    /**
+     * The facts and the story, under the title: on a banner that [keepsTitle] they fade as one while the title stays
+     * ([setHiddenTop]), without an offscreen layer (they don't overlap).
+     */
+    private val factsAndStory = object : LinearLayout(context) {
+        override fun hasOverlappingRendering() = false
+    }.apply { orientation = LinearLayout.VERTICAL }
+
+    /**
+     * Whether the banner keeps its title as the page lifts it to show a first row of posters (the pages that open on
+     * their banner, [app.fireplayer.vod.data.Services.startsOnBanner]; the user's request of 2026-12-11): the title stays
+     * whole in the room above the buttons, the facts and story fade out. Elsewhere all the words fade as before.
+     */
+    var keepsTitle = false
+
     /** The words' column: the title's box, the facts and the story are all this wide. */
     private var textW = t.dp(VodSizes.storyW(cardW))
     /** The logo's box is the same at both of Home's widths ([VodSizes.headerLogoW]): made once. */
     private val title = HeaderTitle(context, t, wideW)
     /** The facts under the title, a rounded pod each ([InfoPods]): only whole pods show, the last ones going first. */
-    private val facts = InfoPods(context, t, VodSizes.HEADER_PODS, matte = true)
+    private val facts = InfoPods(context, t, VodSizes.HEADER_PODS, solid = true)
     private val story = t.label(context, VodSizes.STORY).apply {
         // Always two lines, in a box two lines tall (see init): new words never change its height, so they're only
         // redrawn (a wrapped height would lay the page out again whenever one line became two).
         setLines(VodSizes.HEADER_STORY_LINES)
     }
-    /** Watch now and Details: the rail's matte at rest, the picture never through them ([Glass.matte]). */
+    /**
+     * Watch now and Details: at rest the rail's glass over the picture behind them, as the rail is, in the glass look
+     * (Rail, cards & header's settings), and the rail's solid fill in the classic look.
+     */
     private val pillSpec = Buttons.PillSpec(
         height = VodSizes.HEADER_BUTTON_H,
         pad = VodSizes.HEADER_BUTTON_PAD,
@@ -288,7 +306,6 @@ class VodHeader(
         icon = VodSizes.HEADER_BUTTON_ICON,
         iconGap = VodSizes.HEADER_BUTTON_ICON_GAP,
         classic = R.drawable.bg_pill_matte_solid,
-        matte = true,
     )
     private val watch = Buttons.ActionPill(context, t, pillSpec).apply { set(WATCH_NOW, R.drawable.ic_play) }
     private val details = Buttons.ActionPill(context, t, pillSpec).apply { set(DETAILS, null) }
@@ -319,8 +336,11 @@ class VodHeader(
         words.clipChildren = false
         words.clipToPadding = false
         words.addView(title, LinearLayout.LayoutParams(textW, t.dp(VodSizes.HEADER_TITLE_H)))
-        words.addView(facts, LinearLayout.LayoutParams(textW, t.dp(VodSizes.HEADER_PODS_H)).apply { topMargin = t.dp(VodSizes.HEADER_FACTS_GAP) })
-        words.addView(story, LinearLayout.LayoutParams(textW, story.lineHeight * VodSizes.HEADER_STORY_LINES).apply { topMargin = t.dp(VodSizes.HEADER_STORY_GAP) })
+        factsAndStory.clipChildren = false
+        factsAndStory.clipToPadding = false
+        factsAndStory.addView(facts, LinearLayout.LayoutParams(textW, t.dp(VodSizes.HEADER_PODS_H)))
+        factsAndStory.addView(story, LinearLayout.LayoutParams(textW, story.lineHeight * VodSizes.HEADER_STORY_LINES).apply { topMargin = t.dp(VodSizes.HEADER_STORY_GAP) })
+        words.addView(factsAndStory, LinearLayout.LayoutParams(textW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = t.dp(VodSizes.HEADER_FACTS_GAP) })
         // The words at the card's top left, whatever its height; the buttons at its bottom left.
         cutFade.addView(words, LayoutParams(textW, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -459,7 +479,7 @@ class VodHeader(
         if (w == cardW) return
         cardW = w
         textW = t.dp(VodSizes.storyW(w))
-        for (v in listOf(words, title, facts, story)) {
+        for (v in listOf(words, title, factsAndStory, facts, story)) {
             val lp = v.layoutParams
             lp.width = textW
             v.layoutParams = lp
@@ -518,13 +538,20 @@ class VodHeader(
     /**
      * The page has moved the card's top [px] out of view (a first row of posters lifts the page a little): the words
      * move down to stay clear of the cut ([VodSizes.headerWordsShift]), and fade out once they can't
-     * ([VodSizes.headerWordsAlpha]). A translation and an alpha only; nothing is laid out.
+     * ([VodSizes.headerWordsAlpha]). A banner that [keepsTitle] keeps its title, which goes on down to stay under the cut
+     * ([VodSizes.headerTitleShift]), the facts and story fading out first ([VodSizes.headerDetailsAlpha]). Translations
+     * and alphas only; nothing is laid out.
      */
     fun setHiddenTop(px: Float) {
-        val y = t.dpf(VodSizes.headerWordsShift(px / t.density))
+        val hidden = px / t.density
+        val y = t.dpf(VodSizes.headerWordsShift(hidden))
         if (words.translationY != y) words.translationY = y
-        val a = VodSizes.headerWordsAlpha(px / t.density)
+        val a = if (keepsTitle) VodSizes.headerTitleAlpha(hidden) else VodSizes.headerWordsAlpha(hidden)
         if (cutFade.alpha != a) cutFade.alpha = a
+        val titleY = if (keepsTitle) t.dpf(VodSizes.headerTitleShift(hidden)) else 0f
+        if (title.translationY != titleY) title.translationY = titleY
+        val d = if (keepsTitle) VodSizes.headerDetailsAlpha(hidden) else 1f
+        if (factsAndStory.alpha != d) factsAndStory.alpha = d
     }
 
     /** Whether one of the buttons has focus. */

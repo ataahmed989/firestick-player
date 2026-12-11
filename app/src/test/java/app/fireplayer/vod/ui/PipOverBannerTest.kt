@@ -91,9 +91,11 @@ class PipOverBannerTest {
         for (i in 1 until s.PIP_SHADE_ALPHAS.size) assertTrue(s.PIP_SHADE_ALPHAS[i] >= s.PIP_SHADE_ALPHAS[i - 1])
     }
 
-    @Test fun myListsRowsStillStartUnderTheWindow() {
-        // Its banner is shorter than the window: its rows start under the window while it shows, so none is cut.
+    @Test fun myListsRowsStayPutWhenTheWindowComes() {
+        // Its banner is shorter than the window: its rows keep their place and are cut round the window, so the chosen
+        // row stays whole on screen with its poster's title.
         assertTrue(s.VIEWPORT_TOP + s.MY_LIST_HEADER_H < s.VIEWPORT_TOP + s.HEADER_H)
-        assertTrue(s.fixedRowsTop(pip = true) >= s.VIEWPORT_TOP + s.HEADER_H + s.HEADER_GAP)
+        assertTrue(s.rowsCutRoundPip(myList = true, scrolled = false))
+        assertTrue(s.SCREEN_H - s.fixedRowsTop() >= s.rowShownH(app.fireplayer.vod.RowStyle.POSTER, header = true, large = true))
     }
 }

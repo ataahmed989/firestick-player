@@ -72,7 +72,7 @@ class SettingsPip(private val context: Context, private val t: Tokens) : PipHold
         return true
     }
 
-    override fun pipRadius(): Float = Glass.cornerRadius(context, Glass.Kind.PANEL, t.dp(VodSizes.SEARCH_PIP_W), t.dp(VodSizes.SEARCH_PIP_H))
+    override fun pipRadius(): Float = PipBox.radius(context, t.dp(VodSizes.SEARCH_PIP_W), t.dp(VodSizes.SEARCH_PIP_H))
 
     override fun pipCovered(): Boolean = !shown || covered()
 

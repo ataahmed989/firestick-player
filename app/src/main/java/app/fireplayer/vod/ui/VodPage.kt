@@ -449,6 +449,8 @@ class VodPage(
         }
         header.blocked = { host.overlayOpen() || hold.isOpen }
         header.listener = this
+        // The pages that open on their banner keep its title as a first row of posters shortens it.
+        header.keepsTitle = bannerFirst
         // A title made from TMDB's lists shows Cinemeta's facts too (a series' years, genres, rating, length).
         header.completeFacts = { title, onTitle -> repo?.headerTitle(title, onTitle) }
         header.findRating = { title, onRating -> repo?.ageRating(title, onRating) }
@@ -586,17 +588,16 @@ class VodPage(
     }
 
     /**
-     * The clock's pill: the look's own small glass (a chip's), or without it dark matte with a light hairline, like the
-     * banner's pods.
+     * The clock's pill: in the glass look the rail's glass over the picture behind it, as the banner's pods and buttons
+     * (Rail, cards & header's settings), and in the classic look the rail's solid fill with a light hairline.
      */
-    /** The clock's pill: the rail's matte in either look, the banner's picture never through it ([Glass.matte]). */
     private fun applyClockLook() {
         if (Glass.on) {
             val l = clockPill.paddingLeft
             val tp = clockPill.paddingTop
             val r = clockPill.paddingRight
             val b = clockPill.paddingBottom
-            clockPill.background = Glass.matteDrawable(ctx, Glass.Kind.CHIP)
+            clockPill.background = Glass.drawable(ctx, Glass.Kind.CHIP)
             clockPill.setPadding(l, tp, r, b)
         } else {
             // The classic look's solid matte with its hairline, as the banner's pods and buttons at rest.
@@ -966,8 +967,8 @@ class VodPage(
      * row that doesn't fit under them goes to its top, as the others do. Never past the last row sitting at the bottom
      * of the screen (the row above it stays in view).
      *
-     * My List's rows show no titles under their posters: its banner holds still above them and names the chosen
-     * title, and the room under it holds a grown row of posters with nothing to spare.
+     * My List's rows show the chosen poster's title under it, as every page's do: they start high enough for the chosen
+     * row to show whole with it ([VodSizes.fixedRowsTop]).
      */
     private fun targetFor(row: TitleRow?): Float {
         if (row == null) return 0f
@@ -1567,7 +1568,7 @@ class VodPage(
         val r = repo ?: repoOf().also { repoRef = it } ?: return
         rowsBuilt = true
         for (spec in rowSpecs(r)) {
-            val row = TitleRow(ctx, t, spec, this, header = !VodSizes.isLogo(spec.style), large = true, labels = !myList)
+            val row = TitleRow(ctx, t, spec, this, header = !VodSizes.isLogo(spec.style), large = true)
             rows += row
             // Search's rows wait for words.
             if (search) {
@@ -1596,7 +1597,7 @@ class VodPage(
         val old = rows.associateBy { it.spec }
         val made = ArrayList<TitleRow>()
         val next = specs.map { spec ->
-            old[spec] ?: TitleRow(ctx, t, spec, this, header = !VodSizes.isLogo(spec.style), large = true, labels = !myList).also { made += it }
+            old[spec] ?: TitleRow(ctx, t, spec, this, header = !VodSizes.isLogo(spec.style), large = true).also { made += it }
         }
         val gone = rows.filter { row -> next.none { it === row } }
         // Focus off a row that goes, before it goes: to the next row shown that stays, else the one before, else the rail.
@@ -2539,7 +2540,6 @@ class VodPage(
             w.visibility = View.INVISIBLE
         }
         narrowSearch(true)
-        lowerListRows(true)
         showClock()
         // The banner narrows as the picture's window comes, or its hero darkens under it (on Home the window widens
         // from Recent channels': drawn from there first, so the picture is put there below).
@@ -2562,7 +2562,6 @@ class VodPage(
         val w = window
         w?.visibility = View.VISIBLE
         narrowSearch(false)
-        lowerListRows(false)
         showClock()
         if (closed && w != null && PipRules.focusAfterClose(pipPage) == PipRules.AfterClose.FIRST_RECENT) {
             // With no channel listed yet, focus waits on the banner's Details and comes to the first once read.
@@ -2608,10 +2607,10 @@ class VodPage(
         return true
     }
 
-    /** The picture's corners: the box's (Recent channels' window shape). */
+    /** The picture's corners: the box's ([PipBox.SHAPE]). */
     override fun pipRadius(): Float = pipBox?.let {
         val lp = it.layoutParams
-        Glass.cornerRadius(ctx, Glass.Kind.PANEL, lp.width, lp.height)
+        PipBox.radius(ctx, lp.width, lp.height)
     } ?: 0f
 
     /** Something covers the picture's place (a title page, See all), or the page is hidden: it plays on unseen. */
@@ -2625,48 +2624,59 @@ class VodPage(
 
     /**
      * Whether the rows' viewport is drawn round the live picture's place now ([clipOutPip]): only while the picture
-     * shows and the page has scrolled (at rest nothing of the rows reaches it).
+     * shows and the rows reach it ([VodSizes.rowsCutRoundPip]: scrolled up to it, or My List's at rest).
      */
     private var viewportCut = false
 
     /** The viewport drawn round the picture's place, or whole again, as [viewportCut] says it should be now. */
     private fun cutViewport() {
         val box = pipBox
-        val cut = pipOn && box != null && box.visibility == View.VISIBLE && pageSpring.value > 0f
+        val cut = pipOn && box != null && box.visibility == View.VISIBLE && VodSizes.rowsCutRoundPip(myList, pageSpring.value > 0f)
         if (cut == viewportCut) return
         viewportCut = cut
         viewport.invalidate()
     }
 
+    /** The picture's place in the viewport, rounded as it is ([pipRadius]), for [clipOutPip]: remade when it moves. */
+    private val pipCut = android.graphics.Path()
+    private val pipCutBox = RectF()
+    private var pipCutRadius = -1f
+
     /**
-     * The viewport's children drawn round the live picture's place while [viewportCut]: left of it the whole height and
-     * right of it only below it, in two plain clips (as the hero is drawn round it), so the rows going up never cover
-     * the picture; true when that's done (the caller draws nothing more).
+     * The viewport's children drawn round the live picture's place while [viewportCut], so the rows going up never
+     * cover the picture: in two clips, as before, up to its right edge the whole height but the picture's own rounded
+     * shape, and right of it only below it. The rows meet the picture's rounded corners, so no corner of the page's
+     * ground shows beside them; true when that's done (the caller draws nothing more).
      */
     private fun clipOutPip(canvas: Canvas, v: View, draw: () -> Unit): Boolean {
         val box = pipBox ?: return false
         if (!viewportCut) return false
         val left = (box.left - v.left).toFloat()
+        val top = (box.top - v.top).toFloat()
+        val right = (box.right - v.left).toFloat()
         val bottom = (box.bottom - v.top).toFloat()
+        val radius = pipRadius()
+        if (pipCutBox.left != left || pipCutBox.top != top || pipCutBox.right != right || pipCutBox.bottom != bottom || pipCutRadius != radius) {
+            pipCutBox.set(left, top, right, bottom)
+            pipCutRadius = radius
+            pipCut.rewind()
+            pipCut.addRoundRect(pipCutBox, radius, radius, android.graphics.Path.Direction.CW)
+        }
         canvas.save()
-        canvas.clipRect(0f, 0f, left, v.height.toFloat())
+        canvas.clipRect(0f, 0f, right, v.height.toFloat())
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            canvas.clipOutPath(pipCut)
+        } else {
+            @Suppress("DEPRECATION")
+            canvas.clipPath(pipCut, android.graphics.Region.Op.DIFFERENCE)
+        }
         draw()
         canvas.restore()
         canvas.save()
-        canvas.clipRect(left, bottom, v.width.toFloat(), v.height.toFloat())
+        canvas.clipRect(right, bottom, v.width.toFloat(), v.height.toFloat())
         draw()
         canvas.restore()
         return true
-    }
-
-    /** My List: its rows start under the live picture while it's here ([pip]), under the banner otherwise. */
-    private fun lowerListRows(pip: Boolean) {
-        if (!myList) return
-        val lp = viewport.layoutParams as? FrameLayout.LayoutParams ?: return
-        val top = t.dp(VodSizes.fixedRowsTop(pip))
-        if (lp.topMargin == top) return
-        lp.topMargin = top
-        viewport.layoutParams = lp
     }
 
     /** Focus to the picture's strip, on Volume (Right from the banner's Details, Search's bin; Up from My List's rows). */

@@ -451,11 +451,43 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
     free, 77 MiB).
   - In Glass, the two starts had 316 and 322 MiB free, so the film buffer started at 64 MiB, "the least a film starts
     with". Same build, same afternoon, so the difference is the Glass look's own memory: its drawings (95) and its
-    wallpaper are still held when the buffer is sized, and film mode lets them go about 0.2 s later. That order isn't new and wasn't changed here. Moving that release before the buffer is sized
-    would change a memory-release path, so it waits for your call.
+    wallpaper are still held when the buffer is sized, and film mode lets them go about 0.2 s later. That order isn't
+    new and wasn't changed here. Moving that release before the buffer is sized would change a memory-release path, so
+    it waits for your call.
   - Release for playback: the pages' pictures and the pictures decoded ahead were let go at every start (in Glass, its
     drawings too), as on 1.0.474. 15 MiB came back for the film in Classic and 27-33 MiB in Glass, against 22-40 MiB.
 - **The TV set was off** during the walks. FirePlayer couldn't read the TV, and the film never moved ("Still stuck",
   "HDMI sound output: none (the TV may be off)"). Its existing recovery jumped to the same spot, then built a new
   player, then showed its message. So 4K playback (dropped frames, what's loaded ahead, time to the first picture) and
   Live TV playback weren't compared.
+
+## Fourth batch (2026-12-11): the banner's glass, the picture's corners, My List's titles, service banners
+
+1. **Glass on the banner's buttons, pods, clock and Recent channels.** In the glass look, Watch now and Details, the
+   facts' pods, the clock pill and Recent channels' window are now the rail's glass over whatever is behind them (the
+   hero and its gradients), as the rail, the cards and the header are. Rail, cards & header's settings apply to them.
+   - In the classic look they stay solid, in the rail's fill, as before.
+   - The matte surfaces of the second batch (the rail's tint over the wallpaper's blurred picture) are gone from these
+     four. Only Search's kind pills and bin keep them.
+   - Nothing new is drawn: each is the rail's calm glass (`Glass.drawable`), one tinted rounded box.
+2. **The live picture's corners.** They are now 12 dp, the main buttons' corners, instead of 22 dp (`PipBox.SHAPE`).
+   - This holds on every page and for App Settings' picture.
+   - The wallpaper's and the hero's holes, the glass outline and the rows' cut all use the same radius.
+   - While the page scrolls, the rows are drawn round the picture's rounded shape (`clipOutPath`). Before, they stopped
+     at a straight line at its left edge, so the page's ground showed in the corners beside the picture.
+3. **My List.**
+   - The chosen poster's title now shows under it, as on every other page.
+   - The rows start at 211 dp, so the chosen row and its title show whole, with or without the live picture. They
+     started at 246 dp, or at 288 dp under the picture.
+   - The banner (186 dp) and its words are unchanged. The words end at least 12 dp above the rows.
+   - With the picture on, the rows pass under its window and are drawn round it (the same cut as item 2).
+4. **The service and Disney+ studio pages keep their banner's title.** This covers Hulu, Netflix, Prime Video, HBO Max,
+   Apple TV and the Disney+ studio pages, but not Disney+'s own page.
+   - Focus on the first row still lifts the page 77 dp.
+   - The title logo now stays whole and still on the screen, 6 dp under the cut, in the room above Watch now and
+     Details (`VodSizes.headerTitleShift`).
+   - The facts and story fade out over about 13 dp of the lift, from where the words begin to move. They are gone
+     before the title comes down to them (`VodSizes.headerDetailsAlpha`). They fade as one group, with no offscreen
+     layer.
+   - Only translations and alphas change; nothing is laid out again.
+   - Every other page's banner is unchanged: its words fade out together, as before.

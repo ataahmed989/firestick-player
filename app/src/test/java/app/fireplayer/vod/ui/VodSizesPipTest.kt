@@ -111,9 +111,10 @@ class VodSizesPipTest {
         // The picture stays in its place however far a page scrolls; at rest the rows start under it.
         val pipBottom = VodSizes.VIEWPORT_TOP + VodSizes.HEADER_H
         assertTrue(VodSizes.VIEWPORT_TOP + VodSizes.firstRowTop() >= pipBottom)
-        // My List's rows start under it while it's there, under the banner as before otherwise.
-        assertTrue(VodSizes.fixedRowsTop(pip = true) >= pipBottom + VodSizes.HEADER_GAP)
-        assertEquals(VodSizes.fixedRowsTop(), VodSizes.fixedRowsTop(pip = false), 0f)
-        assertEquals(246f, VodSizes.fixedRowsTop(pip = false), 0f)
+        // My List's rows reach beside it (the same place with or without it), so they're cut round it while it shows.
+        assertTrue(VodSizes.fixedRowsTop() < pipBottom)
+        assertTrue(VodSizes.rowsCutRoundPip(myList = true, scrolled = false))
+        assertFalse(VodSizes.rowsCutRoundPip(myList = false, scrolled = false))
+        assertTrue(VodSizes.rowsCutRoundPip(myList = false, scrolled = true))
     }
 }

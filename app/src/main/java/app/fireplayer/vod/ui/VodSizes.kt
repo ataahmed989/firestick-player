@@ -141,15 +141,24 @@ internal object VodSizes {
     const val HOME_BACKDROP_ASPECT = 16f / 9f
     const val HEADER_ART_INSET = 1f
     /**
-     * My List: its banner holds still, and its rows scroll under it from [fixedRowsTop] to the screen's bottom. So it's
-     * as tall as leaves a row of posters whole under it (the row's title, the chosen poster grown and its ring), and it
-     * has no buttons (it shows the chosen poster's title).
+     * My List: its banner holds still, and its rows scroll under it from [fixedRowsTop] to the screen's bottom. It has
+     * no buttons (it shows the chosen poster's title and facts), and its words end well inside it.
      */
     const val MY_LIST_HEADER_H = 186f
-    fun fixedRowsTop(): Float = VIEWPORT_TOP + MY_LIST_HEADER_H + HEADER_GAP
 
-    /** My List's rows' top: under its banner, or while the live picture is there, under its taller window. */
-    fun fixedRowsTop(pip: Boolean): Float = if (pip) VIEWPORT_TOP + HEADER_H + HEADER_GAP else fixedRowsTop()
+    /**
+     * My List's rows' top, with the live picture or without it: as high as leaves the chosen row whole on screen, its
+     * chosen poster's title under it too ([rowShownH]), which takes the rows a little into the banner's bare bottom,
+     * under its words (the user's request of 2026-12-11). The live picture's window, taller than the banner, has them
+     * cut round it ([rowsCutRoundPip]).
+     */
+    fun fixedRowsTop(): Float = kotlin.math.floor(SCREEN_H - rowShownH(RowStyle.POSTER, header = true, large = true))
+
+    /**
+     * Whether a page's rows are drawn round the live picture's place: once they've scrolled up to it, and on My List,
+     * whose rows reach beside it where they rest ([fixedRowsTop]).
+     */
+    fun rowsCutRoundPip(myList: Boolean, scrolled: Boolean): Boolean = myList || scrolled
 
     // The Search tab: its bar (the Settings tab's row, [PageRow]) where the header would be, the round trash button
     // beside it (the title page's round buttons, at the bar's height), the history list under it (Settings rows too),
@@ -1233,6 +1242,33 @@ internal object VodSizes {
      */
     fun headerWordsAlpha(hidden: Float): Float =
         ((HEADER_TOP + headerWordsShift(hidden) - hidden) / HEADER_TOP_KEEP).coerceIn(0f, 1f)
+
+    /**
+     * The banners of the pages that open on them (a service's but Disney+'s, a Disney+ studio's:
+     * [app.fireplayer.vod.data.Services.startsOnBanner]) keep their title while a first row of posters lifts the page
+     * (the user's request of 2026-12-11): the title's box goes on down, past the words' [headerWordsShift], to stay
+     * [HEADER_TOP_KEEP] under the cut (still on the screen), never closer than [HEADER_WORDS_MIN_GAP] to the buttons.
+     * How much further, dp.
+     */
+    fun headerTitleShift(hidden: Float): Float {
+        val top = HEADER_TOP + headerWordsShift(hidden)
+        val most = (headerButtonsTop() - HEADER_WORDS_MIN_GAP - HEADER_TITLE_H - top).coerceAtLeast(0f)
+        return (hidden + HEADER_TOP_KEEP - top).coerceIn(0f, most)
+    }
+
+    /** How much of a kept title ([headerTitleShift]) shows: all of it until it can go no lower, then it fades as the cut comes. */
+    fun headerTitleAlpha(hidden: Float): Float =
+        ((HEADER_TOP + headerWordsShift(hidden) + headerTitleShift(hidden) - hidden) / HEADER_TOP_KEEP).coerceIn(0f, 1f)
+
+    /**
+     * How much of the facts and story shows under a kept title ([headerTitleShift]): they fade out from where the words
+     * begin to move, gone by the time the title's box comes down onto the pods ([HEADER_FACTS_GAP] under it).
+     */
+    fun headerDetailsAlpha(hidden: Float): Float {
+        val from = HEADER_TOP - HEADER_TOP_KEEP
+        val gone = from + headerWordsShift(Float.MAX_VALUE) + HEADER_FACTS_GAP
+        return ((gone - hidden) / (gone - from)).coerceIn(0f, 1f)
+    }
 
     /** The banner's name: [HEADER_TITLE_SP], or [HEADER_TITLE_LONG_SP] for a name [measured] wider than [room] at that size. */
     fun headerTitleSp(measured: Float, room: Float): Float = if (measured > room) HEADER_TITLE_LONG_SP else HEADER_TITLE_SP
