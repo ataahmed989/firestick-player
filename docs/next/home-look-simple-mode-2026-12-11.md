@@ -408,5 +408,54 @@ tests: one test still pinned the banner's name at 28 sp; it now pins 34 sp, and 
      - the release paths: `ImageLoader.trim`/`trimLarger`, SpareRoom's `dropSpareKept`, and the hero dropping a
        picture once the next has faded in;
      - player buffers.
-   - Not yet checked on the TV: sharpness, navigation latency, peak graphics memory including crossfades, decode time,
-     and the release when playback starts. If the TV shows little gain, it goes back to 960 x 540.
+   - Checked on the TV (below): clearly sharper, so the larger decode stays.
+
+### On the TV (1.0.478 against 1.0.474)
+
+1.0.478 is the design batch (1.0.477) with both items above. It was installed over 1.0.474 with its data kept.
+
+- **Banners under the live picture**
+  - My List, Hulu and Disney+ keep the full-width banner under the window. The art sits centred between the words and
+    the window, with the tint towards it. The dots sit left of the window.
+  - Movies, TV Shows and Home still narrow beside the window.
+  - Closing the picture on Hulu: focus goes to Details, and the banner slides back to full width with no tint.
+  - Frame timing of that close (`gfxinfo framestats`):
+    - The press itself is one long frame: 142 ms on Hulu and 70 ms on Movies (the old narrowing). That frame is where
+      the live picture is stopped, the same step on both pages.
+    - The slide then gets a new frame on every vsync for about 0.25 s, on both pages. Hulu's frames take longer to
+      draw (about 41 ms from vsync to done, against 25 ms on Movies), but none is skipped.
+  - The live channel used kept losing its picture ("This channel isn't sending a picture right now"). The log shows the
+    provider ending its stream after 1 s and FirePlayer's own retry picking it up. That is the provider, not this
+    build: neither item touches the live player.
+- **Artwork clarity**
+  - Sharpness: the same part of Avatar's title-page backdrop, captured from the TV, has about 70% more fine detail
+    (mean absolute Laplacian 2.93 against 4.98). It is plainly sharper at 2x zoom.
+  - Graphics memory: each hero or backdrop texture is 2.21 MB instead of 2.07 MB. In the GPU's cache, each new hero
+    picture added about 2.5-2.7 MB of image textures, against 2.4-2.5 MB before. A crossfade holds two, so its peak
+    is about 0.3 MB higher.
+  - Hero sweep (5 cards right, then 5 left, 3 s each, after one warm-up run): 5 of 723 frames janky, against 0 of 741.
+    The 90th and 95th percentiles are 9 and 10 ms on both builds. The first run straight after install had 73 janky
+    frames, which was JIT warm-up (the cold start before it spent 0.67 s in the JIT pool).
+- **Walks** (the same script as 1.0.474's three this morning: cold start, the title page five times with Sources once,
+  then the 4K film)
+  - The look wasn't the same: this morning's 1.0.474 walks ran in Classic, but by the afternoon Glass had been
+    switched on at the TV. Two 1.0.478 walks ran in Glass. For a like-for-like check, a third ran in Classic, and Glass
+    was switched back on after it.
+  - Cold start: 1,199 and 899 ms in Glass and 687 ms in Classic, against 988, 770 and 640 ms. Older builds took
+    892-1,119 ms.
+  - Title pages: janky frames over the four repeat opens were 26, 7 (Glass) and 23 (Classic) of about 75, against 22,
+    29 and 7. The first open varies the most on both builds (29, 21 and 3, against 2, 5 and 26).
+  - Graphics after four title pages: 75.9 MB in Classic against 73.1-73.6 MB; 86.9-87.1 MB in Glass. Back at Home
+    after the film: 58.8 MB in Classic against 53.9-54.1 MB; 64.7-65.1 MB in Glass.
+  - Starting the film, in Classic: 343 MiB free, so the film buffer started at 77 MiB, as on 1.0.474 (345-362 MiB
+    free, 77 MiB).
+  - In Glass, the two starts had 316 and 322 MiB free, so the film buffer started at 64 MiB, "the least a film starts
+    with". Same build, same afternoon, so the difference is the Glass look's own memory: its drawings (95) and its
+    wallpaper are still held when the buffer is sized, and film mode lets them go about 0.2 s later. That order isn't new and wasn't changed here. Moving that release before the buffer is sized
+    would change a memory-release path, so it waits for your call.
+  - Release for playback: the pages' pictures and the pictures decoded ahead were let go at every start (in Glass, its
+    drawings too), as on 1.0.474. 15 MiB came back for the film in Classic and 27-33 MiB in Glass, against 22-40 MiB.
+- **The TV set was off** during the walks. FirePlayer couldn't read the TV, and the film never moved ("Still stuck",
+  "HDMI sound output: none (the TV may be off)"). Its existing recovery jumped to the same spot, then built a new
+  player, then showed its message. So 4K playback (dropped frames, what's loaded ahead, time to the first picture) and
+  Live TV playback weren't compared.
