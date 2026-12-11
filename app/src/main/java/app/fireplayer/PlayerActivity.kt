@@ -180,6 +180,7 @@ import app.fireplayer.ui.SidePanel
 import app.fireplayer.ui.Rows
 import app.fireplayer.ui.asSubRow
 import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -1651,10 +1652,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         readingPictures = null
         screenSubtitles.setCues(emptyList())
         frameSubtitles.setCues(emptyList())
-        // The ASS overlay view belongs to the old handler.
+        // The ASS overlay view belongs to the old handler (by its type: a renamed class's name wouldn't say "Ass").
         for (i in frameSubtitles.childCount - 1 downTo 0) {
-            val child = frameSubtitles.getChildAt(i)
-            if (child.javaClass.name.contains("Ass")) frameSubtitles.removeViewAt(i)
+            if (frameSubtitles.getChildAt(i) is AssSubtitleView) frameSubtitles.removeViewAt(i)
         }
     }
 

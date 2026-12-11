@@ -27,17 +27,34 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build release APK
         run: ./gradlew --no-daemon assembleRelease
+      # With R8 on: every name reached by reflection, JNI or the manifest must still be kept (app/r8/check-seeds.sh).
+      - name: R8 check
+        run: if [ -f app/build/outputs/mapping/release/seeds.txt ]; then sh app/r8/check-seeds.sh app/build/outputs/mapping/release/seeds.txt; fi
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk FirePlayer.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk FirePlayer.apk
+          # With R8 on, this build's mapping.txt goes with its release for good, to retrace crash traces and log names.
+          if grep -qx 'fireplayer.r8.shrink=true' gradle.properties; then
+            cp app/build/outputs/mapping/release/mapping.txt "FirePlayer-1.0.${BUILD_NUMBER}-mapping.txt"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FirePlayer-${{ env.BUILD_NUMBER }}
           path: FirePlayer.apk
+      # R8's mapping.txt, to retrace this APK's crash traces, and its reports (seeds, usage, configuration, resources).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FirePlayer-${{ env.BUILD_NUMBER }}-r8
+          path: app/build/outputs/mapping/release/
+          if-no-files-found: ignore
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ env.BUILD_NUMBER }}
           name: FirePlayer 1.0.${{ env.BUILD_NUMBER }}
-          files: FirePlayer.apk
+          files: |
+            FirePlayer.apk
+            FirePlayer-1.0.${{ env.BUILD_NUMBER }}-mapping.txt
           make_latest: true
