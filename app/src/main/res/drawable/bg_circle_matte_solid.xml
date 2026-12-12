@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="140"
+    android:exitFadeDuration="140">
+    <item android:state_focused="true" android:drawable="@drawable/focus_circle" />
+    <!-- At rest: the rail's solid matte with the matte hairline (colors.xml, matte_solid): Search's bin. The title
+         pages' round buttons keep bg_circle_matte. -->
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/matte_solid" />
+            <stroke android:width="0.5dp" android:color="@color/matte_rim" />
+        </shape>
+    </item>
+</selector>

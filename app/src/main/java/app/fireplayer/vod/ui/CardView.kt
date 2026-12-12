@@ -520,7 +520,7 @@ class CardView(
 
     /**
      * See all: a flat fill in both looks (glass in a moving strip would show the wrong part of the wallpaper), white
-     * with blue words when chosen.
+     * icy mist with dark words when chosen (Icy Mist + Sky Rim; the ring is the cards' own).
      */
     private fun drawSeeAll(canvas: Canvas) {
         val f = focus
@@ -534,7 +534,7 @@ class CardView(
             ringBox.set(half, half, width - half, height - half)
             canvas.drawRoundRect(ringBox, radius, radius, rimPaint)
         }
-        seeAllPaint.color = blend(t.text, t.accent, f)
+        seeAllPaint.color = blend(t.text, t.textDark, f)
         val y = height / 2f - (seeAllPaint.descent() + seeAllPaint.ascent()) / 2f
         canvas.drawText(VodSizes.SEE_ALL, width / 2f, y, seeAllPaint)
     }

@@ -21,5 +21,17 @@
     <dimen name="radius_popup">15dp</dimen>
     <dimen name="radius_pill">20dp</dimen>
     <dimen name="radius_chip">5dp</dimen>
+    <!-- A page's main action (the title page's Play / Resume): a rounded box, GlassStyle.RADIUS_BUTTON. -->
+    <dimen name="radius_button">12dp</dimen>
     <dimen name="radius_row">9dp</dimen>
+
+    <!-- Icy Mist + Sky Rim (colors.xml focus_*; FocusLook): the sky rim at the edge, the navy band inside it, so the
+         mist starts focus_inset in; the mist's bright edge. The mist's corners are the shape's, less that inset. -->
+    <dimen name="focus_ring">2dp</dimen>
+    <dimen name="focus_band">1.5dp</dimen>
+    <dimen name="focus_inset">3.5dp</dimen>
+    <dimen name="focus_shine">1dp</dimen>
+    <dimen name="radius_pill_mist">16.5dp</dimen>
+    <dimen name="radius_row_mist">5.5dp</dimen>
+    <dimen name="radius_button_mist">8.5dp</dimen>
 </resources>

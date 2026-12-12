@@ -11,21 +11,22 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
+import app.fireplayer.shell.TextStyle
 import app.fireplayer.shell.Tokens
-import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.ImageTarget
+import app.fireplayer.ui.InfoPods
 
 /**
  * The title page's text block (Design-References/redesign-2026-11-19, concept 3), at fixed sizes so new words only
- * redraw it: the large title (its logo, or its name in 40 sp, 28 sp when long), the compact facts line with at most
- * one callout chip beside it, two lines of story a size under the facts, and the source line (one compact line, a
- * small quiet caption set a little apart from the story: which source Play would start, or the wait for the add-ons;
- * its height reserved, so nothing under it moves). Each step down reads quieter than the one above; the sizes, gaps
- * and colours are [VodSizes]' (TITLE_FACTS, TITLE_STORY, SOURCE and the gaps between). The cast is in ⋯ › Details;
- * the buttons are the page's action column ([TitleButtons]), under this block. While an episode is chosen it shows
- * that episode's facts and overview instead ([follow]), the title and backdrop staying. A story that changes once
- * shown (TMDB's overview arriving after Cinemeta's) fades out and in, with the page headers' text fade
+ * redraw it: the large title (its logo, or its name in 40 sp, 28 sp when long), the title's facts as a row of info pods
+ * with at most one callout as the last pod ([InfoPods], sized by [PODS]), three lines of story (the owner's concept
+ * art's; a longer one ends in "…"), and the source line (one
+ * compact line, a small quiet caption set a little apart from the story: which source Play would start, or the wait
+ * for the add-ons; its height reserved, so nothing under it moves). Each step down reads quieter than the one above;
+ * the other sizes, gaps and colours are [VodSizes]' (FACTS_ROW_H, TITLE_STORY, SOURCE and the gaps between). The cast
+ * is in ⋯ › Details; the buttons are the page's action column ([TitleButtons]), under this block. While an episode is
+ * chosen it shows that episode's facts and overview instead ([follow]), the title and backdrop staying. A story that
+ * changes once shown (TMDB's overview arriving after Cinemeta's) fades out and in, with the page headers' text fade
  * ([VodSizes.HEADER_TEXT_FADE_MS]).
  */
 @SuppressLint("ViewConstructor")
@@ -76,15 +77,18 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
     private val titleBox = FrameLayout(context)
     val logo = TitleLogo(context)
     private val name = t.label(context, VodSizes.TITLE_NAME).apply { gravity = Gravity.BOTTOM or Gravity.START }
-    private val factsRow = FrameLayout(context)
-    private val facts = t.label(context, VodSizes.TITLE_FACTS).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val callout: TextView = Buttons.infoChip(context, t, VodSizes.CALLOUT, VodSizes.CALLOUT_PAD)
-    private val story = t.label(context, VodSizes.TITLE_STORY).apply { setLines(VodSizes.STORY_LINES) }
+    /** The facts, one pod each, and the callout after them. */
+    private val pods = InfoPods(context, t, PODS)
+    private val story = t.label(context, VodSizes.TITLE_STORY).apply {
+        setLines(VodSizes.STORY_LINES)
+        // A story longer than its lines ends in "…" on the last, not cut in a word.
+        ellipsize = android.text.TextUtils.TruncateAt.END
+    }
     /** Which source Play would start, or the wait for the add-ons; empty until then, its height kept. */
     val source = t.label(context, VodSizes.SOURCE)
 
     private val factsW = t.dp(VodSizes.tabHeaderW())
-    private var showFacts = ""
+    private var showFacts: List<InfoPods.Fact> = emptyList()
     private var showStory = ""
     private var showCallout: String? = null
     private var following = false
@@ -93,7 +97,7 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
 
     init {
         orientation = VERTICAL
-        // The callout's glass pad draws outside its view.
+        // The pods' glass draws its soft shadow outside their view.
         clipChildren = false
         clipToPadding = false
         // Everything starts at the content's x (screen 94 dp), where the rows' cards do.
@@ -104,11 +108,8 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
         name.visibility = INVISIBLE
         addView(titleBox, LayoutParams(t.dp(VodSizes.TITLE_BOX_W), t.dp(VodSizes.TITLE_BOX_H)).apply { topMargin = t.dp(VodSizes.TITLE_TOP) })
 
-        factsRow.clipChildren = false
-        factsRow.addView(facts, FrameLayout.LayoutParams(factsW, FrameLayout.LayoutParams.MATCH_PARENT))
-        factsRow.addView(callout, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        callout.visibility = INVISIBLE
-        addView(factsRow, LayoutParams(factsW, t.dp(VodSizes.FACTS_ROW_H)).apply { topMargin = t.dp(VodSizes.FACTS_GAP) })
+        // The pods fill the facts row the facts line had: the story and the source line stay where they were.
+        addView(pods, LayoutParams(factsW, t.dp(VodSizes.FACTS_ROW_H)).apply { topMargin = t.dp(VodSizes.FACTS_GAP) })
 
         val textW = t.dp(VodSizes.TITLE_TEXT_W)
         addView(story, LayoutParams(textW, story.lineHeight * VodSizes.STORY_LINES).apply { topMargin = t.dp(VodSizes.STORY_GAP) })
@@ -140,9 +141,12 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
         logo.visibility = VISIBLE
     }
 
-    /** The title's facts, its callout (or none) and story. While following an episode, kept for later. */
-    fun show(factsLine: String, calloutText: String?, storyText: String) {
-        showFacts = factsLine
+    /**
+     * The title's facts ([TitleRules.factList]: a pod each), its callout (or none) and story. While following an
+     * episode, kept for later.
+     */
+    fun show(facts: List<InfoPods.Fact>, calloutText: String?, storyText: String) {
+        showFacts = facts
         showStory = storyText
         showCallout = calloutText
         if (!following) applyTitleText(fadeStory = true)
@@ -151,12 +155,11 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
     /** The story as it shows for the title (kept when a later answer has none; an episode without an overview shows it). */
     val storyShown: String get() = showStory
 
-    /** An episode is chosen: its facts and overview; the callout hides. */
-    fun follow(factsLine: String, overview: String) {
+    /** An episode is chosen: its facts ([TitleRules.episodeFactList]: a pod each) and overview; the callout goes. */
+    fun follow(facts: List<InfoPods.Fact>, overview: String) {
         following = true
-        setFacts(factsLine)
+        pods.set(facts)
         setStory(overview, fade = false)
-        callout.visibility = INVISIBLE
     }
 
     /** Back to the title's own words. */
@@ -167,16 +170,10 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
     }
 
     private fun applyTitleText(fadeStory: Boolean) {
-        setFacts(showFacts)
-        setStory(showStory, fadeStory)
         val c = showCallout
-        if (c.isNullOrEmpty()) {
-            callout.visibility = INVISIBLE
-        } else {
-            if (callout.text.toString() != c) callout.text = c
-            callout.visibility = VISIBLE
-        }
-        placeCallout()
+        // The callout is the last pod, after the facts, in the same shape.
+        pods.set(if (c.isNullOrEmpty()) showFacts else showFacts + InfoPods.Fact(c))
+        setStory(showStory, fadeStory)
     }
 
     /**
@@ -198,19 +195,6 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
         }.start()
     }
 
-    /** The facts line, cut to its width once here (so the line never lays anything out again). */
-    private fun setFacts(line: String) {
-        val fitted = android.text.TextUtils.ellipsize(line, facts.paint, factsW.toFloat(), android.text.TextUtils.TruncateAt.END)
-        if (facts.text.toString() != fitted.toString()) facts.text = fitted
-        placeCallout()
-    }
-
-    /** The chip sits 10 dp after the facts' words (moved, not laid out). */
-    private fun placeCallout() {
-        val w = facts.paint.measureText(facts.text.toString())
-        callout.translationX = w + t.dpf(VodSizes.CALLOUT_GAP)
-    }
-
     /**
      * The source line (design-brief.md §6.4): empty until an add-on answers, then which source Play would start and
      * where its facts came from; while Play waits, the strip of who is still looking. One line, cut to its width; its
@@ -221,8 +205,16 @@ class TitleHeader(context: Context, private val t: Tokens) : LinearLayout(contex
         if (source.text.toString() != t) source.text = t
     }
 
-    fun applyLook() {
-        app.fireplayer.ui.Glass.background(callout, app.fireplayer.ui.Glass.Kind.CHIP)
+    fun applyLook() = pods.applyLook()
+
+    companion object {
+        /**
+         * The info pods under the title: their words 13 sp in the body text's colour (a size under the facts line they
+         * replace, as each pod's surface sets its words off), in pods as tall as the facts row (so nothing under them
+         * moves), 10 dp from the pods' round ends, the pods 6 dp apart; a rating's star 12 dp across (about as tall as
+         * the capitals beside it), 3.5 dp from its number.
+         */
+        internal val PODS = InfoPods.Spec(TextStyle(13f), height = VodSizes.FACTS_ROW_H, pad = 10f, gap = 6f, star = 12f, starGap = 3.5f)
     }
 }
 

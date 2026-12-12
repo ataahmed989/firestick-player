@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.ui.InfoPods
 import app.fireplayer.vod.Callout
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Day
@@ -19,9 +20,9 @@ import kotlin.math.roundToInt
 
 /**
  * What the title page says (pure, unit-tested; design-brief.md §6.4 and Design-References/redesign-2026-11-19): its
- * facts line and the one callout beside it, the short cast line, the Play button's words for a film or a
- * show, the season dropdown's seasons, an episode's two lines and the facts line while an episode is chosen, Details'
- * facts, and where the D-pad goes inside the action column and between the page's parts.
+ * facts (one info pod each, or as one line) and the one callout after them, the short cast line, the Play button's
+ * words for a film or a show, the season dropdown's seasons, an episode's two lines and the facts while an episode is
+ * chosen, Details' facts, and where the D-pad goes inside the action column and between the page's parts.
  * Dates are the [Day]s the data gives (an episode's US air date); [thisYear] decides whether a date says its year.
  */
 internal object TitleRules {
@@ -55,21 +56,34 @@ internal object TitleRules {
      * The facts line, the parts that exist. A film: "2024 · 2h 47m · ★ 8.4 · PG-13 · Action, Adventure, Drama"; a show:
      * "2012–2014 · 4 seasons · Ended · ★ 8.3 · TV-Y7 · Animation, Action, Adventure". The age rating is TMDB's only.
      */
-    fun facts(d: TitleDetails): String {
+    fun facts(d: TitleDetails): String = InfoPods.Fact.line(factList(d, genresApart = false))
+
+    /**
+     * The facts line's facts ([facts]), one info pod each, in its order: the rating a star and its number ("8.4"), the
+     * parental rating the details window's badge ("PG-13"), then each genre a pod of its own ("Action", "Adventure",
+     * "Drama"), as the owner's concept art has them; [genresApart] false: the genres together in one, as the line has
+     * them ("Action, Adventure, Drama").
+     */
+    fun factList(d: TitleDetails, genresApart: Boolean = true): List<InfoPods.Fact> {
         val t = d.title
-        val year = t.year?.takeIf { it.isNotBlank() }
-        val rating = t.imdbRating?.takeIf { it.isNotBlank() }?.let { "★ $it" }
-        val age = d.ageRating?.takeIf { it.isNotBlank() }
-        val genres = t.genres.filter { it.isNotBlank() }.take(MAX_GENRES).joinToString(", ").ifEmpty { null }
-        val parts = if (t.kind == Kind.MOVIE) {
-            listOf(year, runtime(d.runtimeMin), rating, age, genres)
+        val out = ArrayList<InfoPods.Fact>()
+        fun add(words: String?, star: Boolean = false, badge: Boolean = false) {
+            if (!words.isNullOrBlank()) out += InfoPods.Fact(if (badge) words.trim() else words, star, badge)
+        }
+        add(t.year)
+        if (t.kind == Kind.MOVIE) {
+            add(runtime(d.runtimeMin))
         } else {
             val n = d.seasonCount
-            val seasons = if (n <= 0) null else if (n == 1) "1 season" else "$n seasons"
-            val ended = d.status?.takeIf { it.equals("Ended", ignoreCase = true) }?.let { "Ended" }
-            listOf(year, seasons, ended, rating, age, genres)
+            add(if (n <= 0) null else if (n == 1) "1 season" else "$n seasons")
+            add(d.status?.takeIf { it.equals("Ended", ignoreCase = true) }?.let { "Ended" })
         }
-        return parts.filterNotNull().joinToString(" · ")
+        add(t.imdbRating, star = true)
+        // The parental rating: the details window's badge.
+        add(d.ageRating, badge = true)
+        val genres = t.genres.filter { it.isNotBlank() }.take(MAX_GENRES)
+        if (genresApart) genres.forEach { add(it) } else add(genres.joinToString(", "))
+        return out
     }
 
     /**
@@ -258,7 +272,11 @@ internal object TitleRules {
     fun airs(ep: Episode, thisYear: Int): String = ep.day?.let { "Airs ${shortDay(it, thisYear)}" } ?: "Not aired yet"
 
     /** The facts line while an episode card is chosen: "S2 E5 · Peacekeepers · 23m · Oct 5, 2013 · 12m left". */
-    fun episodeFacts(ep: Episode, position: Position?, now: Long, thisYear: Int): String {
+    fun episodeFacts(ep: Episode, position: Position?, now: Long, thisYear: Int): String =
+        InfoPods.Fact.line(episodeFactList(ep, position, now, thisYear))
+
+    /** The facts while an episode card is chosen ([episodeFacts]), one info pod each, in their order. */
+    fun episodeFactList(ep: Episode, position: Position?, now: Long, thisYear: Int): List<InfoPods.Fact> {
         val aired = ep.aired(now)
         val left = position?.takeIf { aired && it.resumable }?.leftMs?.let { Captions.left(it) }
         return listOfNotNull(
@@ -267,7 +285,7 @@ internal object TitleRules {
             if (aired) runtime(minutesOf(ep, position)) else null,
             if (aired) ep.day?.let { dayText(it) } else airs(ep, thisYear),
             left,
-        ).joinToString(" · ")
+        ).map { InfoPods.Fact(it) }
     }
 
     /**

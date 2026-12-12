@@ -79,7 +79,7 @@ class DimmerTest {
         assertEquals(GlassStyle.Shade(15, dim = 20), film.glass())
         assertEquals(15, live.active().glassTint)
         assertEquals(20, live.active().glassDim)
-        assertEquals("15% · 20%", GlassShades.badge(Kind.PLAYBACK, look[Kind.PLAYBACK]))
+        assertEquals("15 · 20%", GlassShades.badge(Kind.PLAYBACK, look[Kind.PLAYBACK]))
         assertEquals("Default", film.label())
         // Changed on Default in a player: Look shows it at once, and so does the other player; Unsaved in both until
         // either's Save.
@@ -321,9 +321,9 @@ class DimmerTest {
         repeat(2) { dimmer.step(Value.DISPLAY, 1) }
         dimmer.saveChanges()
         look.reset()
-        // All three at their defaults: App glass 58% · 15%, Rail, cards & header 58% · 100%, Playback glass 5% · 15%.
+        // All three at their defaults: App glass 58 · 15%, Rail, cards & header 58 · 100 · 70%, Playback glass 5 · 15%.
         assertEquals(GlassStyle.Shade(58, dim = 15), look[Kind.APP])
-        assertEquals(GlassStyle.Shade(58, charcoal = 100), look[Kind.RAIL])
+        assertEquals(GlassStyle.Shade(58, charcoal = 100, gray = 70), look[Kind.RAIL])
         assertEquals(GlassStyle.Shade(5, dim = 15), look[Kind.PLAYBACK])
         // The custom is kept as it was, and stays on; Default is back to its defaults.
         assertEquals(night, Dimmer(sp = { saved }).activeId)

@@ -4,7 +4,21 @@
     <color name="text">#FFF4F2EE</color>
     <color name="text_muted">#FFC9CDD0</color>
     <color name="text_dark">#FF111315</color>
-    <color name="focus_fill">#FFF4F2EE</color>
+    <!--
+        Icy Mist + Sky Rim, as the owner's reference photo of a selected control: from the outside in, a sky-blue rim
+        (focus_rim), a thin navy band (focus_band), then the pale frosted ice-blue mist (focus_fill) with a bright
+        frosted edge just inside it (focus_shine); dark words and icons on the mist. Sampled from the photo: the rim's
+        core is #85B8ED to #88BCF0, the band #163051 to #2D4762, the mist #DBEBFA to #E8F2FC with an edge of
+        #F2F5FA to #FBFFFF. Sizes in dimens.xml (focus_ring, focus_band, focus_shine) and FocusLook. The selected
+        button, control and row everywhere (both looks), the widened rail's tab, the guide's programme and Live TV's
+        lists. white_fill is the white the mist replaced, kept where it isn't a selection (the seek bubble) and for the
+        collapsed rail's tab, which stays white.
+    -->
+    <color name="focus_fill">#FFDFEBFA</color>
+    <color name="focus_rim">#FF86B8EC</color>
+    <color name="focus_band">#FF1B2F4B</color>
+    <color name="focus_shine">#FFF4F9FF</color>
+    <color name="white_fill">#FFF4F2EE</color>
     <color name="button_fill">#1FFFFFFF</color>
     <color name="row_fill">#E61A1E24</color>
     <!-- A row that keeps its dark look when selected (Picture & sound's top button), a little lighter than a row. -->
@@ -71,4 +85,21 @@
     <color name="details_fill">#0FFFFFFF</color>
     <color name="details_fill_glass">#14FFFFFF</color>
     <color name="details_rim_glass">#1FFFFFFF</color>
+
+    <!--
+        Matte: the classic look's resting surface for the pages' pill and round buttons (bg_pill_matte, bg_circle_matte:
+        banners, title pages) and the info pods (InfoPods), so a button at rest stays dark, as the glass look's do. The
+        players' controls keep their own (bg_pill, bg_circle). The fill is #141820 at 70%: the panels'
+        charcoal (#0B0E12) lifted towards the rows' #1A1E24, keeping the wallpaper's cool blue, so white words read on
+        it over any picture. The rim is a hairline of white at 18%, a step over the glass hairline (15%), as the classic
+        look has no highlight along the top. Selected, the buttons take the focus colours above.
+    -->
+    <color name="matte_fill">#B3141820</color>
+    <color name="matte_rim">#2EFFFFFF</color>
+    <!--
+        Matte, solid: the collapsed rail's own fill (RailShape.CLASSIC_FILL), with nothing of a picture through it, for
+        the banner's Watch now, Details and pods, the clock, Recent channels and Search's buttons (the user's request of
+        2026-12-11: the rail's matte, not a see-through surface). They keep their outlines (matte_rim, panel_stroke).
+    -->
+    <color name="matte_solid">#FF10131A</color>
 </resources>

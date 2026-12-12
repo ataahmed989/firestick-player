@@ -37,7 +37,11 @@ object Buttons {
     /**
      * A pill's sizes, dp, and its words' style. [primary]: the page's main action (Play on a title's page), which reads
      * as the main one before it has focus too ([ActionPill.primary]). [progressSide]: how far the progress line stays
-     * from the pill's ends (a pill with round ends keeps it in its straight part); unset, the pill's padding.
+     * from the pill's ends (a pill with round ends keeps it in its straight part); unset, the pill's padding. [shape]:
+     * a pill, or a page's main action's rounded box ([Glass.Kind.BUTTON]), with [classic] its surface in the classic
+     * look. [wordsLift]: how far the icon and words rise while the progress line shows, so the two read as two lines.
+     * [matte]: at rest the rail's matte, nothing of a picture behind through it ([Glass.matte]; [classic] then its
+     * solid surface): the banner's buttons.
      */
     class PillSpec(
         val height: Float,
@@ -49,6 +53,10 @@ object Buttons {
         val progressBottom: Float = 0f,
         val primary: Boolean = false,
         val progressSide: Float = -1f,
+        val shape: Glass.Kind = Glass.Kind.PILL,
+        val classic: Int = R.drawable.bg_pill_matte,
+        val wordsLift: Float = 0f,
+        val matte: Boolean = false,
     )
 
     // The main action's pill in the glass look, while it isn't focused: the same glass with a faint light inside it and
@@ -121,6 +129,10 @@ object Buttons {
             set(v) {
                 if (field == v) return
                 field = v
+                // The words rise over the line (a move, not a layout).
+                val lift = if (v != null) -t.dpf(spec.wordsLift) else 0f
+                icon.translationY = lift
+                label.translationY = lift
                 invalidate()
             }
 
@@ -174,7 +186,11 @@ object Buttons {
             contentDescription = text
         }
 
-        fun applyLook() = Glass.background(this, Glass.Kind.PILL)
+        /**
+         * The pages' pill (banners, title pages) or main button: glass, or in the classic look the dark matte at rest;
+         * a [PillSpec.matte] one the rail's matte in either look.
+         */
+        fun applyLook() = if (spec.matte) Glass.matte(this, spec.shape, spec.classic) else Glass.background(this, spec.shape, spec.classic)
 
         /** Over the pill's glass, under its icon and words: the main action's light and hairline. */
         override fun onDraw(canvas: Canvas) {
@@ -183,7 +199,7 @@ object Buttons {
             val rim = primaryRim ?: return
             if (!primary || isFocused || !Glass.on || width <= 0 || height <= 0) return
             body.set(0f, 0f, width.toFloat(), height.toFloat())
-            val r = minOf(width, height) / 2f
+            val r = Glass.cornerRadius(context, spec.shape, width, height, glass = true)
             canvas.drawRoundRect(body, r, r, fill)
             val half = rim.strokeWidth / 2f
             body.inset(half, half)
@@ -220,10 +236,18 @@ object Buttons {
     /**
      * A round button and its name under it, shown only while it's focused (Live TV's ButtonLabel): [button] is the
      * focusable circle ([Glass.Kind.CIRCLE]), growing [Tokens.GROW_CIRCLE]; [label] hangs below without widening the
-     * row. [toggle] buttons stay blue while on ([setOn]).
+     * row. [toggle] buttons stay blue while on ([setOn]). A [matte] one is the rail's matte at rest ([Glass.matte]:
+     * Search's bin).
      */
     @SuppressLint("ViewConstructor")
-    class RoundButton(context: Context, t: Tokens, sizeDp: Float, iconDp: Float, toggle: Boolean = false) : LinearLayout(context) {
+    class RoundButton(
+        context: Context,
+        t: Tokens,
+        sizeDp: Float,
+        iconDp: Float,
+        toggle: Boolean = false,
+        private val matte: Boolean = false,
+    ) : LinearLayout(context) {
         val button = ImageView(context).apply {
             isFocusable = true
             isClickable = false
@@ -263,7 +287,10 @@ object Buttons {
             button.isSelected = on
         }
 
-        fun applyLook() = Glass.background(button, Glass.Kind.CIRCLE)
+        /** The pages' round button (banners, title pages): glass, or in the classic look the dark matte at rest. */
+        fun applyLook() =
+            if (matte) Glass.matte(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte_solid)
+            else Glass.background(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte)
     }
 
     /** A small chip of words beside a line of text (the title page's callout): [Glass.Kind.CHIP], not focusable. */
@@ -292,7 +319,7 @@ object Buttons {
      */
     fun flatChipBackground(t: Tokens, radius: Float, rim: Float, selectedAlpha: Int, selectedRim: Float): Drawable =
         StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = radius; setColor(t.focusFill) })
+            addState(intArrayOf(android.R.attr.state_focused), FocusLook.drawable(t, radius))
             addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(ColorUtils.setAlphaComponent(t.accent, selectedAlpha))

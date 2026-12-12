@@ -73,6 +73,8 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
     private val density = resources.displayMetrics.density
     private val radius = 4 * density
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    /** The selected pill without the glass look (Icy Mist + Sky Rim). */
+    private val focusLook = FocusLook.Painter(context)
     private var glassFill: LinearGradient? = null
     private var glassFillHeight = -1
     private var iconDark: Boolean? = null
@@ -141,13 +143,15 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         val corner = if (pod) height / 2f else radius
         paint.color = when {
-            (isFocused || chosen) && !counting -> Color.WHITE
+            (isFocused || chosen) && !counting -> FOCUS_FILL
             counting -> PALE_COUNTING
             else -> PALE
         }
         val plain = !isFocused && !chosen && !counting
-        // On glass, the glass itself shows plain or selected (glossy white, blue ring), the same on every button.
-        if (!(glass && (plain || isFocused))) canvas.drawRoundRect(rect, corner, corner, paint)
+        // On glass, the glass itself shows plain or selected (Icy Mist + Sky Rim), the same on every button. Without
+        // it the selected pill is drawn here the same way: rim, navy band, mist.
+        if (!glass && isFocused && !counting) focusLook.draw(canvas, rect, corner)
+        else if (!(glass && (plain || isFocused))) canvas.drawRoundRect(rect, corner, corner, paint)
         val progress = if (counting) countdown?.invoke()?.coerceIn(0f, 1f) ?: 0f else 0f
         if (progress > 0f) {
             // The same rounded shape in white, cut off straight where the count has got to. Drawn as one smoothed
@@ -187,14 +191,16 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
             paint.shader = null
         }
         if (isFocused || chosen) {
-            // The blue ring and its soft glow, as on the other selected glass buttons.
-            val ring = 2 * density
-            ringPaint.strokeWidth = 4 * density
-            ringPaint.color = GLOW
-            rect.set(-ring, -ring, width + ring, height + ring)
-            canvas.drawRoundRect(rect, corner + ring, corner + ring, ringPaint)
+            // The sky rim and the navy band inside it, the edge of the other selected buttons (Icy Mist + Sky Rim).
+            val ring = FocusLook.RING_DP * density
+            val band = FocusLook.BAND_DP * density
+            val mid = ring + band / 2
+            ringPaint.strokeWidth = band
+            ringPaint.color = BAND
+            rect.set(mid, mid, width - mid, height - mid)
+            canvas.drawRoundRect(rect, (corner - mid).coerceAtLeast(0f), (corner - mid).coerceAtLeast(0f), ringPaint)
             ringPaint.strokeWidth = ring
-            ringPaint.color = ACCENT
+            ringPaint.color = RIM
             rect.set(ring / 2, ring / 2, width - ring / 2, height - ring / 2)
             canvas.drawRoundRect(rect, corner - ring / 2, corner - ring / 2, ringPaint)
         }
@@ -230,8 +236,10 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         // Light enough for the dark text, see-through enough to show the white filling it.
         const val PALE_COUNTING = 0xB3A6A6A6.toInt()
         const val DARK = 0xFF141414.toInt()
-        const val ACCENT = 0xFF3D8BFF.toInt()
-        const val GLOW = 0x403D8BFF
+        // Icy Mist + Sky Rim (R.color.focus_fill, focus_rim, focus_band): the chosen pill, the selected one's rim and band.
+        const val FOCUS_FILL = 0xFFDFEBFA.toInt()
+        const val RIM = 0xFF86B8EC.toInt()
+        const val BAND = 0xFF1B2F4B.toInt()
         // The glossy white of a selected glass button, top to bottom.
         val GLOSS = intArrayOf(0xFAFFFFFF.toInt(), 0xF0F2F5FF.toInt(), 0xE6DCE6FF.toInt())
         val GLOSS_STOPS = floatArrayOf(0f, 0.55f, 1f)

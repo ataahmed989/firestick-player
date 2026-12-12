@@ -1,22 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Glass look: rounded see-through rows; the selected one is white with the blue ring. -->
+<!-- Glass look: rounded see-through rows; the selected one is Icy Mist + Sky Rim. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:enterFadeDuration="140"
     android:exitFadeDuration="140">
     <item android:state_focused="true">
         <layer-list>
-            <!-- A soft blue glow round the selected row, as in the mockup. -->
-            <item>
-                <shape android:shape="rectangle">
-                    <stroke android:width="4dp" android:color="#593D8BFF" />
-                    <corners android:radius="20dp" />
-                </shape>
-            </item>
+            <!-- Icy Mist + Sky Rim (focus_row.xml, with the glass rows' rounder corners), 3dp inside the row as before:
+                 the sky rim, the navy band, then the mist's gentle top-to-bottom frost and its bright edge. -->
             <item android:left="3dp" android:right="3dp" android:top="3dp" android:bottom="3dp">
                 <shape android:shape="rectangle">
-                    <gradient android:angle="270" android:startColor="#FFFFFFFF" android:endColor="#FFE4ECFA" />
-                    <stroke android:width="2dp" android:color="@color/accent" />
+                    <solid android:color="@color/focus_band" />
+                    <stroke android:width="@dimen/focus_ring" android:color="@color/focus_rim" />
                     <corners android:radius="17dp" />
+                </shape>
+            </item>
+            <item android:left="6.5dp" android:right="6.5dp" android:top="6.5dp" android:bottom="6.5dp">
+                <shape android:shape="rectangle">
+                    <gradient android:angle="270" android:startColor="#FFEEF5FF" android:endColor="#FFD3E3F7" />
+                    <stroke android:width="@dimen/focus_shine" android:color="@color/focus_shine" />
+                    <corners android:radius="13.5dp" />
                 </shape>
             </item>
         </layer-list>

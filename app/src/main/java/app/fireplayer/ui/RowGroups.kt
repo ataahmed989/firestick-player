@@ -165,10 +165,7 @@ object RowGroups {
             StateListDrawable().apply {
                 setEnterFadeDuration(140)
                 setExitFadeDuration(140)
-                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
-                    cornerRadius = 9 * context.resources.displayMetrics.density
-                    setColor(ContextCompat.getColor(context, R.color.focus_fill))
-                })
+                addState(intArrayOf(android.R.attr.state_focused), FocusLook.drawable(context, 9 * context.resources.displayMetrics.density))
             }
         }
 

@@ -1,6 +1,7 @@
 package app.fireplayer.vod.ui
 
 import app.fireplayer.shell.TextStyle
+import app.fireplayer.ui.GlassStyle
 import app.fireplayer.ui.ImageFit
 import app.fireplayer.vod.RowStyle
 import org.junit.Assert.assertArrayEquals
@@ -55,8 +56,9 @@ class VodSizesTitleTest {
         assertEquals(TextStyle(16f, TextStyle.Weight.BOLD, TextStyle.Ink.OWN, 0xFFE3E9F0.toInt()), VodSizes.ROW_TITLE_STYLE)
         assertEquals(TextStyle(12.5f, TextStyle.Weight.REGULAR, TextStyle.Ink.OWN, 0xFFC3CFDC.toInt()), VodSizes.FACTS)
         assertEquals(TextStyle(13f, TextStyle.Weight.REGULAR, TextStyle.Ink.MUTED, lineGap = 2f), VodSizes.STORY)
-        // The banner's name where a title has no logo: smaller than the 40 sp it was (tuning round 1).
-        assertEquals(TextStyle(28f, TextStyle.Weight.BOLD), VodSizes.HEADER_TITLE)
+        // The banner's name where a title has no logo: smaller than the 40 sp it was (tuning round 1), larger than the
+        // 28 sp after it with the larger logos (the user's request of 2026-12-11).
+        assertEquals(TextStyle(34f, TextStyle.Weight.BOLD), VodSizes.HEADER_TITLE)
         assertEquals(TextStyle(15.5f, TextStyle.Weight.BOLD, TextStyle.Ink.OWN, 0xFFFFFFFF.toInt()), VodSizes.CARD_NAME)
         assertEquals(TextStyle(12f, TextStyle.Weight.SEMIBOLD, TextStyle.Ink.OWN, 0xFFD6DEE8.toInt()), VodSizes.CARD_CAPTION)
         // The header's baked fade: step 1's eased stops.
@@ -86,14 +88,16 @@ class VodSizesTitleTest {
 
     @Test
     fun theTextBlockHoldsItsLines() {
-        // The title box, the facts row, two lines of story, then the source line, and about 8 dp under it.
-        near(30f, VodSizes.TITLE_TOP)
-        near(122f, VodSizes.titleFactsTop())
-        near(150f, VodSizes.titleStoryTop())
-        near(35.2f, VodSizes.titleStoryH())
-        near(195.2f, VodSizes.titleSourceTop())
+        // The title box, the facts row, three lines of story (the owner's concept art's), then the source line, and
+        // about 8 dp under it.
+        near(24f, VodSizes.TITLE_TOP)
+        near(116f, VodSizes.titleFactsTop())
+        near(144f, VodSizes.titleStoryTop())
+        assertEquals(3, VodSizes.STORY_LINES)
+        near(52.8f, VodSizes.titleStoryH())
+        near(206.8f, VodSizes.titleSourceTop())
         val sourceBottom = VodSizes.titleSourceTop() + VodSizes.SOURCE.lineSp
-        near(208.4f, sourceBottom)
+        near(220f, sourceBottom)
         near(VodSizes.TITLE_HEADER_H - 8f, sourceBottom, 0.5f)
         // Tuning round 1: the story a step under the facts (the page headers' own size), the source line a small quiet
         // caption; each a size down from the one above it.
@@ -116,11 +120,11 @@ class VodSizesTitleTest {
 
     @Test
     fun theStageHoldsTheColumnAndThePodsBesideIt() {
-        // Tuning round 1: the column is clearly shorter in length than the 216 dp it was.
-        assertEquals(176f, VodSizes.ACTIONS_W)
-        // The column starts at the content's x; the pods a gap after it, at screen x 294 (40 dp further left).
-        near(236f, VodSizes.stageX())
-        near(294f, VodSizes.RAIL + VodSizes.stageX())
+        // The concept's column: its buttons about twice as wide as "Play from beginning" (see everyStatesWordsFitTheColumn).
+        assertEquals(224f, VodSizes.ACTIONS_W)
+        // The column starts at the content's x; the pods a gap after it, at screen x 342.
+        near(284f, VodSizes.stageX())
+        near(342f, VodSizes.RAIL + VodSizes.stageX())
         // About two pods and part of a third fit from there to the screen's right edge, also with the first one grown.
         val room = VodSizes.SCREEN_W - (VodSizes.RAIL + VodSizes.stageX())
         val third = room - 2 * VodSizes.podPitch()
@@ -139,38 +143,44 @@ class VodSizesTitleTest {
         near(220f, VodSizes.podsBandH())
         // The season dropdown's row ends above that room; the first button is level with the pods' top.
         assertTrue(VodSizes.SEASON_TOP + VodSizes.SEASON_H <= VodSizes.STAGE_ROW_TOP - VodSizes.POD_ROOM)
-        // The column with all its buttons (a resume point: four rows, the cards' gap apart) is exactly as tall as the
-        // pods beside it, top and bottom level; on the TV each button and gap is a whole number of pixels.
+        // The column with all its buttons (a resume point: the main button and three rows, the cards' gap apart) is
+        // exactly as tall as the pods beside it, top and bottom level; on the TV each button and gap is a whole number
+        // of pixels. The main button is the concept's: about 1.4 times a pill's height.
         near(200f, VodSizes.actionsH())
         near(VodSizes.podH(), VodSizes.actionsH())
         assertEquals(VodSizes.GAP, VodSizes.BUTTON_GAP)
-        assertTrue(VodSizes.BUTTON_H in 38f..40f)
-        near(79f, VodSizes.BUTTON_H * 2f, 0.0001f)
-        // A focused pill (grown 1.04 about its middle) stays clear of the pods' box and of the row under it; a focused
-        // circle (1.08) of the circle beside it and of the row above.
+        near(36f, VodSizes.BUTTON_H)
+        near(50f, VodSizes.MAIN_BUTTON_H)
+        near(72f, VodSizes.BUTTON_H * 2f, 0.0001f)
+        assertTrue(VodSizes.MAIN_BUTTON_H / VodSizes.BUTTON_H in 1.3f..1.5f)
+        // A focused button (grown 1.04 about its middle) stays clear of the pods' box and of the row under it; a
+        // focused circle (1.08) of the circle beside it and of the row above.
         assertTrue(VodSizes.ACTIONS_W * 0.02f < VodSizes.STAGE_GAP - VodSizes.POD_GAP)
-        assertTrue(VodSizes.BUTTON_H * 0.02f < VodSizes.BUTTON_GAP / 2f)
+        assertTrue(VodSizes.MAIN_BUTTON_H * 0.02f < VodSizes.BUTTON_GAP / 2f)
         assertTrue(VodSizes.BUTTON_H * 0.04f < VodSizes.BUTTON_GAP / 2f)
-        // The room for a pill's words: the column inside 12 dp at each end, after its icon and the gap when it has one.
-        near(131f, VodSizes.pillTextW(icon = true))
-        near(152f, VodSizes.pillTextW(icon = false))
+        // The room for a button's words: from its icon (16 dp in from the left end, the concept's) to 16 dp from its
+        // right end.
+        near(169f, VodSizes.pillTextW(icon = true))
+        near(192f, VodSizes.pillTextW(icon = false))
         // The round buttons are the pills' family: as tall as one, from the column's left edge, the rows' gap between
         // them; both inside the column.
         assertTrue(2 * VodSizes.BUTTON_H + VodSizes.BUTTON_GAP <= VodSizes.ACTIONS_W)
         assertTrue(VodSizes.CIRCLE_ICON < VodSizes.BUTTON_H && VodSizes.BUTTON_ICON < VodSizes.BUTTON.lineSp)
-        // A resuming pill's progress line runs along the pill's straight part (its ends are round, half its height in
-        // radius), well inside the curve at its height (the pill is [cut] narrower there at each end than at its
-        // middle), and clear of the words above it (a 13 sp line centred in the pill).
-        val r = VodSizes.BUTTON_H / 2f
-        val below = r - VodSizes.PILL_PROGRESS_BOTTOM - VodSizes.PILL_PROGRESS_H / 2f
-        val cut = r - kotlin.math.sqrt(r * r - below * below)
-        assertTrue(VodSizes.PILL_PROGRESS_SIDE >= r && cut + 12f < VodSizes.PILL_PROGRESS_SIDE)
-        assertTrue(VodSizes.ACTIONS_W - 2 * VodSizes.PILL_PROGRESS_SIDE >= 0.75f * VodSizes.ACTIONS_W)
-        val lineTop = VodSizes.BUTTON_H - VodSizes.PILL_PROGRESS_BOTTOM - VodSizes.PILL_PROGRESS_H
-        val wordsBottom = r + VodSizes.BUTTON.lineSp / 2f
+        // The main button is a rounded box, not a pill (the concept's: corners about a quarter of its height).
+        assertTrue(GlassStyle.RADIUS_BUTTON / VodSizes.MAIN_BUTTON_H in 0.2f..0.3f)
+        // Its progress line runs under the words, level with the icon at each end, above the bottom corners' curve,
+        // nearly the whole width (the concept's); the words rise over it, a clear gap between, the room under the line
+        // about the room over the words.
+        val lineBottom = VodSizes.MAIN_BUTTON_H - VodSizes.MAIN_PROGRESS_BOTTOM
+        val lineTop = lineBottom - VodSizes.MAIN_PROGRESS_H
+        assertTrue(lineBottom <= VodSizes.MAIN_BUTTON_H - GlassStyle.RADIUS_BUTTON)
+        assertEquals(VodSizes.ACTIONS_PAD, VodSizes.MAIN_PROGRESS_SIDE)
+        assertTrue(VodSizes.ACTIONS_W - 2 * VodSizes.MAIN_PROGRESS_SIDE >= 0.85f * VodSizes.ACTIONS_W)
+        val wordsMiddle = VodSizes.MAIN_BUTTON_H / 2f - VodSizes.MAIN_WORDS_LIFT
+        val wordsTop = wordsMiddle - VodSizes.BUTTON.lineSp / 2f
+        val wordsBottom = wordsMiddle + VodSizes.BUTTON.lineSp / 2f
         assertTrue(wordsBottom + 4f <= lineTop)
-        // The gap over the line and the room under it are alike (within a dp).
-        near(VodSizes.PILL_PROGRESS_BOTTOM, lineTop - wordsBottom, 1f)
+        near(VodSizes.MAIN_PROGRESS_BOTTOM, wordsTop, 2f)
     }
 
     /**
@@ -267,25 +277,23 @@ class VodSizesTitleTest {
         )
         for (s in withIcon) assertTrue("$s: ${wordsW(s)}", wordsW(s) + 2f <= VodSizes.pillTextW(icon = true))
         for (s in withoutIcon) assertTrue("$s: ${wordsW(s)}", wordsW(s) + 2f <= VodSizes.pillTextW(icon = false))
-        // The column is sized from the widest of them with balanced ends: beside the usual widest ("Play from
-        // beginning" and its icon) 16 dp or more is left at each end, about half the pill's height; beside the very
-        // widest (a film with over four hours left) never less than the 12 dp the fit keeps.
-        fun ends(s: String) = (VodSizes.ACTIONS_W - VodSizes.BUTTON_ICON - VodSizes.BUTTON_ICON_GAP - wordsW(s)) / 2f
+        // The column is as wide for its words as the concept's: there "Play from beginning" spans about half its pill
+        // (185 of 364 px); the words start after the icon, 16 dp in, and end 16 dp or more from the right end.
         near(118.4f, wordsW("Play from beginning"), 0.1f)
-        assertTrue(ends("Play from beginning") >= 16f && ends("Resume · 1h 52m left") >= 16f)
-        assertTrue(withIcon.minOf { ends(it) } >= VodSizes.ACTIONS_PAD)
-        // And it could not be much shorter: 12 dp less and "Play from beginning" would not fit.
-        assertTrue(wordsW("Play from beginning") + 2f > VodSizes.pillTextW(icon = true) - 12f)
-        // Words no room is made for have a shorter form that fits, so the pill never cuts them or steps their size
-        // down: a rewatch that starts far into a show's numbering. What an episode's Resume says when read out, and the
-        // wait's own words, are wider than the pill: it shows their short forms.
+        assertTrue(wordsW("Play from beginning") / VodSizes.ACTIONS_W in 0.45f..0.6f)
+        val wordsX = VodSizes.ACTIONS_PAD + VodSizes.BUTTON_ICON + VodSizes.BUTTON_ICON_GAP
+        assertTrue(withIcon.all { wordsX + wordsW(it) <= VodSizes.ACTIONS_W - VodSizes.ACTIONS_PAD })
+        // Words no room is made for have a shorter form that fits, so the button never cuts them or steps their size
+        // down: a resume far into a show's numbering with its time left. In the wider column a rewatch's full words fit.
+        // A long Resume as read out is wider than the button: it shows its short form (as it does the wait's,
+        // [TitleRules.waitWords], whose whole words are on the source line).
         val room = VodSizes.pillTextW(icon = true)
         fun fit(full: String, compact: String) = TitleRules.fitWords(full, compact, room, ::wordsW)
-        assertEquals(TitleRules.Fit("Watch again", small = false), fit("Watch again · S2024 E101", "Watch again"))
+        assertEquals(TitleRules.Fit("Resume S2024 E200", small = false), fit("Resume S2024 E200 · 1h 52m left", "Resume S2024 E200"))
+        assertEquals(TitleRules.Fit("Watch again · S2024 E101", small = false), fit("Watch again · S2024 E101", "Watch again"))
         assertEquals(TitleRules.Fit("Watch again · S1 E1", small = false), fit("Watch again · S1 E1", "Watch again"))
         assertEquals(TitleRules.Fit("Resume · 1h 52m left", small = false), fit("Resume · 1h 52m left", "Resume"))
-        assertTrue(wordsW("Resume S2 E5 · 12m left") > room)
-        assertTrue(wordsW("Waiting for MediaFusion · 9 s") > VodSizes.pillTextW(icon = false))
+        assertTrue(wordsW("Resume S2024 E200 · 1h 52m left") > room)
         // The step down is only ever a last resort, and still a readable size.
         assertTrue(VodSizes.BUTTON_LONG.sp < VodSizes.BUTTON.sp && VodSizes.BUTTON_LONG.sp >= 11f)
     }
@@ -368,7 +376,7 @@ class VodSizesTitleTest {
     fun aShowGlidesUpForMoreLikeThis() {
         // More Like This starts under the stage: its title shows above the screen's bottom (a hint), its posters don't.
         val moreTop = VodSizes.TITLE_HEADER_H + VodSizes.showStageH()
-        near(504f, moreTop)
+        near(516f, moreTop)
         assertTrue(moreTop + VodSizes.ROW_TITLE_STYLE.lineSp < VodSizes.SCREEN_H)
         assertTrue(moreTop + VodSizes.stripTop() + VodSizes.cardTop(RowStyle.POSTER) >= VodSizes.SCREEN_H)
         val moreBottom = moreTop + VodSizes.bandH(RowStyle.POSTER)
@@ -384,9 +392,13 @@ class VodSizesTitleTest {
 
     @Test
     fun theTitlePagesPicturesStayInBudget() {
-        // The backdrop at half the screen in ARGB (its fade baked in); a pod's still at its shown size in RGB_565, and
-        // the handful bound at once (the one before the chosen pod, it, and the ones after) well under 2 MB.
-        assertEquals(2_073_600, VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4)
+        // The backdrop's band in ARGB (its fade baked in): two thirds of the screen's pixels across, the top 60% of its
+        // frame, so it's sharper (drawn 1.5 times its size, not twice) for at most 7% more than the whole frame at half
+        // the screen's pixels (960 x 540) it was. A pod's still at its shown size in RGB_565, and the handful bound at
+        // once (the one before the chosen pod, it, and the ones after) well under 2 MB.
+        assertEquals(2_211_840, VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4)
+        assertTrue(VodSizes.TITLE_ART_W * VodSizes.TITLE_ART_H * 4 <= 2_073_600 * 1.07)
+        assertEquals(138_240, VodSizes.TITLE_PREVIEW_W * VodSizes.TITLE_PREVIEW_H * 4)
         val still = Math.ceil(VodSizes.POD_W * 2.0).toInt() * Math.ceil(VodSizes.POD_PICTURE_H * 2.0).toInt() * 2
         assertEquals(312_576, still)
         assertTrue(still * (2 + VodSizes.POD_BIND_AFTER) < 2_000_000)

@@ -188,9 +188,13 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
         applyLook()
     }
 
+    /**
+     * Its window: in the glass look the rail's glass over the picture behind it, as the rail is (Rail, cards & header's
+     * settings), and in the classic look the rail's solid fill ([Glass.surface]).
+     */
     fun applyLook() {
         surface?.callback = null
-        surface = Glass.surface(context, Glass.Kind.PANEL).also { it.callback = this }
+        surface = Glass.surface(context, Glass.Kind.PANEL, R.drawable.bg_panel_matte).also { it.callback = this }
         invalidate()
     }
 

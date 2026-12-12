@@ -2424,12 +2424,14 @@ class LivePage(private val activity: Activity, private val host: Host) {
      */
     private fun backFromWindow(from: View) {
         if (released || !fullScreen) return
+        // Simple Mode chosen in the window just closed may have taken its button away: the one next to it, then.
+        val back = controls.shownOrNear(from)
         if (controls.controlsShown) {
-            from.requestFocus()
+            back.requestFocus()
             more.refreshValues()
             bumpControls()
         } else {
-            showControls(from)
+            showControls(back)
         }
     }
 
@@ -2762,6 +2764,12 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /** The Info pods setting changed: the full-screen controls show the pods it now lists. */
     fun refreshPods() = controls.setStatus(player.status())
+
+    /** Simple / Advanced Mode switched, or another profile's in use: the Extra row and the pods follow; the channel plays on. */
+    fun applyMode() {
+        controls.applyMode()
+        refreshPods()
+    }
 
     companion object {
         private const val TAG = "FirePlayerLive"

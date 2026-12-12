@@ -65,10 +65,10 @@ object Glass {
 
     /**
      * The colour a banner's picture is eased into and what backs it, in the look on: the banner card's glass (Rail,
-     * cards & header) with only the wallpaper behind it ([GlassStyle.Shade.solid]), or Classic's own
-     * ([GlassStyle.WINDOW_SOLID]).
+     * cards & header) with only the wallpaper behind it ([GlassStyle.Shade.solid]), or Classic's background
+     * ([GlassStyle.CLASSIC_SOLID]).
      */
-    val windowSolid: Int get() = if (on) railShade.solid else GlassStyle.WINDOW_SOLID
+    val windowSolid: Int get() = if (on) railShade.solid else GlassStyle.CLASSIC_SOLID
 
     /** [view] and everything in it drawn again: each piece of glass then reads the shades (or the dimmer) as it draws. */
     fun redraw(view: View) {
@@ -83,7 +83,7 @@ object Glass {
      * softer corners ([GlassStyle.RADIUS_CELL]: the Search tab's bar). Selected they're the white row, as [ROW];
      * classic, the solid row.
      */
-    enum class Kind { PANEL, POPUP, DIALOG_POPUP, CIRCLE, PILL, CHIP, MORE_ICON, ROW, CELL, CELL_BAR }
+    enum class Kind { PANEL, POPUP, DIALOG_POPUP, CIRCLE, PILL, BUTTON, CHIP, MORE_ICON, ROW, CELL, CELL_BAR }
 
     /** A row of any glass: it sits on its page or window and has no film of its own. */
     internal fun isRow(kind: Kind): Boolean = kind == Kind.ROW || kind == Kind.CELL || kind == Kind.CELL_BAR
@@ -97,6 +97,7 @@ object Glass {
         Kind.CHIP -> R.drawable.bg_chip
         Kind.MORE_ICON -> R.drawable.bg_more_icon
         Kind.ROW, Kind.CELL, Kind.CELL_BAR -> R.drawable.bg_row
+        Kind.BUTTON -> R.drawable.bg_button_matte
     }
 
     /**
@@ -141,7 +142,7 @@ object Glass {
     /**
      * The corner radius, px, a [kind] surface [w] x [h] px has in the look now on ([glass]): the glass shape's own
      * ([GlassBakes.radius]) or the classic drawable's (res/drawable/bg_*.xml, whose corners are the radius_* dimens read
-     * here: panels and popups 15 dp, pills 20 dp, chips 5 dp, rows 9 dp; circles round; never more than half the
+     * here: panels and popups 15 dp, pills 20 dp, main buttons 12 dp, chips 5 dp, rows 9 dp; circles round; never more than half the
      * shorter side). For something drawn to follow a surface's corners (a header's picture inside its card).
      */
     fun cornerRadius(context: Context, kind: Kind, w: Int, h: Int, glass: Boolean = on): Float {
@@ -153,6 +154,7 @@ object Glass {
             Kind.POPUP, Kind.DIALOG_POPUP -> R.dimen.radius_popup
             Kind.PILL -> R.dimen.radius_pill
             Kind.CHIP -> R.dimen.radius_chip
+            Kind.BUTTON -> R.dimen.radius_button
             Kind.ROW, Kind.CELL, Kind.CELL_BAR -> R.dimen.radius_row
             Kind.CIRCLE, Kind.MORE_ICON -> return half
         }
@@ -168,6 +170,35 @@ object Glass {
     fun drawable(context: Context, kind: Kind): Drawable =
         if (inPlayer(context)) GlassDrawable(context, kind, if (isRow(kind)) null else backdropFor(context))
         else GlassDrawable(context, kind, null, calm = true)
+
+    /**
+     * A matte surface in the page, as [background] (Search's kinds and bin): what the collapsed rail shows, so nothing
+     * of a picture behind shows through. Glass: the rail's tint over the wallpaper's blurred picture where the surface
+     * is ([StillGlass], already made for the glass; nothing is copied or blurred for it). Classic: [classic], the rail's
+     * solid fill (matte_solid).
+     */
+    fun matte(view: View, kind: Kind, classic: Int) {
+        val l = view.paddingLeft
+        val t = view.paddingTop
+        val r = view.paddingRight
+        val b = view.paddingBottom
+        if (on) view.background = matteDrawable(view.context, kind) else view.setBackgroundResource(classic)
+        view.setPadding(l, t, r, b)
+    }
+
+    /** [matte]'s glass, whatever the setting: a surface in the page in the calm style, over the wallpaper's picture. */
+    fun matteDrawable(context: Context, kind: Kind): GlassDrawable =
+        GlassDrawable(context, kind, stillFor(context), calm = true, matte = true)
+
+    /** The wallpaper's blurred pictures ([GlassSource.Host.stillGlass]), or null until they're made. */
+    fun stillFor(context: Context): StillGlass? {
+        var c: Context? = context
+        while (c is ContextWrapper) {
+            if (c is Activity) return (c as? GlassSource.Host)?.stillGlass
+            c = c.baseContext
+        }
+        return null
+    }
 
     /**
      * Glass for a window over the page (the settings window, a hold window, a small dialog, a dropdown's list, a

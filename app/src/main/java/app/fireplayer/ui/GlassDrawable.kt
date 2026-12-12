@@ -37,7 +37,7 @@ import java.util.WeakHashMap
 
 /**
  * One piece of glass (Glass look): the blurred film behind it ([GlassBackdrop]), a milky glaze, a soft inner
- * bevel, a bright rim and a shadow. Selected controls and rows turn glossy white with the blue ring and glow.
+ * bevel, a bright rim and a shadow. Selected controls and rows turn Icy Mist + Sky Rim ([FocusLook]): a sky rim, a navy band, then the mist.
  * A window (the settings window, a hold window, a small dialog) is a pane instead ([GlassStyle.paneTint]): the blurred
  * picture behind it with no glaze, under only the Playback glass layer over playback (the players' dimness preset on:
  * its glass tint, then its glass dimness; none by default), a reflective rim and a soft shadow. The player's other glass
@@ -68,11 +68,18 @@ class GlassDrawable(
     private val overlay: Boolean = false,
     /** In the calm style: the outline alone (hairline and top highlight), nothing inside or outside ([Glass.edge]). */
     private val edgeOnly: Boolean = false,
+    /**
+     * In the calm style: a matte surface in the page ([Glass.matte]), as the collapsed rail is: under the tint, the
+     * wallpaper's blurred picture ([backdrop], a [StillGlass]) where the glass is on screen, so nothing of a picture
+     * behind it shows through; until that picture is made, the wallpaper's own colour ([GlassStyle.WINDOW_SOLID]). One
+     * more rounded rectangle when drawn, of a picture already in memory: nothing is copied, blurred or kept for it.
+     */
+    private val matte: Boolean = false,
 ) : Drawable() {
 
     private val density = context.resources.displayMetrics.density
     private val focusable = !edgeOnly && (style == Glass.Kind.CIRCLE || style == Glass.Kind.PILL ||
-        style == Glass.Kind.MORE_ICON || Glass.isRow(style))
+        style == Glass.Kind.BUTTON || style == Glass.Kind.MORE_ICON || Glass.isRow(style))
     /** Which of [GlassBakes]' drawings the plain look is: a window over the page is a pane ([GlassBakes.PANE]). */
     private val variant = when {
         edgeOnly -> GlassBakes.EDGE
@@ -84,7 +91,7 @@ class GlassDrawable(
     /** Which film this shape shows. Rows have none: they sit on the glass of their window. */
     private val source: GlassBackdrop.Kind? = when (style) {
         Glass.Kind.PANEL, Glass.Kind.POPUP, Glass.Kind.DIALOG_POPUP -> GlassBackdrop.Kind.PANEL
-        Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.CHIP, Glass.Kind.MORE_ICON -> GlassBackdrop.Kind.CONTROL
+        Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.BUTTON, Glass.Kind.CHIP, Glass.Kind.MORE_ICON -> GlassBackdrop.Kind.CONTROL
         Glass.Kind.ROW, Glass.Kind.CELL, Glass.Kind.CELL_BAR -> null
     }
     private val windowLike = source == GlassBackdrop.Kind.PANEL
@@ -157,6 +164,8 @@ class GlassDrawable(
     private val bakeFocusedPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val filmPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** A matte's ground before the wallpaper's picture is made ([drawMatte]). */
+    private val matteGround = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GlassStyle.WINDOW_SOLID }
 
     // The newest film and the one before (for crossfades), each with its own shader: a shader's matrix is
     // this shape's position, so it can't be shared between shapes.
@@ -230,8 +239,11 @@ class GlassDrawable(
         updateFilters()
         val now = SystemClock.uptimeMillis()
         val a = alphaValue / 255f
-        // The film style always shows its film; the calm style only as a window over the page.
-        if (source != null && !edgeOnly && (!calm || (overlay && backdropOn))) drawFilm(canvas, source, a)
+        val t = fade.value(now)
+        // The film style always shows its film; the calm style only as a window over the page, or matte: its ground
+        // goes as the selected look comes, which stays as every selected button's.
+        if (matte && !edgeOnly) drawMatte(canvas, a * (1f - t))
+        else if (source != null && !edgeOnly && (!calm || (overlay && backdropOn))) drawFilm(canvas, source, a)
         if (flat) {
             // The strip along the screen's edge is the rail's glass (Rail, cards & header).
             val flatColor = if (calm) Glass.railShade.color else FLAT_GLAZE
@@ -240,7 +252,6 @@ class GlassDrawable(
             canvas.drawRect(shape, flatGlaze)
             return
         }
-        val t = fade.value(now)
         if (t < 1f && !focusOnly) drawBake(canvas, focusedLook = false, strength = a * (1f - t))
         if (t > 0f) drawBake(canvas, focusedLook = true, strength = a * t)
         if (fade.running) invalidateSelf()
@@ -298,6 +309,24 @@ class GlassDrawable(
             if (seen && !bd.navigating) bd.onFadeDrawn(this)
         }
         if (seen) bd.onGlassDrawn() else bd.onGlassHidden()
+    }
+
+    /**
+     * The matte's ground ([matte]), at [a] of its strength: the wallpaper's blurred picture for buttons lined up with the
+     * screen, as the rail at rest has it under its tint, or its colour before that picture is made.
+     */
+    private fun drawMatte(canvas: Canvas, a: Float) {
+        if (a <= 0f) return
+        val still = backdrop as? StillGlass
+        if (still == null) {
+            matteGround.alpha = (255 * a).roundToInt()
+            canvas.drawRoundRect(shape, radius, radius, matteGround)
+            return
+        }
+        placeFilm(still)
+        filmPaint.shader = shaderFor(still.frame(GlassBackdrop.Kind.CONTROL))
+        filmPaint.alpha = (255 * a).roundToInt()
+        canvas.drawRoundRect(shape, radius, radius, filmPaint)
     }
 
     /** Its last drawing was where it couldn't be seen: what it shows may be out of date once it comes into view. */
@@ -685,15 +714,23 @@ internal object GlassBakes {
 
     /**
      * Whether [kind]'s plain glass in [variant] has one of the user's layers in it (Settings › Look, [GlassStyle.Shade]):
-     * a window's, over the page or over playback, or a window-shaped surface in the page.
+     * a window's, over the page or over playback, a window-shaped surface in the page, or a page's own button, circle or
+     * pod ([isControl], calm).
      */
-    fun shaded(kind: Glass.Kind, variant: Int): Boolean = isWindow(kind) && variant != EDGE
+    fun shaded(kind: Glass.Kind, variant: Int): Boolean =
+        (isWindow(kind) && variant != EDGE) || (variant == CALM && isControl(kind))
+
+    /** A button (a pill or a main one), a circle, a "more" button or a pod (chip): what a page has besides its windows and rows. */
+    fun isControl(kind: Glass.Kind): Boolean =
+        kind == Glass.Kind.PILL || kind == Glass.Kind.BUTTON || kind == Glass.Kind.CIRCLE || kind == Glass.Kind.MORE_ICON ||
+            kind == Glass.Kind.CHIP
 
     /**
      * The colour layer [kind]'s plain glass in [variant] lays over what shows through it ([GlassStyle.Shade.color]), by
      * which of the three glasses it is: a window over the page App glass's ([PANE]), a window over playback Playback
-     * glass's ([FILM]; both [GlassStyle.paneTint]), and a window-shaped surface in the page itself (Recent channels, the
-     * banner's card: [CALM]) Rail, cards & header's. 0 for the rest, whose drawing has none.
+     * glass's ([FILM]; both [GlassStyle.paneTint]), and a window-shaped surface in the page itself (Recent channels:
+     * [CALM]) and the page's own buttons, circles and pods Rail, cards & header's, as the rail has it. 0 for the rest,
+     * whose drawing has none.
      */
     fun tintOf(kind: Glass.Kind, variant: Int): Int = when {
         !shaded(kind, variant) -> 0
@@ -719,7 +756,7 @@ internal object GlassBakes {
             Glass.Kind.CHIP -> if (calm) CALM_CHIP_SHADOW.reach else CHIP_SHADOW.reach
             // The selected row's glow stays inside the row: no room may be added around it.
             Glass.Kind.ROW, Glass.Kind.CELL, Glass.Kind.CELL_BAR -> 0f
-            Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.MORE_ICON -> when {
+            Glass.Kind.CIRCLE, Glass.Kind.PILL, Glass.Kind.BUTTON, Glass.Kind.MORE_ICON -> when {
                 focused -> max(FOCUS_GLOW.reach, FOCUS_SHADOW.reach)
                 calm -> CALM_CONTROL_SHADOW.reach
                 else -> CONTROL_SHADOW.reach
@@ -737,6 +774,7 @@ internal object GlassBakes {
             Glass.Kind.PANEL -> min(GlassStyle.RADIUS_WINDOW * density, half)
             Glass.Kind.POPUP, Glass.Kind.DIALOG_POPUP -> min(GlassStyle.RADIUS_POPUP * density, half)
             Glass.Kind.CIRCLE, Glass.Kind.MORE_ICON, Glass.Kind.PILL, Glass.Kind.CHIP -> half
+            Glass.Kind.BUTTON -> min(GlassStyle.RADIUS_BUTTON * density, half)
             // A pill while one line high; taller rows (search results) keep soft corners instead of round ends.
             Glass.Kind.ROW -> min(GlassStyle.RADIUS_ROW * density, half)
             // The Search tab's history pods: fully round ends, a pill whatever their height.
@@ -818,7 +856,7 @@ private class Baker(private val density: Float) {
                     // Round ends on a one-line row; a taller one (a search result with its cover) keeps the row's
                     // soft corners, so what's inside never pokes out of the white.
                     val br = min(min(body.width(), body.height()) / 2f, r - margin)
-                    outside(c, pad, w, h, body, br, ROW_GLOW)
+                    // A crisp rim, as the reference photo: no glow round it.
                     focusedBody(c, pad, w, h, body, br)
                 }
             }
@@ -829,7 +867,8 @@ private class Baker(private val density: Float) {
                 crescent(c, rect, r, px(0.75f), GlassStyle.ROW_HIGHLIGHT)
             }
             focused -> {
-                outside(c, pad, w, h, rect, r, FOCUS_SHADOW, FOCUS_GLOW)
+                // Its soft shadow below; the rim stays crisp, with no glow round it (the reference photo).
+                outside(c, pad, w, h, rect, r, FOCUS_SHADOW)
                 focusedBody(c, pad, w, h, rect, r)
             }
             // A window over the page, or over playback (the film style's): its pane.
@@ -842,16 +881,15 @@ private class Baker(private val density: Float) {
     }
 
     /**
-     * Unselected glass in the calm style ([GlassStyle]): a soft shadow outside, then one dark tint (a window-shaped
-     * surface's: Rail, cards & header's colour layer, [windowTint]), a faint light from above, the hairline and the top
-     * highlight. What shows through the tint (the blurred page, or whatever is behind) is drawn under this by
-     * [GlassDrawable], or is simply there.
+     * Unselected glass in the calm style ([GlassStyle]): a soft shadow outside, then one dark tint (Rail, cards & header's
+     * colour layer, [tint], for a window-shaped surface and the page's buttons and pods alike, as the rail has it), a
+     * faint light from above, the hairline and the top highlight. What shows through the tint (the blurred page, or
+     * whatever is behind) is drawn under this by [GlassDrawable], or is simply there.
      */
-    private fun calm(c: Canvas, kind: Glass.Kind, pad: Int, w: Int, h: Int, rect: RectF, r: Float, windowTint: Int) {
+    private fun calm(c: Canvas, kind: Glass.Kind, pad: Int, w: Int, h: Int, rect: RectF, r: Float, tint: Int) {
         val window = GlassBakes.isWindow(kind)
         val chip = kind == Glass.Kind.CHIP
         outside(c, pad, w, h, rect, r, if (window) WINDOW_SHADOW_LAYER else if (chip) CALM_CHIP_SHADOW else CALM_CONTROL_SHADOW)
-        val tint = if (window) windowTint else GlassStyle.CONTROL_TINT
         if (Color.alpha(tint) > 0) fill(c, rect, r, tint)
         val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
         sheen.shader = LinearGradient(
@@ -929,21 +967,24 @@ private class Baker(private val density: Float) {
         crescent(c, rect, r, px(0.75f), RIM_CRESCENT)
     }
 
-    /** The glossy white of a selected control or row, with its inner shade, top highlight and blue ring. */
+    /**
+     * A selected control or row (Icy Mist + Sky Rim, [FocusLook]): the sky rim at the body's edge and the navy band
+     * inside it, then the mist, a gentle frost from top to bottom with its inner shade, its top highlight and its
+     * bright frosted edge.
+     */
     private fun focusedBody(c: Canvas, pad: Int, w: Int, h: Int, body: RectF, r: Float) {
+        fill(c, body, r, FOCUS_BAND)
+        stroke(c, body, r, px(FocusLook.RING_DP), FOCUS_RIM)
+        val mist = RectF()
+        if (!FocusLook.mistBox(body, density, mist)) return
+        val mr = min(FocusLook.mistRadius(r, density), min(mist.width(), mist.height()) / 2f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = css(160f, body, FOCUS_BODY, FOCUS_BODY_STOPS)
-        c.drawRoundRect(body, r, r, paint)
-        val ring = px(2f)
-        // Both inside the ring, or the ring would hide them.
-        val inner = RectF(body).apply { inset(ring, ring) }
-        val ir = max(r - ring, 0f)
-        if (inner.width() > 0f && inner.height() > 0f) {
-            val lifted = RectF(inner).apply { offset(0f, -px(1.5f)) }
-            innerLayer(c, pad, w, h, inner, ir, intArrayOf(FOCUS_SHADE), lifted, ir, px(2f), reach = 0f)
-            crescent(c, inner, ir, px(1f), FOCUS_HIGHLIGHT)
-        }
-        stroke(c, body, r, ring, ACCENT)
+        paint.shader = css(160f, mist, FOCUS_BODY, FOCUS_BODY_STOPS)
+        c.drawRoundRect(mist, mr, mr, paint)
+        val lifted = RectF(mist).apply { offset(0f, -px(1.5f)) }
+        innerLayer(c, pad, w, h, mist, mr, intArrayOf(FOCUS_SHADE), lifted, mr, px(2f), reach = 0f)
+        crescent(c, mist, mr, px(1f), FOCUS_HIGHLIGHT)
+        stroke(c, mist, mr, px(FocusLook.SHINE_DP), FOCUS_SHINE)
     }
 
     /**
@@ -1152,10 +1193,11 @@ private val WINDOW_SHADOW_LAYER = Shadow(GlassStyle.WINDOW_SHADOW, GlassStyle.WI
 // The calm style's (the app's own screens'), from the shared style.
 private val CALM_CONTROL_SHADOW = Shadow(GlassStyle.CONTROL_SHADOW, GlassStyle.CONTROL_SHADOW_DY, GlassStyle.CONTROL_SHADOW_BLUR)
 private val CALM_CHIP_SHADOW = Shadow(GlassStyle.CHIP_SHADOW, GlassStyle.CHIP_SHADOW_DY, GlassStyle.CHIP_SHADOW_BLUR)
-// Small and faint: the controls sit just under the time, which a big blue haze would cover.
-private val FOCUS_GLOW = Shadow(0x663D8BFF, 0f, 5f)
+// Small and faint: the controls sit just under the time, which a big blue haze would cover. The glow's reach still sets
+// the room a selected control's drawing has round it ([GlassBakes.pad]), so nothing laid out moves; the rim is crisp
+// now (Icy Mist + Sky Rim's reference photo), so only the shadow is drawn there.
+private val FOCUS_GLOW = Shadow(0x6686B8EC, 0f, 5f)
 private val FOCUS_SHADOW = Shadow(0x59000000, 5f, 7f)
-private val ROW_GLOW = Shadow(0x593D8BFF, 0f, 2f)
 private val TOGGLE_GLOW = Shadow(0x803D8BFF.toInt(), 0f, 3f)
 
 /** A flat strip's glaze, evenly. */
@@ -1169,11 +1211,18 @@ private val RIM_STOPS = floatArrayOf(0f, 0.3f, 0.5f, 0.85f, 1f)
 private val RIM_CRESCENT = 0x73FFFFFF
 
 
-private val FOCUS_BODY = intArrayOf(0xFAFFFFFF.toInt(), 0xF0F2F5FF.toInt(), 0xE6DCE6FF.toInt())
+/**
+ * Icy Mist (R.color.focus_fill at its middle): near-white ice at the top to a deeper frost at the bottom. Opaque, as the
+ * reference photo's: the band under it never shows through.
+ */
+private val FOCUS_BODY = intArrayOf(0xFFEEF5FF.toInt(), 0xFFDFEBFA.toInt(), 0xFFCCDDF4.toInt())
 private val FOCUS_BODY_STOPS = floatArrayOf(0f, 0.55f, 1f)
 private val FOCUS_HIGHLIGHT = 0xFFFFFFFF.toInt()
-private val FOCUS_SHADE = 0x333D8BFF
-private val ACCENT = 0xFF3D8BFF.toInt()
+private val FOCUS_SHADE = 0x3386B8EC
+/** Sky Rim, the navy band inside it and the mist's bright edge (R.color.focus_rim, focus_band, focus_shine). */
+private val FOCUS_RIM = 0xFF86B8EC.toInt()
+private val FOCUS_BAND = 0xFF1B2F4B.toInt()
+private val FOCUS_SHINE = 0xFFF4F9FF.toInt()
 
 private val TOGGLE_ON = intArrayOf(0xFF5C9DFF.toInt(), 0xFF3D8BFF.toInt(), 0xFF2F78EE.toInt())
 private val TOGGLE_ON_STOPS = floatArrayOf(0f, 0.5f, 1f)

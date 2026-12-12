@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icy Mist + Sky Rim on a round button (as focus_pill.xml): sky rim, navy band, then the mist with its bright edge. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/focus_band" />
+            <stroke android:width="@dimen/focus_ring" android:color="@color/focus_rim" />
+        </shape>
+    </item>
+    <item
+        android:bottom="@dimen/focus_inset"
+        android:left="@dimen/focus_inset"
+        android:right="@dimen/focus_inset"
+        android:top="@dimen/focus_inset">
+        <shape android:shape="oval">
+            <solid android:color="@color/focus_fill" />
+            <stroke android:width="@dimen/focus_shine" android:color="@color/focus_shine" />
+        </shape>
+    </item>
+</layer-list>

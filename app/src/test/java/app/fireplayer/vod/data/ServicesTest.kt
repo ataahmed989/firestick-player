@@ -292,10 +292,11 @@ class ServicesTest {
     }
 
     @Test
-    fun huluNetflixPrimeVideoHboMaxAndAppleTvStartOnTheBannersDetailsDisneyPlusInItsRows() {
-        val details = Service.entries.filter { Services.startsOnDetails(it) }.toSet()
-        assertEquals(setOf(Service.HULU, Service.NETFLIX, Service.PRIME_VIDEO, Service.HBO_MAX, Service.APPLE_TV), details)
-        // Disney+'s studio cards stay first.
-        assertFalse(Services.startsOnDetails(Service.DISNEY))
+    fun huluNetflixPrimeVideoHboMaxAppleTvAndTheStudiosStartOnTheBannersWatchNowDisneyPlusInItsRows() {
+        val banner = Service.entries.filter { Services.startsOnBanner(it, studio = null) }.toSet()
+        assertEquals(setOf(Service.HULU, Service.NETFLIX, Service.PRIME_VIDEO, Service.HBO_MAX, Service.APPLE_TV), banner)
+        // Disney+'s studio cards stay first; each studio's own page (Marvel, Pixar, ...) starts on its banner.
+        assertFalse(Services.startsOnBanner(Service.DISNEY, studio = null))
+        for (brand in Brand.entries) assertTrue(brand.name, Services.startsOnBanner(Service.DISNEY, studio = brand))
     }
 }

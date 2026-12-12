@@ -77,8 +77,12 @@ class SettingsCategoryTest {
             "Preferred bitrate",
             // Multiview: how many pictures at most, and how 3 or 4 open.
             "Multiview pictures", "Multiview with 3 or 4",
-            // Picture-in-picture: the live picture on Home and Search, and whether it starts with its sound.
-            "Keep live TV playing on Home and Search", "Start with sound",
+            // Picture-in-picture: the live picture on every page but Live TV ("...on Home and Search" until 2026-12-11),
+            // and whether it starts with its sound.
+            "Keep live TV playing on other pages", "Start with sound",
+            // ...and whether Home, Movies and TV Shows have Recent channels at their top right, on by default ("Live TV
+            // on Home" until 2026-12-11, when the picture went to every page).
+            "Recent channels on Home, Movies and TV Shows",
             // Settings › Rows: the order of Home's streaming services, and the rail's service shortcuts.
             "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut",
             // Look: the three glasses, each a dropdown of its Tint and Dimness, the row that keeps their changes, and
@@ -88,6 +92,8 @@ class SettingsCategoryTest {
             "Start with", "Manage profiles",
             // App: what the update installed brought.
             "What's new",
+            // App: each profile's Simple / Advanced Mode.
+            "Simple / Advanced Mode",
         )
         val kept = before.map { renamed[it] ?: it }
         val now = SettingsCategory.entries.flatMap { it.settings }.toSet()
@@ -115,7 +121,7 @@ class SettingsCategoryTest {
         assertEquals(SettingsCategory.THIS_TV, where("Best for this TV"))
         assertEquals(SettingsCategory.HOME_HEADER, where(SettingsCategory.HOME_HEADER_MATCH))
         assertEquals(SettingsCategory.HOME_HEADER, where(SettingsCategory.HOME_HEADER_TIME))
-        assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Keep live TV playing on Home and Search"))
+        assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Keep live TV playing on other pages"))
         assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Start with sound"))
     }
 
@@ -130,11 +136,20 @@ class SettingsCategoryTest {
         assertEquals(listOf(8, 8), SettingsCategory.inColumns((1..16).toList(), 2).map { it.size })
     }
 
+    @Test fun simpleModesSettingsTabStillTakesTwoEvenColumns() {
+        // Simple Mode leaves out TiviMate titles and Open a link: fourteen rows, two columns of seven.
+        val rows = SettingsCategory.entries.count { ModeRules.showsCategory(simple = true, category = it) } +
+            (if (ModeRules.showsOpenLink(true)) 1 else 0)
+        assertEquals(14, rows)
+        assertEquals(2, columns(rows, 540))
+        assertEquals(listOf(7, 7), SettingsCategory.inColumns((1..rows).toList(), 2).map { it.size })
+    }
+
     @Test fun profilesSitJustBeforeAppWithTheirOwnIcon() {
         val all = SettingsCategory.entries
         assertEquals(all.indexOf(SettingsCategory.APP) - 1, all.indexOf(SettingsCategory.PROFILES))
         assertEquals(listOf("Start with", "Manage profiles"), SettingsCategory.PROFILES.settings)
-        assertEquals(listOf("Check for updates", "What's new"), SettingsCategory.APP.settings)
+        assertEquals(listOf(ModeRules.LABEL, "Check for updates", "What's new"), SettingsCategory.APP.settings)
         assertEquals(1, all.count { it.icon == SettingsCategory.PROFILES.icon })
         assertEquals(all.size, all.map { it.title }.toSet().size)
     }

@@ -141,12 +141,36 @@ internal object VodSizes {
     const val HOME_BACKDROP_ASPECT = 16f / 9f
     const val HEADER_ART_INSET = 1f
     /**
-     * My List: its banner holds still, and its rows scroll under it from [fixedRowsTop] to the screen's bottom. So it's
-     * as tall as leaves a row of posters whole under it (the row's title, the chosen poster grown and its ring), and it
-     * has no buttons (it shows the chosen poster's title).
+     * My List: its banner holds still, and its rows scroll under it from [fixedRowsTop] to the screen's bottom. It has
+     * no buttons (it shows the chosen poster's title and facts), and its words end well inside it.
      */
     const val MY_LIST_HEADER_H = 186f
-    fun fixedRowsTop(): Float = VIEWPORT_TOP + MY_LIST_HEADER_H + HEADER_GAP
+
+    /**
+     * My List's rows' top, with the live picture or without it: as high as leaves the chosen row whole on screen, its
+     * chosen poster's title under it too ([rowShownH]), which takes the rows a little into the banner's bare bottom,
+     * under its words (the user's request of 2026-12-11). The live picture's window, taller than the banner, has them
+     * cut round it ([rowsCutRoundPip]).
+     */
+    fun fixedRowsTop(): Float = kotlin.math.floor(SCREEN_H - rowShownH(RowStyle.POSTER, header = true, large = true))
+
+    /**
+     * Whether a page's rows are drawn round the live picture's place: once they've scrolled up to it, and on My List,
+     * whose rows reach beside it where they rest ([fixedRowsTop]).
+     */
+    fun rowsCutRoundPip(myList: Boolean, scrolled: Boolean): Boolean = myList || scrolled
+
+    /**
+     * Rows cut round the live picture ([rowsCutRoundPip]) are drawn in plain rectangles, which the graphics chip clips
+     * for nothing (left of it the whole height, below it the rest of the width), but for two thin bands across its
+     * columns, where they meet its rounded corners and take its shape (which it pays for at every spot it covers):
+     * the band over its bottom corners starts here (the viewport's px, whole ones, the picture's [bottom] too)...
+     */
+    fun pipLowBandTop(bottom: Float, radius: Float): Float = kotlin.math.floor(bottom - radius).coerceAtLeast(0f)
+
+    /** ...and the band from the viewport's top past its top corners ends here: none when this isn't below 0. */
+    fun pipHighBandBottom(top: Float, radius: Float, lowTop: Float): Float =
+        kotlin.math.ceil(top + radius).coerceAtMost(lowTop)
 
     // The Search tab: its bar (the Settings tab's row, [PageRow]) where the header would be, the round trash button
     // beside it (the title page's round buttons, at the bar's height), the history list under it (Settings rows too),
@@ -201,6 +225,14 @@ internal object VodSizes {
     const val SEARCH_PIP_GAP = 24f
     /** Page-local left of Search's picture: right-aligned at the page's right margin. */
     fun searchPipX(): Float = SCREEN_W - RAIL - RIGHT_MARGIN - SEARCH_PIP_W
+
+    /**
+     * The Settings tab: its columns' left edge in the pages' frame, and in two columns their width and the gap between,
+     * so the second ends clear of the live picture at Search's spot ([searchPipX]; 232 dp since 2026-12-11, 240 before).
+     */
+    const val SETTINGS_X = 40f
+    const val SETTINGS_COLUMN_W = 232f
+    const val SETTINGS_COLUMN_GAP = 16f
     /**
      * Where Search's results start (screen y): under the bar ([searchListTop]), or with the live picture there ([pip])
      * [SEARCH_GAP] under the picture. The history and "Searching…" stay under the bar, beside the picture.
@@ -266,6 +298,14 @@ internal object VodSizes {
 
     /** The clock's fixed width beside the page's name, and the gap before it. */
     const val CLOCK_W = 300f
+    /**
+     * The clock's pill floating at the top right of every page: its height, its top, the room each side of the time,
+     * and the widest time it shows (its fixed width, so a new minute only redraws it).
+     */
+    const val CLOCK_PILL_H = 26f
+    const val CLOCK_PILL_TOP = 10f
+    const val CLOCK_PILL_PAD_X = 12f
+    const val CLOCK_WIDEST = "Wed, Sep 28 · 12:59 PM"
     const val CLOCK_GAP = 14f
 
     // The banner's words (tuning round 1): at the top left the title's box (its logo, or its name where it has none),
@@ -279,15 +319,18 @@ internal object VodSizes {
     const val HOME_HEADER_X = PAGE_X - HEADER_INSET
     const val HOME_HEADER_SCREEN_X = RAIL + HOME_HEADER_X
     const val HEADER_TOP = 24f
-    /** The title's box: the logo stands in it at the left and bottom (its visible part), or the name does. */
-    const val HEADER_TITLE_H = 52f
+    /**
+     * The title's box: the logo stands in it at the left and bottom (its visible part), or the name does. Larger since
+     * 2026-12-11 (the user's request; 52 dp before), still under a service's logo at the page's top left.
+     */
+    const val HEADER_TITLE_H = 66f
     /** The name on one line; one too wide for the column at that size, on up to two lines of the smaller size. */
-    const val HEADER_TITLE_SP = 28f
-    const val HEADER_TITLE_LONG_SP = 21f
+    const val HEADER_TITLE_SP = 34f
+    const val HEADER_TITLE_LONG_SP = 26f
     const val HEADER_TITLE_LINES = 2
-    /** The logo: at most this share of the column, and never wider than this (205 dp on Home, 240 on the wide cards). */
-    const val HEADER_LOGO_SHARE = 0.7f
-    const val HEADER_LOGO_MAX = 240f
+    /** The logo: at most this share of the column, and never wider than this (220 dp on Home, 300 on the wide cards). */
+    const val HEADER_LOGO_SHARE = 0.75f
+    const val HEADER_LOGO_MAX = 300f
     /**
      * A logo is decoded with this many times its box (logos come with wide empty margins), then cut to its visible part
      * and kept no larger than it's shown (image thread), so one in memory is at most the box's pixels.
@@ -304,8 +347,20 @@ internal object VodSizes {
     const val HEADER_STORY_MAX = 400f
     const val HEADER_CLEAR = 172f
     const val HEADER_STORY_LINES = 2
-    const val HEADER_FACTS_GAP = 7f
-    const val HEADER_STORY_GAP = 5f
+    /**
+     * 4 dp between the title's box and the pods, and between the pods and the story (the line of facts had 7 and 5):
+     * the pods' capsules bring their own room, and the words' block stays no taller than it was, so it still moves
+     * clear of a first row of posters' cut ([headerWordsShift]).
+     */
+    const val HEADER_FACTS_GAP = 4f
+    /**
+     * The banner's facts as rounded info pods under the title ([app.fireplayer.ui.InfoPods], as the title page's, a
+     * size smaller as the banner's words are): 20 dp tall, 12 sp words in the body text's colour (a rating's star in it
+     * too), 9 dp from the pods' round ends, 6 dp apart; the star 11 dp across, 3 dp from its number.
+     */
+    const val HEADER_PODS_H = 20f
+    val HEADER_PODS = app.fireplayer.ui.InfoPods.Spec(TextStyle(12f), height = HEADER_PODS_H, pad = 9f, gap = 6f, star = 11f, starGap = 3f)
+    const val HEADER_STORY_GAP = 4f
     /** The banner's Watch now and Details, at the bottom left: this far up, this tall, and their pill's own sizes. */
     const val HEADER_BUTTONS_BOTTOM = 24f
     const val HEADER_BUTTON_H = 34f
@@ -462,6 +517,10 @@ internal object VodSizes {
      * ([HEADER_SHADE_ALPHAS]).
      */
     const val BANNER_FADE_LEFT_TO = 0.40f
+    /** The borderless banner's picture eased to clear over its last 30% of height (it melts into the page). */
+    const val BANNER_FADE_BOTTOM = 0.30f
+    /** ...and over its last 12% of width beside Home's window (Recent channels or the live picture). */
+    const val BANNER_FADE_RIGHT = 0.12f
     /**
      * The banner's shading, drawn over the picture in the glass style's window colour, in two layers that both ease out
      * to nothing (no flat rectangle, no line where either ends):
@@ -487,6 +546,67 @@ internal object VodSizes {
     val HEADER_SHADE_ALPHAS: IntArray = IntArray(HEADER_SHADE_STEPS + 1) { headerShadeAlpha(it / HEADER_SHADE_STEPS.toFloat()) }
     const val HEADER_SHADE_BOTTOM_FROM = 0.68f
     val HEADER_SHADE_BOTTOM_ALPHAS = intArrayOf(0x00, 0x0D, 0x29, 0x4D)
+
+    /**
+     * Home's, Movies' and TV Shows' banner picture is the page's hero, as the owner's concept art has it: 16:9 at the
+     * screen's width from its top ([HERO_FRAME_W] x [HERO_FRAME_H]), decoded at the title page's size (its top
+     * [ART_BAND], [TITLE_ART_W] x [TITLE_ART_H] px) with its own fade baked in once: clear at the page's left edge to
+     * whole at [HERO_FADE_LEFT_TO] of its width ([heroAlphaAcross]), so it's seen dimly behind the words and whole past
+     * them, and whole down to [HERO_FADE_BOTTOM_FROM] of its height, clear at [HERO_FADE_BOTTOM_TO] ([heroH]), as the
+     * first row's cards start. It lies behind the page's rows and Home's window (Recent channels, or the live picture,
+     * whose window keeps its size), and the banner's shading darkens it round the words as before.
+     */
+    const val HERO_FRAME_W = SCREEN_W
+    const val HERO_FRAME_H = SCREEN_W * 9f / 16f
+    const val HERO_FADE_LEFT_FROM = RAIL / SCREEN_W
+    const val HERO_FADE_LEFT_TO = 0.5f
+    const val HERO_FADE_BOTTOM_FROM = 0.4f
+    const val HERO_FADE_BOTTOM_TO = 0.6f
+    /** Beside Recent channels the hero's frame starts this far right of the screen's left edge: its middle at 540 dp. */
+    const val HERO_SHIFT_RECENT = 60f
+
+    /** The hero's height from the screen's top, dp (324): where its baked fade has cleared. */
+    fun heroH(): Float = HERO_FRAME_H * HERO_FADE_BOTTOM_TO
+
+    /**
+     * How far right of the screen's left edge the hero's frame starts, dp ([pip]: the top right from its own layout
+     * (0) to the live picture's (1)). Without a window, the title page's [TITLE_ART_SHIFT], so a title opened from it
+     * has its picture where it was; beside Recent channels [HERO_SHIFT_RECENT], its middle between the words and the
+     * window; beside the live picture (on any page) none, its middle at the screen's centre, between the words and the
+     * picture's window. Never left of the screen's edge, so the frame always reaches the right edge.
+     */
+    fun heroShift(window: Boolean, pip: Float = 0f): Float = mix(if (window) HERO_SHIFT_RECENT else TITLE_ART_SHIFT, 0f, pip)
+
+    /** The hero's strength (0..1) [x] dp from the screen's left edge, its frame [shift] dp right: its baked left fade. */
+    fun heroAlphaAcross(x: Float, shift: Float): Float =
+        fadeEased(((x - shift) / HERO_FRAME_W - HERO_FADE_LEFT_FROM) / (HERO_FADE_LEFT_TO - HERO_FADE_LEFT_FROM))
+
+    /** The hero's strength (0..1) [y] dp down from the screen's top: its baked bottom fade. */
+    fun heroAlphaDown(y: Float): Float =
+        (1f - (y / HERO_FRAME_H - HERO_FADE_BOTTOM_FROM) / (HERO_FADE_BOTTOM_TO - HERO_FADE_BOTTOM_FROM)).coerceIn(0f, 1f)
+
+    /** The baked fades' easing ([FADE_ALPHAS] at [FADE_STOPS], straight between): the strength [s] of the way along. */
+    fun fadeEased(s: Float): Float {
+        val c = s.coerceIn(0f, 1f)
+        for (i in 1 until FADE_STOPS.size) {
+            if (c <= FADE_STOPS[i]) {
+                val f = (c - FADE_STOPS[i - 1]) / (FADE_STOPS[i] - FADE_STOPS[i - 1])
+                return (FADE_ALPHAS[i - 1] + (FADE_ALPHAS[i] - FADE_ALPHAS[i - 1]) * f) / 255f
+            }
+        }
+        return 1f
+    }
+
+    /**
+     * A backdrop with its fades baked in crossfading to the next ([f] of the way): the one before stays nearly whole
+     * and goes over the last part, so the page shows through by at most 8% between the two (a plain crossfade, the one
+     * before fading out as the next fades in, shows it through by a quarter at its middle).
+     */
+    fun artBeforeAlpha(f: Float): Float {
+        val c = f.coerceIn(0f, 1f)
+        val c2 = c * c
+        return 1f - c2 * c2
+    }
 
     // ---- Text styles (one place; Tokens.label makes the views) ----
 
@@ -526,7 +646,8 @@ internal object VodSizes {
     // ---- The title page (Design-References/redesign-2026-11-19: concept 3 without its Episodes button) ----
 
     /** The text block: the title box, the facts row and its callout, the story, the source line (fixed, so words only redraw). */
-    const val TITLE_TOP = 30f
+    /** 6 dp higher than it was, so the story's third line costs the stage under it only 12 dp. */
+    const val TITLE_TOP = 24f
     const val TITLE_BOX_W = 560f
     const val TITLE_BOX_H = 84f
     /** The logo fits inside this box (left and bottom aligned in the title box); decoded at most this size, px. */
@@ -549,9 +670,13 @@ internal object VodSizes {
     const val CALLOUT_PAD = 9f
     const val CALLOUT_GAP = 10f
     const val STORY_GAP = 6f
-    const val STORY_LINES = 2
-    /** The story's measure: about 80 letters a line, clear of the picture's subject. */
-    const val TITLE_TEXT_W = 480f
+    /** Three lines, as the owner's concept art's summary (a longer story ends in "…" on the third). */
+    const val STORY_LINES = 3
+    /**
+     * The story's measure: about 73 letters a line, mostly over the backdrop's solid side ([TITLE_FADE_LEFT_FROM]): its
+     * lines end where the picture has come about half way in.
+     */
+    const val TITLE_TEXT_W = 460f
     /**
      * The source line: one compact line set apart from the story (a wider gap than between the story's lines and the
      * facts), smaller and quieter than it: the pods' second-line grey ([POD_META]'s).
@@ -559,7 +684,7 @@ internal object VodSizes {
     const val SOURCE_GAP = 10f
     val SOURCE = TextStyle(11f, Weight.REGULAR, Ink.OWN, 0xFFA9B1BA.toInt())
     /** The text block's height (its lines, and about 8 dp under the source line), and the gap under it. */
-    const val TITLE_HEADER_H = 216f
+    const val TITLE_HEADER_H = 228f
     const val TITLE_HEADER_GAP = 0f
 
     // Sources: the window opened from the title page's Sources pill and the player, in the wide settings window (0.44 of
@@ -577,17 +702,20 @@ internal object VodSizes {
     // The stage under the text block: the action column on the left; right of it a show's season dropdown, the
     // "Episodes" heading and the episode pods, or a film's More Like This.
     /**
-     * The action column: Play / Resume, Play from beginning and Sources (pills as wide as it), then (+) and (⋯). As wide
-     * as its widest words need at the buttons' size ("Play from beginning", "Resume · 1h 52m left") beside the icon,
-     * with 16 dp or more left at each end ([pillTextW]); words wider than that have a shorter form
-     * ([TitleRules.Play.compact]), so nothing is cut.
+     * The action column, as the owner's concept art has it: Play / Resume (a rounded box, [MAIN_BUTTON_H]), Play from
+     * beginning and Sources (pills), all as wide as the column, then (+) and (⋯). As wide for its words as the concept's
+     * (its "Play from beginning" about half its pill's width); words wider than the room ([pillTextW]) have a shorter
+     * form ([TitleRules.Play.compact]), so nothing is cut.
      */
-    const val ACTIONS_W = 176f
+    const val ACTIONS_W = 224f
     /**
-     * A button's height and the gap between two (the cards' gap): four rows of the column (with a resume point) are
-     * exactly as tall as an episode pod beside them, 4 x 39.5 + 3 x 14 = 200 ([podH]); whole pixels on the TV (79, 28).
+     * A pill's (and a circle's) height and the gap between two (the cards' gap): with the main button, four rows of the
+     * column (with a resume point) are exactly as tall as an episode pod beside them, 50 + 3 x 36 + 3 x 14 = 200
+     * ([podH]); whole pixels on the TV (72, 100, 28).
      */
-    const val BUTTON_H = 39.5f
+    const val BUTTON_H = 36f
+    /** Play / Resume: taller than the pills (the concept's about 1.4 times), its words over its progress line. */
+    const val MAIN_BUTTON_H = 50f
     const val BUTTON_GAP = GAP
     /** A button's words: one style for every pill (the banner's too). */
     val BUTTON = TextStyle(13f, Weight.SEMIBOLD)
@@ -595,20 +723,20 @@ internal object VodSizes {
     val BUTTON_LONG = TextStyle(11.5f, Weight.SEMIBOLD)
     /** The side padding of a pill as wide as its words (the banner's Watch now and Details): about half its height. */
     const val BUTTON_PAD = 18f
-    /** A column pill's words are centred in it and never come nearer to its ends than this. */
-    const val ACTIONS_PAD = 12f
+    /** A column button's icon and words start this far in from its left end (the concept's), and its words end as far from its right. */
+    const val ACTIONS_PAD = 16f
     /** A pill's icon (one size: Play, Play from beginning, Sources; the banner's Watch now) and the gap to its words. */
     const val BUTTON_ICON = 14f
-    const val BUTTON_ICON_GAP = 7f
+    const val BUTTON_ICON_GAP = 9f
     const val CIRCLE_ICON = 18f
     /**
-     * A resuming pill's progress line: its height, how far it is above the pill's bottom (the words' line then has
-     * about as much room under it as the line has under itself), and from the pill's ends (in the pill's straight
-     * part: its ends are round, half its height in radius).
+     * The main button's progress line (Resume, or a wait): its height, how far it is above the button's bottom and from
+     * its ends (level with the icon), and how far the icon and words rise over it, as the concept has them.
      */
-    const val PILL_PROGRESS_H = 2f
-    const val PILL_PROGRESS_BOTTOM = 5f
-    const val PILL_PROGRESS_SIDE = 20f
+    const val MAIN_PROGRESS_H = 3f
+    const val MAIN_PROGRESS_BOTTOM = 14f
+    const val MAIN_PROGRESS_SIDE = ACTIONS_PAD
+    const val MAIN_WORDS_LIFT = 5f
     /** The circles' names hang under them while one is chosen: their room under the column. */
     const val CIRCLE_NAME_ROOM = 20f
     /** From the column to what's right of it. */
@@ -676,15 +804,35 @@ internal object VodSizes {
 
     /** Gliding up on a show keeps the season dropdown's row this far from the top (no cut line of text above it). */
     const val GLIDE_KEEP_TOP = 14f
-    /** The backdrop: decoded at half the screen (px), the preview smaller; its crossfade. */
-    const val TITLE_ART_W = 960
-    const val TITLE_ART_H = 540
+    /**
+     * The backdrop (the title page's, and Home's, Movies' and TV Shows' hero): a 16:9 frame at the screen's width, of
+     * which only the top [ART_BAND] is ever seen (both bottom fades have cleared there, [TITLE_FADE_BOTTOM_TO],
+     * [HERO_FADE_BOTTOM_TO]), so only that band is decoded: [TITLE_ART_W] px across, two thirds of the screen's pixels
+     * (drawn 1.5 times its size: sharper than half, without decoding or keeping a whole screen's), [TITLE_ART_H] tall
+     * of the frame's [TITLE_ART_FRAME_H]; its fades baked in as shares of the band ([inBand]). The preview the same,
+     * smaller. The crossfade.
+     */
+    const val ART_BAND = 0.6f
+    const val TITLE_ART_W = 1280
+    const val TITLE_ART_FRAME_H = 720
+    const val TITLE_ART_H = 432
     const val TITLE_PREVIEW_W = 320
-    const val TITLE_PREVIEW_H = 180
+    const val TITLE_PREVIEW_FRAME_H = 180
+    const val TITLE_PREVIEW_H = 108
+
+    /** A share [frameShare] of the backdrop's whole frame's height, as a share of its band's ([ART_BAND]). */
+    fun inBand(frameShare: Float): Float = frameShare / ART_BAND
     const val TITLE_ART_FADE_MS = Tokens.FADE_MS
-    /** The baked fade (fractions of the backdrop): clear → solid from the left, solid → clear towards the bottom. */
-    const val TITLE_FADE_LEFT_FROM = 0.15f
-    const val TITLE_FADE_LEFT_TO = 0.70f
+    /**
+     * The baked fade (fractions of the backdrop): clear → solid from the left, solid → clear towards the bottom. The
+     * title page draws it [TITLE_ART_SHIFT] right of the screen's left edge, so the text block stands on the dark side
+     * (clear to 380 dp, half in at about the story's right end, whole from 716 dp) and the picture's middle (620 dp) is
+     * about 80% in, as the owner's concept art has its art on the right.
+     */
+    const val TITLE_FADE_LEFT_FROM = 0.25f
+    const val TITLE_FADE_LEFT_TO = 0.60f
+    /** How far right of the screen's left edge the title page draws its backdrop (its right part then off screen), dp. */
+    const val TITLE_ART_SHIFT = 140f
     const val TITLE_FADE_BOTTOM_FROM = 0.36f
     const val TITLE_FADE_BOTTOM_TO = 0.60f
     /** The logo is used if it's ready this soon after opening; otherwise the name, for the whole visit. */
@@ -978,6 +1126,46 @@ internal object VodSizes {
     fun windowW(pip: Boolean): Float = if (pip) PIP_WINDOW_W else WINDOW_W
     /** Home's banner beside Recent channels (560 dp) or beside the live picture's window (445). */
     fun homeHeaderW(pip: Boolean): Float = SCREEN_W - HOME_HEADER_SCREEN_X - RIGHT_MARGIN - WINDOW_GAP - windowW(pip)
+
+    /**
+     * A banner starting at [headerX] (page-local) narrowed beside the live picture: ending where Home's does, the
+     * [WINDOW_GAP] from the picture's window (445 dp on Home, 421 on the pages whose banner is at the content's left).
+     */
+    fun pipHeaderW(headerX: Float): Float = homeHeaderRight(1f) - headerX
+
+    /**
+     * My List's, a service's and a studio's banner (no Continue Watching row right under it) keeps its whole width
+     * under the live picture (the user's request of 2026-12-11), the picture's window over its right part where it
+     * always is ([windowX] (pip)): its words end clear of the window, its dots move left of it ([pipOverDotsX]), the
+     * hero's middle moves to the screen's centre ([heroShift]) and the hero darkens towards the window
+     * ([pipOverShade]). Home's, Movies' and TV Shows' banners narrow beside it as before ([pipHeaderW]). The
+     * window's left edge, dp from the left edge of such a banner starting at [headerX] (page-local).
+     */
+    fun pipOverAt(headerX: Float): Float = windowX(pip = true) - headerX
+
+    /** The dots' box in a banner whose live picture's window starts [windowAt] dp from its left: [HEADER_INSET] left of it. */
+    fun pipOverDotsX(windowAt: Float): Float = windowAt - HEADER_INSET - DOTS_W
+
+    /**
+     * The hero's darkening towards the live picture's window over the banner ([pipOverAt]): none [PIP_SHADE_BEFORE]
+     * left of the window's left edge, whole [PIP_SHADE_INTO] inside it and on to the screen's right edge, eased both
+     * ways; at its whole, the shade's own strength ([HEADER_SHADE_MAX]). It starts before the window, so the picture
+     * melts into the dark there rather than meeting the window's edge, and leaves the hero's middle clear.
+     */
+    const val PIP_SHADE_BEFORE = 48f
+    const val PIP_SHADE_INTO = 48f
+
+    /** [pipOverShade]'s share (0..1) [x] dp right of the window's left edge (left of it below 0). */
+    fun pipOverShade(x: Float): Float {
+        val s = ((x + PIP_SHADE_BEFORE) / (PIP_SHADE_BEFORE + PIP_SHADE_INTO)).coerceIn(0f, 1f)
+        return s * s * (3f - 2f * s)
+    }
+
+    /** [pipOverShade] as its gradient draws it: alphas (0..255) in even steps across it. */
+    const val PIP_SHADE_STEPS = 8
+    val PIP_SHADE_ALPHAS: IntArray = IntArray(PIP_SHADE_STEPS + 1) {
+        (HEADER_SHADE_MAX * pipOverShade(-PIP_SHADE_BEFORE + (PIP_SHADE_BEFORE + PIP_SHADE_INTO) * it / PIP_SHADE_STEPS)).roundToInt()
+    }
     /** The window's left edge (page-local): [WINDOW_GAP] past the banner. Its right edge is the same either way. */
     fun windowX(pip: Boolean): Float = HOME_HEADER_X + homeHeaderW(pip) + WINDOW_GAP
 
@@ -1026,7 +1214,8 @@ internal object VodSizes {
 
     /**
      * The room a banner's logo has across (its box is [HEADER_TITLE_H] tall). Beside the live picture it's Home's own
-     * (205 dp, inside the 249 dp words): the logo isn't decoded again as the picture comes and goes.
+     * (220 dp, inside the 249 dp words, or 225 on the other pages): Home's isn't decoded again as the picture comes and
+     * goes, and the wider pages' is drawn smaller ([HeaderTitle.fitTo]).
      */
     fun headerLogoW(cardW: Float): Float =
         if (beside(cardW)) headerLogoW(homeHeaderW()) else min(storyW(cardW) * HEADER_LOGO_SHARE, HEADER_LOGO_MAX)
@@ -1040,8 +1229,8 @@ internal object VodSizes {
     /** The story's box: its lines with their gaps (Figtree's line is 1.2 x its size). */
     fun headerStoryH(): Float = HEADER_STORY_LINES * (STORY.lineSp + STORY.lineGap)
 
-    /** The words' block: the title's box, the facts line and the story, with the gaps between. */
-    fun headerWordsH(): Float = HEADER_TITLE_H + HEADER_FACTS_GAP + FACTS.lineSp + HEADER_STORY_GAP + headerStoryH()
+    /** The words' block: the title's box, the facts' pods and the story, with the gaps between. */
+    fun headerWordsH(): Float = HEADER_TITLE_H + HEADER_FACTS_GAP + HEADER_PODS_H + HEADER_STORY_GAP + headerStoryH()
 
     /** Where the words end (the story's last line), down from the card's top. */
     fun headerWordsEnd(): Float = HEADER_TOP + headerWordsH()
@@ -1066,6 +1255,33 @@ internal object VodSizes {
     fun headerWordsAlpha(hidden: Float): Float =
         ((HEADER_TOP + headerWordsShift(hidden) - hidden) / HEADER_TOP_KEEP).coerceIn(0f, 1f)
 
+    /**
+     * The banners of the pages that open on them (a service's but Disney+'s, a Disney+ studio's:
+     * [app.fireplayer.vod.data.Services.startsOnBanner]) keep their title while a first row of posters lifts the page
+     * (the user's request of 2026-12-11): the title's box goes on down, past the words' [headerWordsShift], to stay
+     * [HEADER_TOP_KEEP] under the cut (still on the screen), never closer than [HEADER_WORDS_MIN_GAP] to the buttons.
+     * How much further, dp.
+     */
+    fun headerTitleShift(hidden: Float): Float {
+        val top = HEADER_TOP + headerWordsShift(hidden)
+        val most = (headerButtonsTop() - HEADER_WORDS_MIN_GAP - HEADER_TITLE_H - top).coerceAtLeast(0f)
+        return (hidden + HEADER_TOP_KEEP - top).coerceIn(0f, most)
+    }
+
+    /** How much of a kept title ([headerTitleShift]) shows: all of it until it can go no lower, then it fades as the cut comes. */
+    fun headerTitleAlpha(hidden: Float): Float =
+        ((HEADER_TOP + headerWordsShift(hidden) + headerTitleShift(hidden) - hidden) / HEADER_TOP_KEEP).coerceIn(0f, 1f)
+
+    /**
+     * How much of the facts and story shows under a kept title ([headerTitleShift]): they fade out from where the words
+     * begin to move, gone by the time the title's box comes down onto the pods ([HEADER_FACTS_GAP] under it).
+     */
+    fun headerDetailsAlpha(hidden: Float): Float {
+        val from = HEADER_TOP - HEADER_TOP_KEEP
+        val gone = from + headerWordsShift(Float.MAX_VALUE) + HEADER_FACTS_GAP
+        return ((gone - hidden) / (gone - from)).coerceIn(0f, 1f)
+    }
+
     /** The banner's name: [HEADER_TITLE_SP], or [HEADER_TITLE_LONG_SP] for a name [measured] wider than [room] at that size. */
     fun headerTitleSp(measured: Float, room: Float): Float = if (measured > room) HEADER_TITLE_LONG_SP else HEADER_TITLE_SP
 
@@ -1083,6 +1299,22 @@ internal object VodSizes {
         return parts.first()
     }
     const val FACTS_BETWEEN = " · "
+
+    /**
+     * Across its left edge the shade fades in (the user's request of 2026-12-11): none at the line where the page's
+     * background meets the banner (its card's left), all of it [HEADER_INSET] in, where the words start, eased both
+     * ways; so the background by the rail meets the banner's dark with no edge, in both looks. The share (0..1) of its
+     * strength [x] dp right of that line.
+     */
+    fun headerShadeRamp(x: Float): Float {
+        val s = (x / HEADER_INSET).coerceIn(0f, 1f)
+        return s * s * (3f - 2f * s)
+    }
+
+    /** [headerShadeRamp] as its gradient draws it: alphas (0..255) in even steps from the line to the words' left. */
+    const val HEADER_SHADE_RAMP_STEPS = 8
+    val HEADER_SHADE_RAMP_ALPHAS: IntArray =
+        IntArray(HEADER_SHADE_RAMP_STEPS + 1) { (255 * headerShadeRamp(HEADER_INSET * it / HEADER_SHADE_RAMP_STEPS)).roundToInt() }
 
     /** The shade's strength (0..255) [t] of the way from its centre (0) to its end (1): held, then eased both ways. */
     fun headerShadeAlpha(t: Float): Int {
@@ -1139,7 +1371,7 @@ internal object VodSizes {
     /** The facts row's top: under the title box. */
     fun titleFactsTop(): Float = TITLE_TOP + TITLE_BOX_H + FACTS_GAP
 
-    /** The story's top and height: two 13 sp lines with their 2 dp gaps (Figtree's line is 1.2 x its size). */
+    /** The story's top and height: [STORY_LINES] 13 sp lines with their 2 dp gaps (Figtree's line is 1.2 x its size). */
     fun titleStoryTop(): Float = titleFactsTop() + FACTS_ROW_H + STORY_GAP
     fun titleStoryH(): Float = STORY_LINES * (TITLE_STORY.lineSp + TITLE_STORY.lineGap)
 
@@ -1151,8 +1383,8 @@ internal object VodSizes {
     /** The room for a pill's words in the column: inside [ACTIONS_PAD] at each end, after its icon when it has one. */
     fun pillTextW(icon: Boolean): Float = ACTIONS_W - 2 * ACTIONS_PAD - if (icon) BUTTON_ICON + BUTTON_ICON_GAP else 0f
 
-    /** The action column with all it can hold: three pills and the circles, [BUTTON_GAP] apart. */
-    fun actionsH(): Float = 4 * BUTTON_H + 3 * BUTTON_GAP
+    /** The action column with all it can hold: the main button, two pills and the circles, [BUTTON_GAP] apart. */
+    fun actionsH(): Float = MAIN_BUTTON_H + 3 * BUTTON_H + 3 * BUTTON_GAP
 
     /** A pod: its still and its base; from one pod's left edge to the next one's; how far the next ones make room. */
     fun podH(): Float = POD_PICTURE_H + POD_BASE_H

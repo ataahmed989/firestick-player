@@ -209,20 +209,71 @@ class VodSizesTest {
         assertEquals(0f, VodSizes.headerWordsAlpha(lift), 0f)
         assertEquals(1f, VodSizes.headerWordsAlpha(0f), 0f)
         assertEquals(1f, VodSizes.headerWordsAlpha(VodSizes.HEADER_TOP - VodSizes.HEADER_TOP_KEEP + VodSizes.headerWordsShift(1_000f)), 0.001f)
-        // A row without a title under it (as before): just far enough for the grown card and its ring.
+        // A row without a title under it: just far enough for the grown card and its ring. Only My List's posters have
+        // none, and its banner is never cut (its rows move under it), so no banner's words meet that cut.
         val posters = VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true, labelled = false)
         near(292.16f, posters, 0.01f)
         near(40.16f, RowMath.pageTarget(0, 0, posters, VodSizes.VIEWPORT_H) { top }, 0.01f)
-        assertEquals(1f, VodSizes.headerWordsAlpha(40.16f), 0.001f)
-        // Most of the banner still shows (188 dp of it, as before it was taller), its words and buttons with it: the
-        // words, which start nearer the card's top than that, move down to stay whole under the cut, and still keep
-        // off the buttons.
-        assertTrue(VodSizes.HEADER_TOP < 40.16f)
-        val shift = VodSizes.headerWordsShift(40.16f)
-        near(VodSizes.HEADER_TOP_KEEP, VodSizes.HEADER_TOP + shift - 40.16f, 0.01f)
-        assertTrue(VodSizes.headerWordsEnd() + shift <= VodSizes.headerButtonsTop() - VodSizes.HEADER_WORDS_MIN_GAP)
+        // Under a shallower cut the words, which start nearer the card's top, move down to stay whole and still keep
+        // off the buttons: up to 26.8 dp since the title's box grew (2026-12-11; 40.8 dp before).
+        val room = VodSizes.HEADER_TOP - VodSizes.HEADER_TOP_KEEP + VodSizes.headerWordsShift(1_000f)
+        near(26.8f, room, 0.01f)
+        assertEquals(1f, VodSizes.headerWordsAlpha(room), 0.001f)
+        assertTrue(VodSizes.HEADER_TOP < room)
+        val shift = VodSizes.headerWordsShift(room)
+        near(VodSizes.HEADER_TOP_KEEP, VodSizes.HEADER_TOP + shift - room, 0.01f)
+        assertTrue(VodSizes.headerWordsEnd() + shift <= VodSizes.headerButtonsTop() - VodSizes.HEADER_WORDS_MIN_GAP + 0.001f)
         val wide = VodSizes.rowShownH(RowStyle.WIDE, header = true, large = true)
         assertEquals(0f, RowMath.pageTarget(0, 0, wide, VodSizes.VIEWPORT_H) { top })
+    }
+
+    @Test
+    fun aServicesShorterBannerKeepsItsTitleAboveTheButtons() {
+        // The pages that open on their banner (Hulu's, Netflix's, Prime Video's, HBO Max's, Apple TV's, a Disney+
+        // studio's; the user's request of 2026-12-11): their first row is always one of posters, so the page lifts by
+        // the same 77 dp there.
+        val banner = Service.values().filter { Services.startsOnBanner(it, null) }
+        assertTrue(banner.isNotEmpty())
+        assertFalse(Services.startsOnBanner(Service.DISNEY, null))
+        for (s in banner) assertEquals("$s", RowStyle.POSTER, Services.rows(s).first().style)
+        for (b in Brand.values()) assertEquals("$b", RowStyle.POSTER, Services.collection(b).style)
+        val top = VodSizes.firstRowTop()
+        val lift = RowMath.pageTarget(0, 0, VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true), VodSizes.VIEWPORT_H) { top }
+        near(76.76f, lift, 0.01f)
+        // There the shorter banner keeps its title, whole and still on the screen, just under the cut, in the room
+        // above the buttons; the facts and story are gone.
+        assertEquals(1f, VodSizes.headerTitleAlpha(lift), 0f)
+        assertEquals(0f, VodSizes.headerDetailsAlpha(lift), 0f)
+        val titleTop = VodSizes.HEADER_TOP + VodSizes.headerWordsShift(lift) + VodSizes.headerTitleShift(lift)
+        near(lift + VodSizes.HEADER_TOP_KEEP, titleTop, 0.01f)
+        assertTrue(titleTop + VodSizes.HEADER_TITLE_H <= VodSizes.headerButtonsTop() - VodSizes.HEADER_WORDS_MIN_GAP)
+        // At rest it's the banner as it was.
+        assertEquals(0f, VodSizes.headerTitleShift(0f), 0f)
+        assertEquals(1f, VodSizes.headerTitleAlpha(0f), 0f)
+        assertEquals(1f, VodSizes.headerDetailsAlpha(0f), 0f)
+        // Smooth all the way, both ways: no jump in the title's place, the details' fade spread over at least twice
+        // the words' own (from where the words begin to move), and the details gone before the title's box comes
+        // down onto the pods.
+        val from = VodSizes.HEADER_TOP - VodSizes.HEADER_TOP_KEEP
+        var lastShift = 0f
+        var lastAlpha = 1f
+        var h = 0f
+        while (h <= VodSizes.HEADER_H) {
+            val shift = VodSizes.headerTitleShift(h)
+            val alpha = VodSizes.headerDetailsAlpha(h)
+            assertTrue("$h: $lastShift to $shift", shift - lastShift in -0.0001f..0.5001f)
+            assertTrue("$h: $lastAlpha to $alpha", lastAlpha - alpha in -0.0001f..(0.5f / (2f * VodSizes.HEADER_TOP_KEEP) + 0.0001f))
+            if (h <= from) assertEquals("$h", 1f, alpha, 0f)
+            if (shift >= VodSizes.HEADER_FACTS_GAP) assertEquals("$h", 0f, alpha, 0f)
+            lastShift = shift
+            lastAlpha = alpha
+            h += 0.5f
+        }
+        // Past its lowest place the title goes on up with the card, and has faded out as the cut reaches it.
+        val lowest = VodSizes.headerButtonsTop() - VodSizes.HEADER_WORDS_MIN_GAP - VodSizes.HEADER_TITLE_H
+        near(lowest, VodSizes.HEADER_TOP + VodSizes.headerWordsShift(1_000f) + VodSizes.headerTitleShift(1_000f), 0.01f)
+        assertEquals(1f, VodSizes.headerTitleAlpha(lowest - VodSizes.HEADER_TOP_KEEP), 0.001f)
+        assertEquals(0f, VodSizes.headerTitleAlpha(lowest), 0f)
     }
 
     @Test
@@ -240,10 +291,10 @@ class VodSizesTest {
         assertEquals(24f, VodSizes.HEADER_INSET)
         assertEquals(VodSizes.HEADER_INSET, VodSizes.HEADER_TOP)
         assertEquals(VodSizes.HEADER_INSET, VodSizes.HEADER_BUTTONS_BOTTOM)
-        // The block: the title's box (24..76), the facts (83..98), two lines of story (103..138.2).
+        // The block: the title's box (24..90), the facts' pods (94..114), two lines of story (118..153.2).
         near(35.2f, VodSizes.headerStoryH(), 0.001f)
-        near(114.2f, VodSizes.headerWordsH(), 0.001f)
-        near(138.2f, VodSizes.headerWordsEnd(), 0.001f)
+        near(129.2f, VodSizes.headerWordsH(), 0.001f)
+        near(153.2f, VodSizes.headerWordsEnd(), 0.001f)
         // The buttons (170..204) at the bottom left, clear of it, and above the dots (214..219).
         assertEquals(170f, VodSizes.headerButtonsTop())
         assertTrue(VodSizes.headerButtonsTop() - VodSizes.headerWordsEnd() >= 16f)
@@ -268,16 +319,16 @@ class VodSizesTest {
     }
 
     @Test
-    fun theBannersTitleIsItsLogoInASmallBoxAtTheTopLeft() {
-        // Up to 205 x 52 dp on Home, 240 x 52 on the wide cards: clearly smaller than the 40 sp name it replaces
-        // (a 48 dp line as wide as the name).
-        near(204.96f, VodSizes.headerLogoW(VodSizes.homeHeaderW()), 0.01f)
-        assertEquals(240f, VodSizes.headerLogoW(VodSizes.tabHeaderW()))
-        assertEquals(52f, VodSizes.HEADER_TITLE_H)
+    fun theBannersTitleIsItsLogoInABoxAtTheTopLeft() {
+        // Up to 220 x 66 dp on Home, 300 x 66 on the wide banners (2026-12-11: larger than the 205 or 240 x 52 dp it
+        // was), still smaller than the 40 sp name it once replaced across.
+        near(219.6f, VodSizes.headerLogoW(VodSizes.homeHeaderW()), 0.01f)
+        assertEquals(300f, VodSizes.headerLogoW(VodSizes.tabHeaderW()))
+        assertEquals(66f, VodSizes.HEADER_TITLE_H)
         assertTrue(VodSizes.headerLogoW(VodSizes.tabHeaderW()) <= VodSizes.storyW(VodSizes.tabHeaderW()))
-        // Kept in memory no larger than it's shown: under 200 KB each at the Max's 2 px per dp.
+        // Kept in memory no larger than it's shown: under 320 KB each at the Max's 2 px per dp.
         val bytes = (VodSizes.headerLogoW(VodSizes.tabHeaderW()) * 2f) * (VodSizes.HEADER_TITLE_H * 2f) * 4f
-        assertTrue(bytes < 200f * 1024f)
+        assertTrue(bytes < 320f * 1024f)
         // Decoded with room for the empty margins logos come with.
         assertTrue(VodSizes.HEADER_LOGO_DECODE >= 2)
         // The box waits for a logo only briefly, and no longer than a followed card's picture takes to come.
@@ -285,10 +336,10 @@ class VodSizesTest {
     }
 
     @Test
-    fun aTitleWithoutALogoShowsItsNameSmallerThanBefore() {
-        assertEquals(28f, VodSizes.headerTitleSp(measured = 200f, room = 300f))
-        assertEquals(28f, VodSizes.headerTitleSp(measured = 300f, room = 300f))
-        assertEquals(21f, VodSizes.headerTitleSp(measured = 300.5f, room = 300f))
+    fun aTitleWithoutALogoShowsItsNameInItsBox() {
+        assertEquals(34f, VodSizes.headerTitleSp(measured = 200f, room = 300f))
+        assertEquals(34f, VodSizes.headerTitleSp(measured = 300f, room = 300f))
+        assertEquals(26f, VodSizes.headerTitleSp(measured = 300.5f, room = 300f))
         assertTrue(VodSizes.HEADER_TITLE_SP < 40f)
         // One line of the large size, or two of the small, fit the title's box (a line is 1.2 x its size).
         assertTrue(VodSizes.HEADER_TITLE.lineSp <= VodSizes.HEADER_TITLE_H)
@@ -407,14 +458,20 @@ class VodSizesTest {
     }
 
     @Test
-    fun myListsBannerLeavesARowOfPostersWholeUnderIt() {
-        assertEquals(246f, VodSizes.fixedRowsTop())
-        val room = VodSizes.SCREEN_H - VodSizes.fixedRowsTop()
-        assertTrue(room >= VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true, labelled = false))
-        // Which is why My List's rows show no title under the chosen poster (its banner names it): it wouldn't fit.
-        assertTrue(room < VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true))
-        // Without buttons its words (the same block at its top left) end well inside the shorter card.
+    fun myListsRowsRiseSoTheChosenPosterAndItsTitleShowWhole() {
+        // The user's request of 2026-12-11: the chosen poster's title under it shows on My List too, the row raised a
+        // little for it (its rows started at 246 dp, where only the poster fitted).
+        val top = VodSizes.fixedRowsTop()
+        assertEquals(211f, top)
+        assertTrue(top < 246f)
+        val room = VodSizes.SCREEN_H - top
+        assertTrue(room >= VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true))
+        // Raised no further than that.
+        assertTrue(room - VodSizes.rowShownH(RowStyle.POSTER, header = true, large = true) < 1f)
+        // The banner stays as it was: its words (the same block at its top left) end well inside it, and above the
+        // rows, which reach only into its bare bottom.
         assertTrue(VodSizes.headerWordsEnd() <= VodSizes.MY_LIST_HEADER_H - VodSizes.HEADER_INSET)
+        assertTrue(VodSizes.VIEWPORT_TOP + VodSizes.headerWordsEnd() + 12f <= top)
     }
 
     @Test

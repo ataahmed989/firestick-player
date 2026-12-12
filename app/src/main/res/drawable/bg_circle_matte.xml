@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="140"
+    android:exitFadeDuration="140">
+    <item android:state_focused="true" android:drawable="@drawable/focus_circle" />
+    <!-- At rest: the dark matte with its hairline (colors.xml, matte_*), as the info pods. The pages' buttons
+         (banners, title pages) in the classic look; the players' controls keep bg_circle.xml. -->
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/matte_fill" />
+            <stroke android:width="0.5dp" android:color="@color/matte_rim" />
+        </shape>
+    </item>
+</selector>

@@ -9,7 +9,7 @@ class WallpaperFitTest {
 
     @Test
     fun theGlassWallpaperAtTheScreensSizeIsUsedAsDecoded() {
-        // wallpaper_glass.png is 1920 x 1080, the Fire TV's screen: no second full-screen copy.
+        // wallpaper_glass.png and wallpaper_classic.png are 1920 x 1080, the Fire TV's screen: no second full-screen copy.
         assertTrue(WallpaperFit.asDecoded(1920, 1080, argb = true, w = 1920, h = 1080))
         // The copy it saves: one 1920 x 1080 ARGB picture (about 8 MB) made and drawn on every return from a film.
         assertEquals(8_294_400L, 1920L * 1080 * 4)
@@ -17,7 +17,7 @@ class WallpaperFitTest {
 
     @Test
     fun anyOtherSizeOrFormatIsStillScaledAndCropped() {
-        // The classic look's 1672 x 941 JPEG.
+        // A picture of another size (the classic look's old 1672 x 941 JPEG).
         assertFalse(WallpaperFit.asDecoded(1672, 941, argb = true, w = 1920, h = 1080))
         // The glass picture on a 720p screen, or a 4K one.
         assertFalse(WallpaperFit.asDecoded(1920, 1080, argb = true, w = 1280, h = 720))

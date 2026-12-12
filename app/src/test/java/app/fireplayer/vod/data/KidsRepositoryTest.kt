@@ -141,6 +141,21 @@ class KidsRepositoryTest {
     }
 
     @Test
+    fun theBannerGetsAnyProfilesParentalRatingFromTheStoreOrOneLookUp() {
+        kids = false
+        stored("m|1", "PG")
+        tmdb.ratings["movie|2"] = filmRating("R")
+        tmdb.ratings["movie|3"] = filmRating("NR")
+        val r = repo()
+        val got = ArrayList<String>()
+        for (t in listOf(film(1), film(2), film(2), film(3), Title("pv:9", Kind.MOVIE, "No ids"))) r.ageRating(t) { got += it }
+        // Stored at once; R looked up once and kept; NR and a title TMDB can't know come as none (no badge).
+        assertEquals(listOf("PG", "R", "R", "", ""), got)
+        assertEquals(listOf("movie|2", "movie|3"), tmdb.ratingCalls)
+        assertEquals("R", store.rows["m|2"]?.first)
+    }
+
+    @Test
     fun onlyTitlesThatPassAreSent() {
         stored("m|1", "PG")
         stored("m|2", "PG-13")

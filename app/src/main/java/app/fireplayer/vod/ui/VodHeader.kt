@@ -3,13 +3,16 @@ package app.fireplayer.vod.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -25,12 +28,14 @@ import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.DrawnSpan
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.InfoPods
 import app.fireplayer.vod.Cancel
 import app.fireplayer.vod.Card
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.data.TitleFacts
 import app.fireplayer.vod.data.type
 import app.fireplayer.ui.Perf
+import kotlin.math.min
 
 /**
  * A page's banner ([VodSizes.HEADER_H]; My List's 186): the title's picture, sharp ([HeaderArt]), in a box at the
@@ -55,7 +60,19 @@ import app.fireplayer.ui.Perf
  *
  * A title made from TMDB's lists (a service's rows; My List entries added from them) has only its year and story: its
  * other facts (a series' years, genres, rating, length) are asked for once ([completeFacts], the page's repository),
- * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come.
+ * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come. So is
+ * every title's parental rating ([findRating]), shown after the year as the details window's badge.
+ *
+ * On every page with a banner ([hero]) its picture is the page's full-bleed hero ([VodSizes.heroH],
+ * [HeaderArt.ArtSpec.HERO]): it and its shading are the page's to lay out behind its rows ([heroViews], [placeHero]),
+ * across the whole page from the screen's top, scrolling with the banner ([scrollHero]). The shading fades in across
+ * the banner's left edge ([VodSizes.headerShadeRamp]), so the page's background meets it there with no line.
+ *
+ * Home's, Movies' and TV Shows' banners narrow beside the live picture at the top right ([narrowW]): Home's beside
+ * Recent channels' place, the others from the content's left ([VodSizes.pipHeaderW]). My List's, a service's and a
+ * studio's keep their whole width under it ([pipOverAt]): only their dots move clear of its window, and their hero
+ * darkens towards it ([HeaderArt.setSideShare]). Either way the hero's middle moves to the screen's centre as it comes
+ * ([VodSizes.heroShift]), and all of it moves back as it goes, in the same motion ([drawAt]).
  */
 @SuppressLint("ViewConstructor")
 class VodHeader(
@@ -66,8 +83,17 @@ class VodHeader(
     private val heightDp: Float = VodSizes.HEADER_H,
     /** Whether it has the Watch now and Details buttons (My List's follows the chosen poster and has none). */
     private val actions: Boolean = true,
-    /** Home's: its width beside the live picture ([setNarrow], [drawAt]); every other banner's never changes. */
+    /** Its width beside the live picture ([setNarrow], [drawAt]); the same as [wideW] where it never narrows. */
     private val narrowW: Float = wideW,
+    /** The picture is the page's full-bleed hero ([placeHero]): every page's banner now. */
+    private val hero: Boolean = false,
+    /**
+     * Where the live picture's window starts over the banner, dp from its left edge, on a page whose banner keeps its
+     * width under it ([app.fireplayer.live.ui.PipRules.Banner.UNDER]: My List's, a service's, a studio's): as the
+     * window comes its dots move left of it ([VodSizes.pipOverDotsX]) and its hero darkens towards it
+     * ([VodSizes.pipOverShade]). Null where the banner narrows beside the window instead ([narrowW]).
+     */
+    private val pipOverAt: Float? = null,
 ) : FrameLayout(context) {
 
     /** The width it's laid out at now, dp. */
@@ -104,13 +130,103 @@ class VodHeader(
     /** Titles whose facts were asked for (answered or not: asked once while the banner holds its pictures). */
     private val factsAsked = HashMap<String, Cancel?>()
 
+    /** Finds a title's parental rating ([app.fireplayer.vod.VodRepository.ageRating]); null: none is shown. */
+    var findRating: ((Title, (String) -> Unit) -> Cancel?)? = null
+    /** Parental ratings known, by kind and id ("" for none): shown so from then on. */
+    private val ratings = HashMap<String, String>()
+    /** Titles whose rating was asked for (answered or not: asked once while the banner holds its pictures). */
+    private val ratingsAsked = HashMap<String, Cancel?>()
+
     /**
      * The picture fills the card, or is a box at its right whose left edge is eased away (every page's card now; at
      * both of Home's widths the same box, so the picture isn't decoded again as it changes).
      */
     private val whole = VodSizes.backdropW(wideW) >= wideW
-    private val art = HeaderArt(context, HeaderArt.ArtSpec.BANNER).apply { if (!whole) leftFade = VodSizes.BANNER_FADE_LEFT_TO }
+    private val art = HeaderArt(context, if (hero) HeaderArt.ArtSpec.HERO else HeaderArt.ArtSpec.BANNER)
+
+    /**
+     * Borderless and full-bleed: no card behind it (no surface, outline or backing in either look); its picture, the
+     * size it always was, melts into the page at its left edge, at its right beside Home's window ([setArtRightFade])
+     * and at its bottom, and on Home, Movies and TV Shows reaches up to the screen's top ([liftArt]).
+     */
+    private var artRightFade = 0f
+
+    private fun applyArtEdges() {
+        // The hero's fades are baked into it.
+        if (hero) return
+        art.setClearFades(if (whole) 0f else VodSizes.BANNER_FADE_LEFT_TO, artRightFade, VodSizes.BANNER_FADE_BOTTOM)
+    }
+
+    /** The share of the picture eased away at its right: beside Home's window; 0 where it meets the screen's edge. */
+    fun setArtRightFade(share: Float) {
+        if (artRightFade == share) return
+        artRightFade = share
+        applyArtEdges()
+    }
+
     private val shade = Shade(context, t, wideW)
+
+    /** The hero's picture and its shading, for the page to lay out behind its rows ([placeHero]); none for other banners. */
+    val heroViews: List<View> get() = if (hero) listOf(art, shade) else emptyList()
+    /** Whether Home's window is beside the hero (its frame then moves with the live picture's coming: [drawAt]). */
+    private var heroWindow = false
+
+    /**
+     * The hero laid out by the page ([heroViews]: from the page's top left, its width, [VodSizes.heroH] tall), the
+     * banner's top left [cardLeft], [cardTop] px from there; [window]: Home's window is beside it.
+     */
+    fun placeHero(cardLeft: Int, cardTop: Int, window: Boolean) {
+        if (!hero) return
+        heroWindow = window
+        shade.bleedFrom(cardLeft.toFloat(), cardTop.toFloat())
+        pipOverAt?.let { at ->
+            art.setSideShade(cardLeft + t.dpf(at - VodSizes.PIP_SHADE_BEFORE), cardLeft + t.dpf(at + VodSizes.PIP_SHADE_INTO))
+        }
+        moveHero(drawnShare)
+    }
+
+    /** How far the top right was drawn towards the live picture's layout last ([drawAt]): 0 without it, 1 with it. */
+    private var drawnShare = 0f
+
+    /** The dots' box beside the live picture: left of its window over the banner, or at the narrowed banner's right. */
+    private val dotsBeside: Float = pipOverAt?.let { VodSizes.pipOverDotsX(it) } ?: VodSizes.headerDotsX(narrowW)
+
+    /** The hero's frame for Home's top right [p] of the way to the live picture's layout ([VodSizes.heroShift]). */
+    private fun moveHero(p: Float) {
+        // In the hero's own place: it starts at the page's left edge, right of the rail's strip.
+        val left = t.dpf(VodSizes.heroShift(heroWindow, p) - VodSizes.RAIL)
+        // Its decoded band's shape: the top of the 16:9 frame, all that's ever seen of it.
+        art.moveFrame(left, 0f, left + t.dpf(VodSizes.HERO_FRAME_W), t.dpf(VodSizes.HERO_FRAME_H * VodSizes.ART_BAND))
+    }
+
+    /** The page scrolled [px] down: the hero goes up with the banner (translations only). */
+    fun scrollHero(px: Float) {
+        if (!hero) return
+        val y = -px
+        if (art.translationY != y) {
+            art.translationY = y
+            shade.translationY = y
+        }
+    }
+
+    /**
+     * The live picture's place on Home, in the page at rest ([rect], null: it isn't there), its corners [radius] round,
+     * only below [cutAbove] (where the page has taken it up to): the hero leaves it clear (the picture is behind the
+     * window). Drawing only.
+     */
+    fun setHeroHole(rect: android.graphics.RectF?, radius: Float, cutAbove: Float) {
+        if (!hero) return
+        art.setHole(rect, radius, cutAbove)
+        // The shading round the words reaches under the window where the banner keeps its width under it.
+        shade.setHole(rect, radius, cutAbove)
+    }
+
+    /** The hero shows and hides with the page's rows. */
+    fun heroVisibility(v: Int) {
+        if (!hero) return
+        art.visibility = v
+        shade.visibility = v
+    }
 
     /**
      * The card's surface (glass or classic) and, over everything, its glass outline: drawn here rather than as the
@@ -153,24 +269,43 @@ class VodHeader(
         override fun hasOverlappingRendering() = false
     }
 
+    /**
+     * The facts and the story, under the title: on a banner that [keepsTitle] they fade as one while the title stays
+     * ([setHiddenTop]), without an offscreen layer (they don't overlap).
+     */
+    private val factsAndStory = object : LinearLayout(context) {
+        override fun hasOverlappingRendering() = false
+    }.apply { orientation = LinearLayout.VERTICAL }
+
+    /**
+     * Whether the banner keeps its title as the page lifts it to show a first row of posters (the pages that open on
+     * their banner, [app.fireplayer.vod.data.Services.startsOnBanner]; the user's request of 2026-12-11): the title stays
+     * whole in the room above the buttons, the facts and story fade out. Elsewhere all the words fade as before.
+     */
+    var keepsTitle = false
+
     /** The words' column: the title's box, the facts and the story are all this wide. */
     private var textW = t.dp(VodSizes.storyW(cardW))
     /** The logo's box is the same at both of Home's widths ([VodSizes.headerLogoW]): made once. */
     private val title = HeaderTitle(context, t, wideW)
-    private val facts = t.label(context, VodSizes.FACTS)
-    /** A facts line's width as it's drawn: only whole facts are shown ([VodSizes.headerFacts]). */
-    private val factsWidth: (String) -> Float = { facts.paint.measureText(it) }
+    /** The facts under the title, a rounded pod each ([InfoPods]): only whole pods show, the last ones going first. */
+    private val facts = InfoPods(context, t, VodSizes.HEADER_PODS, solid = true)
     private val story = t.label(context, VodSizes.STORY).apply {
         // Always two lines, in a box two lines tall (see init): new words never change its height, so they're only
         // redrawn (a wrapped height would lay the page out again whenever one line became two).
         setLines(VodSizes.HEADER_STORY_LINES)
     }
+    /**
+     * Watch now and Details: at rest the rail's glass over the picture behind them, as the rail is, in the glass look
+     * (Rail, cards & header's settings), and the rail's solid fill in the classic look.
+     */
     private val pillSpec = Buttons.PillSpec(
         height = VodSizes.HEADER_BUTTON_H,
         pad = VodSizes.HEADER_BUTTON_PAD,
         text = VodSizes.HEADER_BUTTON,
         icon = VodSizes.HEADER_BUTTON_ICON,
         iconGap = VodSizes.HEADER_BUTTON_ICON_GAP,
+        classic = R.drawable.bg_pill_matte_solid,
     )
     private val watch = Buttons.ActionPill(context, t, pillSpec).apply { set(WATCH_NOW, R.drawable.ic_play) }
     private val details = Buttons.ActionPill(context, t, pillSpec).apply { set(DETAILS, null) }
@@ -188,16 +323,24 @@ class VodHeader(
     init {
         clipChildren = true
         setWillNotDraw(false)
-        addView(art)
-        addView(shade)
+        // The hero's are the page's to lay out ([heroViews]).
+        if (!hero) {
+            addView(art)
+            addView(shade)
+        }
         // The bench build's "noshadow" flag: none, to measure what it costs.
         val shadow = if (Perf.noShadow) 0f else t.dpf(VodSizes.HEADER_TEXT_SHADOW)
         val shadowDy = t.dpf(VodSizes.HEADER_TEXT_SHADOW_DY)
-        facts.setShadowLayer(shadow, 0f, shadowDy, VodSizes.HEADER_TEXT_SHADOW_COLOR)
         story.setShadowLayer(shadow, 0f, shadowDy, VodSizes.HEADER_TEXT_SHADOW_COLOR)
+        // The pods' glass draws its soft shadow a little past them.
+        words.clipChildren = false
+        words.clipToPadding = false
         words.addView(title, LinearLayout.LayoutParams(textW, t.dp(VodSizes.HEADER_TITLE_H)))
-        words.addView(facts, LinearLayout.LayoutParams(textW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = t.dp(VodSizes.HEADER_FACTS_GAP) })
-        words.addView(story, LinearLayout.LayoutParams(textW, story.lineHeight * VodSizes.HEADER_STORY_LINES).apply { topMargin = t.dp(VodSizes.HEADER_STORY_GAP) })
+        factsAndStory.clipChildren = false
+        factsAndStory.clipToPadding = false
+        factsAndStory.addView(facts, LinearLayout.LayoutParams(textW, t.dp(VodSizes.HEADER_PODS_H)))
+        factsAndStory.addView(story, LinearLayout.LayoutParams(textW, story.lineHeight * VodSizes.HEADER_STORY_LINES).apply { topMargin = t.dp(VodSizes.HEADER_STORY_GAP) })
+        words.addView(factsAndStory, LinearLayout.LayoutParams(textW, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = t.dp(VodSizes.HEADER_FACTS_GAP) })
         // The words at the card's top left, whatever its height; the buttons at its bottom left.
         cutFade.addView(words, LayoutParams(textW, LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -246,26 +389,32 @@ class VodHeader(
     fun applyLook() {
         surface?.callback = null
         outline?.callback = null
-        surface = Glass.surface(context, Glass.Kind.PANEL).also { it.callback = this }
-        outline = Glass.edge(context, Glass.Kind.PANEL)?.also { it.callback = this }
+        // Borderless in both looks: the page shows round the words, the picture melts into it.
+        surface = null
+        outline = null
         placeParts()
         watch.applyLook()
         details.applyLook()
+        facts.applyLook()
     }
 
     /** The picture, the shading and the backing for the width it's laid out at ([cardW]). */
     private fun placeParts() {
-        val inset = if (Glass.on) 0 else t.dp(VodSizes.HEADER_ART_INSET)
-        val r = Glass.cornerRadius(context, Glass.Kind.PANEL, t.dp(cardW), t.dp(heightDp)) - inset
-        art.radius = r
-        shade.radius = r
-        val h = t.dp(heightDp) - 2 * inset
-        val artW = t.dp(VodSizes.backdropW(cardW)) - (if (whole) 2 else 1) * inset
-        place(art, artW, h, inset)
-        place(shade, t.dp(cardW) - 2 * inset, h, inset)
-        backingRadius = r
-        if (whole) backing.setEmpty()
-        else backing.set(inset.toFloat(), inset.toFloat(), t.dp(cardW) - inset - artW + 2 * r, (inset + h).toFloat())
+        // Borderless: the picture flush with the banner's right edge, square, at the size it always had; nothing
+        // behind the words but the page.
+        art.radius = 0f
+        shade.radius = 0f
+        if (hero) {
+            moveHero(drawnShare)
+        } else {
+            val h = t.dp(heightDp)
+            val artW = t.dp(VodSizes.backdropW(cardW))
+            place(art, artW, h, 0)
+            place(shade, t.dp(cardW), h, 0)
+        }
+        backingRadius = 0f
+        backing.setEmpty()
+        applyArtEdges()
         invalidate()
     }
 
@@ -302,11 +451,19 @@ class VodHeader(
      * the shading (its oval round the words easing to the new width's) and the dots. Translations and drawing only.
      */
     fun drawAt(p: Float) {
+        drawnShare = p
         val shift = VodSizes.mix(t.dp(wideW).toFloat(), t.dp(narrowW).toFloat(), p) - t.dp(cardW)
-        val dotsAt = VodSizes.mix(t.dp(VodSizes.headerDotsX(wideW)).toFloat(), t.dp(VodSizes.headerDotsX(narrowW)).toFloat(), p)
+        val dotsAt = VodSizes.mix(t.dp(VodSizes.headerDotsX(wideW)).toFloat(), t.dp(dotsBeside).toFloat(), p)
         val shadeX = VodSizes.mix(VodSizes.headerShadeX(wideW), VodSizes.headerShadeX(narrowW), p)
         dots.translationX = dotsAt - t.dp(VodSizes.headerDotsX(cardW))
-        art.translationX = shift
+        // The hero's middle moves towards the screen's centre as the live picture comes (and, under its window, the
+        // hero darkens towards it); the banner's box moves with its right edge.
+        if (hero) {
+            moveHero(p)
+            if (pipOverAt != null) art.setSideShare(p)
+        } else {
+            art.translationX = shift
+        }
         shade.drawAs(shift, shadeX / VodSizes.headerShadeX(cardW))
         // Drawn wider than it's laid out, the shading reaches past its own bounds.
         clipChildren = shift <= 0f
@@ -322,7 +479,7 @@ class VodHeader(
         if (w == cardW) return
         cardW = w
         textW = t.dp(VodSizes.storyW(w))
-        for (v in listOf(words, title, facts, story)) {
+        for (v in listOf(words, title, factsAndStory, facts, story)) {
             val lp = v.layoutParams
             lp.width = textW
             v.layoutParams = lp
@@ -332,18 +489,24 @@ class VodHeader(
             dots.layoutParams = it
         }
         shade.cardW = w
+        shade.refit()
+        // A wide banner's logo drawn at Home's size beside the picture (its column is narrower than its box).
+        title.fitTo(VodSizes.headerLogoW(w) / VodSizes.headerLogoW(wideW))
         layoutParams?.let {
             it.width = t.dp(w)
             layoutParams = it
         }
         placeParts()
-        // The facts line holds the facts that fit the new column.
-        facts.text = factsOf(shown, shownCaption)
+        // The pods that fit the new column show (the pods work that out as they're laid out at its width).
+        facts.set(factsOf(shown, shownCaption))
     }
 
-    /** The words fade out while the card changes width ([hidden]) and back in once it's laid out for the new one. */
+    /**
+     * The words fade out while the card changes width ([hidden]) and back in once it's laid out for the new one; a
+     * banner that keeps its width under the live picture ([narrowW] its width) keeps its words as they are.
+     */
     fun veilWords(hidden: Boolean, animate: Boolean) {
-        val to = if (hidden) 0f else 1f
+        val to = if (hidden && narrowW != wideW) 0f else 1f
         veil.animate().cancel()
         if (!animate) {
             veil.alpha = to
@@ -375,13 +538,20 @@ class VodHeader(
     /**
      * The page has moved the card's top [px] out of view (a first row of posters lifts the page a little): the words
      * move down to stay clear of the cut ([VodSizes.headerWordsShift]), and fade out once they can't
-     * ([VodSizes.headerWordsAlpha]). A translation and an alpha only; nothing is laid out.
+     * ([VodSizes.headerWordsAlpha]). A banner that [keepsTitle] keeps its title, which goes on down to stay under the cut
+     * ([VodSizes.headerTitleShift]), the facts and story fading out first ([VodSizes.headerDetailsAlpha]). Translations
+     * and alphas only; nothing is laid out.
      */
     fun setHiddenTop(px: Float) {
-        val y = t.dpf(VodSizes.headerWordsShift(px / t.density))
+        val hidden = px / t.density
+        val y = t.dpf(VodSizes.headerWordsShift(hidden))
         if (words.translationY != y) words.translationY = y
-        val a = VodSizes.headerWordsAlpha(px / t.density)
+        val a = if (keepsTitle) VodSizes.headerTitleAlpha(hidden) else VodSizes.headerWordsAlpha(hidden)
         if (cutFade.alpha != a) cutFade.alpha = a
+        val titleY = if (keepsTitle) t.dpf(VodSizes.headerTitleShift(hidden)) else 0f
+        if (title.translationY != titleY) title.translationY = titleY
+        val d = if (keepsTitle) VodSizes.headerDetailsAlpha(hidden) else 1f
+        if (factsAndStory.alpha != d) factsAndStory.alpha = d
     }
 
     /** Whether one of the buttons has focus. */
@@ -463,7 +633,7 @@ class VodHeader(
         val now = shown ?: return
         if (now.id != card.title.id) return
         shownCaption = card.caption
-        facts.text = factsOf(now, card.caption)
+        facts.set(factsOf(now, card.caption))
     }
 
     /** Focus left the Continue row: back to the feed's title, the wait for the next one starting again. */
@@ -505,6 +675,8 @@ class VodHeader(
         title.release()
         for (c in factsAsked.values) c?.cancel()
         factsAsked.clear()
+        for (c in ratingsAsked.values) c?.cancel()
+        ratingsAsked.clear()
     }
 
     /**
@@ -541,6 +713,7 @@ class VodHeader(
     }
 
     private fun askFacts(t: Title) {
+        askRating(t)
         if (!TitleFacts.lacks(t)) return
         val key = factsKey(t)
         if (withFacts.containsKey(key) || factsAsked.containsKey(key)) return
@@ -556,8 +729,25 @@ class VodHeader(
         val now = shown ?: return
         if (factsKey(now) != key) return
         shown = whole
-        facts.text = factsOf(whole, shownCaption)
+        facts.set(factsOf(whole, shownCaption))
         if (story.text.isNullOrEmpty()) story.text = whole.description.orEmpty()
+    }
+
+    /** [t]'s parental rating, asked for once (unless known): the facts change in place when it comes. */
+    private fun askRating(t: Title) {
+        val key = factsKey(t)
+        if (ratings.containsKey(key) || ratingsAsked.containsKey(key)) return
+        val find = findRating ?: return
+        // Marked before asking, as the facts are: a second ask never goes out.
+        ratingsAsked[key] = null
+        ratingsAsked[key] = find(t) { rating -> onRating(key, rating) }
+    }
+
+    private fun onRating(key: String, rating: String) {
+        ratings[key] = rating
+        val now = shown ?: return
+        if (factsKey(now) != key) return
+        facts.set(factsOf(now, shownCaption))
     }
 
     private fun factsKey(t: Title) = "${t.kind.type}|${t.id}"
@@ -630,7 +820,7 @@ class VodHeader(
         shownCaption = caption
         // Off screen (paused) the logo waits, as the picture does: [resume] shows it then.
         if (rotation.paused) this.title.release() else this.title.show(title)
-        facts.text = factsOf(title, caption)
+        facts.set(factsOf(title, caption))
         story.text = title?.description.orEmpty()
         // No title, no buttons (and nothing for focus to land on); focus on one moves on before they hide (a hidden
         // view holding focus would hand it anywhere).
@@ -640,8 +830,8 @@ class VodHeader(
         }
     }
 
-    private fun factsOf(title: Title?, caption: String?): String =
-        title?.let { VodSizes.headerFacts(RowRules.facts(it, caption), textW.toFloat(), factsWidth) }.orEmpty()
+    private fun factsOf(title: Title?, caption: String?): List<InfoPods.Fact> =
+        title?.let { RowRules.factList(it, caption, ratings[factsKey(it)]) }.orEmpty()
 
     private fun now() = SystemClock.uptimeMillis()
 
@@ -653,9 +843,10 @@ class VodHeader(
     /**
      * The banner's dark shading, a layer of its own over the picture (which stays sharp and whole under it), in the
      * card's own colour ([Glass.windowSolid]): an oval of shade round the words at the top left, reaching down the left
-     * side behind the buttons, and a second layer rising towards the bottom for the dots ([VodSizes.HEADER_SHADE_ALPHAS],
-     * [VodSizes.HEADER_SHADE_BOTTOM_ALPHAS]). Both ease out to nothing and are dithered, so neither ends in a line and
-     * the rest of the picture is left clear. Its shaders are made once per size and colour; it never moves.
+     * side behind the buttons ([VodSizes.HEADER_SHADE_ALPHAS]). It eases out to nothing and is dithered, so it never ends
+     * in a line and the rest of the picture is left clear. The banner is borderless now, so the band that once rose along
+     * the card's bottom is gone: the picture's own eased bottom edge does that work ([HeaderArt.setClearFades]). Its
+     * shader is made once per size and colour; it never moves.
      */
     private class Shade(context: Context, private val t: Tokens, var cardW: Float) : View(context) {
         var radius = 0f
@@ -665,7 +856,9 @@ class VodHeader(
                 invalidate()
             }
         private val round = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
-        private val below = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+        /** The oval's gradient, and the fade across the card's left edge it's drawn through ([VodSizes.headerShadeRamp]). */
+        private var radial: RadialGradient? = null
+        private var ramp: LinearGradient? = null
         private val box = RectF()
         /** The oval's own stretch, and that stretch widened [across] times while the card changes width ([drawAs]). */
         private val oval = Matrix()
@@ -675,6 +868,49 @@ class VodHeader(
         private var shift = 0f
         /** The colour its shaders were made in: made again, once, when the card's tint or charcoal changes (Settings › Look). */
         private var shadeColor = 0
+        /**
+         * The hero's ([bleedFrom]): over the whole hero (as far as its oval reaches) rather than to the card's moving
+         * right edge, the card's top left [ox], [oy] px into it.
+         */
+        private var bleed = false
+        private var ox = 0f
+        private var oy = 0f
+
+        /** The live picture's place, left clear as the hero's picture leaves it ([HoleCut]); none while it isn't here. */
+        private val hole = HoleCut()
+
+        /** The live picture's place ([HeaderArt.setHole]): drawn again only when it reaches into the shading. */
+        fun setHole(rect: RectF?, radius: Float, cutAbove: Float) {
+            val met = hole.meets(box)
+            if (hole.set(rect, radius, cutAbove) && (met || hole.meets(box))) invalidate()
+        }
+
+        /** Drawn over the hero, the card's top left [cardLeft], [cardTop] px into it. */
+        fun bleedFrom(cardLeft: Float, cardTop: Float) {
+            if (bleed && ox == cardLeft && oy == cardTop) return
+            bleed = true
+            ox = cardLeft
+            oy = cardTop
+            if (width > 0 && height > 0) {
+                makeShaders(height)
+                fitBox()
+            }
+            invalidate()
+        }
+
+        /** The card's width changed ([cardW]): the hero's shading is made again for it (its own size doesn't change). */
+        fun refit() {
+            if (!bleed || width <= 0 || height <= 0) return
+            makeShaders(height)
+            fitBox()
+            invalidate()
+        }
+
+        /** The hero's: as far right as the oval reaches ([HEADER_SHADE_CX] + [HEADER_SHADE_RX] of the block), at most its width. */
+        private fun fitBox() {
+            val reach = ox + (VodSizes.HEADER_SHADE_CX + VodSizes.HEADER_SHADE_RX) * t.dpf(VodSizes.headerShadeX(cardW)) * across
+            box.set(0f, 0f, min(width.toFloat(), reach), height.toFloat())
+        }
 
         /**
          * Drawn [shift] px wider than it's laid out (narrower below 0), with its oval round the words [across] times as
@@ -686,10 +922,10 @@ class VodHeader(
             if (this.across != across) {
                 this.across = across
                 ovalNow.set(oval)
-                ovalNow.postScale(across, 1f)
-                round.shader?.setLocalMatrix(ovalNow)
+                ovalNow.postScale(across, 1f, ox, 0f)
+                setOval()
             }
-            box.right = width + shift
+            if (bleed) fitBox() else box.right = width + shift
             invalidate()
         }
 
@@ -700,6 +936,7 @@ class VodHeader(
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             box.set(0f, 0f, w + shift, h.toFloat())
             makeShaders(h)
+            if (bleed) fitBox()
         }
 
         private fun makeShaders(h: Int) {
@@ -708,29 +945,51 @@ class VodHeader(
             // The oval: a circle of shade about its centre, stretched down to its reach ([VodSizes.headerShadeAt]).
             val bx = t.dpf(VodSizes.headerShadeX(cardW))
             val by = t.dpf(VodSizes.headerShadeY())
-            val cx = VodSizes.HEADER_SHADE_CX * bx
-            val cy = VodSizes.HEADER_SHADE_CY * by
+            val cx = ox + VodSizes.HEADER_SHADE_CX * bx
+            val cy = oy + VodSizes.HEADER_SHADE_CY * by
             val rx = VodSizes.HEADER_SHADE_RX * bx
             val ry = VodSizes.HEADER_SHADE_RY * by
             oval.setScale(1f, ry / rx, cx, cy)
             ovalNow.set(oval)
-            ovalNow.postScale(across, 1f)
-            round.shader = RadialGradient(
+            ovalNow.postScale(across, 1f, ox, 0f)
+            radial = RadialGradient(
                 cx, cy, rx,
                 IntArray(VodSizes.HEADER_SHADE_ALPHAS.size) { (VodSizes.HEADER_SHADE_ALPHAS[it] shl 24) or rgb }, null, Shader.TileMode.CLAMP,
-            ).apply { setLocalMatrix(ovalNow) }
-            below.shader = LinearGradient(
-                0f, h * VodSizes.HEADER_SHADE_BOTTOM_FROM, 0f, h.toFloat(),
-                IntArray(VodSizes.HEADER_SHADE_BOTTOM_ALPHAS.size) { (VodSizes.HEADER_SHADE_BOTTOM_ALPHAS[it] shl 24) or rgb }, null, Shader.TileMode.CLAMP,
             )
+            // Clear at the card's left edge, whole where the words start: the page's background meets it unseen.
+            ramp = LinearGradient(
+                ox, 0f, ox + t.dpf(VodSizes.HEADER_INSET), 0f,
+                IntArray(VodSizes.HEADER_SHADE_RAMP_ALPHAS.size) { VodSizes.HEADER_SHADE_RAMP_ALPHAS[it] shl 24 }, null, Shader.TileMode.CLAMP,
+            )
+            round.shader = null
+            setOval()
+        }
+
+        /**
+         * The oval's stretch now ([ovalNow]) on its gradient, drawn through the ramp. From Android 9 a gradient's new
+         * stretch reaches the shader it's drawn through by itself; before, that shader is made again with it (only
+         * while the card changes width).
+         */
+        private fun setOval() {
+            val r = radial ?: return
+            r.setLocalMatrix(ovalNow)
+            val f = ramp
+            if (f == null) {
+                round.shader = r
+            } else if (round.shader == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                round.shader = ComposeShader(r, f, PorterDuff.Mode.DST_IN)
+            }
         }
 
         override fun onDraw(canvas: Canvas) {
             // The bench build's "noshade" flag: not drawn, to measure what it costs.
             if (width <= 0 || Perf.noShade) return
             if (shadeColor != Glass.windowSolid) makeShaders(height)
-            canvas.drawRoundRect(box, radius, radius, round)
-            canvas.drawRoundRect(box, radius, radius, below)
+            // Round the live picture's place where the shading reaches it (a banner under its window).
+            if (hole.meets(box)) hole.drawRound(canvas, box.left, box.top, box.right, box.bottom, round)
+            else canvas.drawRoundRect(box, radius, radius, round)
+            // The band along the bottom (behind the buttons) ended at the card's edges: with no card it would show
+            // them, and the buttons sit on the page now, clear of the picture's eased bottom.
         }
     }
 

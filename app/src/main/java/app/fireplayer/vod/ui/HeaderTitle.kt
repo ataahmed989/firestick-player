@@ -26,7 +26,7 @@ import app.fireplayer.vod.data.VodArt
  * is [HeaderTitleMode]'s rule: never the name first and the logo over it. A fixed box, so a new title only redraws it.
  *
  * A logo is decoded on the image thread, cut to its visible part and kept no larger than the box ([HeaderLogo.trim]),
- * so one in memory is small (under 200 KB) and the box holds one at a time; the decoded pictures' memory, which is
+ * so one in memory is small (under 320 KB) and the box holds one at a time; the decoded pictures' memory, which is
  * bounded and shared, keeps the others while it has room, so a feed going round doesn't decode them again. The next
  * title's is decoded ahead ([warm]) with its picture, so a turn never waits for it. [release] lets them go.
  */
@@ -90,6 +90,19 @@ internal class HeaderTitle(context: Context, t: Tokens, cardW: Float) : FrameLay
         }
         apply(HeaderTitleMode.of(u != null, ready, failed))
         if (mode == HeaderTitleMode.WAITING) main.postDelayed(giveUp, VodSizes.HEADER_LOGO_WAIT_MS)
+    }
+
+    /**
+     * The logo drawn [scale] times its box, standing at the box's left and bottom as ever: smaller where the column is
+     * narrower than the box (a wide banner beside the live picture, [VodHeader.setNarrow]). Nothing is decoded again;
+     * the name fits its column by itself.
+     */
+    fun fitTo(scale: Float) {
+        if (logo.scaleX == scale) return
+        logo.pivotX = 0f
+        logo.pivotY = logoH.toFloat()
+        logo.scaleX = scale
+        logo.scaleY = scale
     }
 
     /** Decodes [title]'s logo ahead (the title the banner turns to next). */

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icy Mist + Sky Rim on a pill (colors.xml focus_*, dimens.xml focus_*): the sky rim at the edge, the navy band inside
+     it, then the mist with its bright frosted edge. The shape's size is the resting pill's: nothing moves. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/focus_band" />
+            <stroke android:width="@dimen/focus_ring" android:color="@color/focus_rim" />
+            <corners android:radius="@dimen/radius_pill" />
+        </shape>
+    </item>
+    <item
+        android:bottom="@dimen/focus_inset"
+        android:left="@dimen/focus_inset"
+        android:right="@dimen/focus_inset"
+        android:top="@dimen/focus_inset">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/focus_fill" />
+            <stroke android:width="@dimen/focus_shine" android:color="@color/focus_shine" />
+            <corners android:radius="@dimen/radius_pill_mist" />
+        </shape>
+    </item>
+</layer-list>

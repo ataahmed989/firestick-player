@@ -3,6 +3,7 @@ package app.fireplayer.vod.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** The live picture's sizes on Home and Search (DECISIONS.md of 2026-11-19). */
@@ -94,5 +95,68 @@ class VodSizesPipTest {
         val words = VodSizes.SEARCH_PIP_W - 2 * VodSizes.PIP_STRIP_INSET - VodSizes.PIP_STRIP_PAD_L - VodSizes.PIP_STRIP_PAD_R -
             VodSizes.PIP_WORDS_GAP - buttons
         assertTrue("room for the channel's name on Search: $words dp", words >= 100f)
+    }
+
+    @Test fun theSettingsTabsColumnsEndClearOfThePictureAtSearchsSpot() {
+        // The live picture is at Search's spot on the Settings tab too (2026-12-11): its two columns end 6 dp short.
+        val end = VodSizes.SETTINGS_X + 2 * VodSizes.SETTINGS_COLUMN_W + VodSizes.SETTINGS_COLUMN_GAP
+        assertTrue("$end", end + 6f <= VodSizes.searchPipX())
+        // A row still has room for the longest category's words ("Accounts & services", 19 letters at 15 sp, at most
+        // about 0.56 em a letter in Figtree SemiBold) beside its icon.
+        val room = VodSizes.SETTINGS_COLUMN_W - 2 * app.fireplayer.ui.PageRow.PAD_DP - app.fireplayer.ui.PageRow.ICON_DP -
+            app.fireplayer.ui.PageRow.ICON_GAP_DP
+        assertTrue("$room", room >= 19 * 0.56f * app.fireplayer.ui.PageRow.TEXT_SP)
+    }
+
+    @Test fun nothingOfThePagesReachesThePictureAtRest() {
+        // The picture stays in its place however far a page scrolls; at rest the rows start under it.
+        val pipBottom = VodSizes.VIEWPORT_TOP + VodSizes.HEADER_H
+        assertTrue(VodSizes.VIEWPORT_TOP + VodSizes.firstRowTop() >= pipBottom)
+        // My List's rows reach beside it (the same place with or without it), so they're cut round it while it shows.
+        assertTrue(VodSizes.fixedRowsTop() < pipBottom)
+        assertTrue(VodSizes.rowsCutRoundPip(myList = true, scrolled = false))
+        assertFalse(VodSizes.rowsCutRoundPip(myList = false, scrolled = false))
+        assertTrue(VodSizes.rowsCutRoundPip(myList = false, scrolled = true))
+    }
+
+    /** Whether the spot (x, y) is inside [b] with its corners rounded by [rad]. */
+    private fun inRoundBox(b: Box, rad: Float, x: Float, y: Float): Boolean {
+        if (x < b.l || x >= b.r || y < b.t || y >= b.b) return false
+        val dx = x - x.coerceIn(b.l + rad, b.r - rad)
+        val dy = y - y.coerceIn(b.t + rad, b.b - rad)
+        return dx * dx + dy * dy <= rad * rad
+    }
+
+    /**
+     * The rows cut round the picture ([VodSizes.rowsCutRoundPip]) drawn in plain rectangles but for two thin bands
+     * across its corners, which take its rounded shape: together exactly what the rounded cut leaves (up to its right
+     * edge all but its rounded shape, right of it only below it), every spot once, and the rounded bands no taller
+     * than its corners (the shape costs the graphics chip at every spot it covers).
+     */
+    @Test fun theRowsMeetThePicturesRoundedCornersThroughTwoThinBandsOnly() {
+        val w = 1920
+        val h = 1080
+        val rad = 24f
+        // The picture's place in the viewport (px): at its top (Home's), above it, lower, half gone, gone.
+        val boxes = listOf(Box(1100f, 0f, 1880f, 440f), Box(1100f, -100f, 1880f, 340f), Box(1100f, 30f, 1880f, 470f),
+            Box(1100f, -430f, 1880f, 10f), Box(1100f, -500f, 1880f, -60f))
+        for (box in boxes) {
+            val lowTop = VodSizes.pipLowBandTop(box.b, rad)
+            val highBottom = VodSizes.pipHighBandBottom(box.t, rad, lowTop)
+            assertTrue("$box", highBottom <= lowTop)
+            assertTrue("$box", box.b - lowTop <= rad + 1f && highBottom <= maxOf(box.t, 0f) + rad + 1f)
+            for (y in 0 until h) for (x in 0 until w) {
+                val px = x + 0.5f
+                val py = y + 0.5f
+                val shape = inRoundBox(box, rad, px, py)
+                val want = if (px < box.r) !shape else py >= box.b
+                var times = 0
+                if (px < box.l) times++
+                if (px >= box.l && py >= box.b) times++
+                if (px >= box.l && px < box.r && py >= lowTop && py < box.b && !shape) times++
+                if (px >= box.l && px < box.r && py < highBottom && !shape) times++
+                if (times > 1 || want != (times == 1)) fail("$box at $x,$y: drawn $times times, want drawn: $want")
+            }
+        }
     }
 }

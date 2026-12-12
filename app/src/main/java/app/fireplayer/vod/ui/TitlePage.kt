@@ -291,9 +291,12 @@ class TitlePage(
             over.addView(seasonList, FrameLayout.LayoutParams(wrap, wrap))
             root.addView(over, FrameLayout.LayoutParams(fill, fill))
         }
-        // The backdrop covers the whole screen: its part under the rail's strip lies left of the page.
+        // The backdrop is the screen's size, drawn [VodSizes.TITLE_ART_SHIFT] right of its left edge (its part under the
+        // rail's strip lies left of the page; its right part is off screen), so the words stand on its dark side; its
+        // frame the decoded band's shape, the top of the screen's (all that's ever seen of it).
         backdrop.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
-            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL), 0f, (r - l).toFloat(), (b - tp).toFloat())
+            val shift = t.dpf(VodSizes.TITLE_ART_SHIFT)
+            backdrop.frame = RectF(-t.dpf(VodSizes.RAIL) + shift, 0f, (r - l).toFloat() + shift, (b - tp) * VodSizes.ART_BAND)
             if (v.width > 0) v.invalidate()
         }
         header.logo.onArrived = { onLogo() }
@@ -561,7 +564,7 @@ class TitlePage(
         val callout = Callouts.choose(details, filmWatched, { r?.isEpisodeWatched(it) == true }, target, now)
         // TMDB's overview once it's there, else Cinemeta's (a story shown is never blanked); new words fade in.
         val story = TitleRules.story(details).ifEmpty { header.storyShown }
-        header.show(TitleRules.facts(details), callout?.let { TitleRules.calloutText(it, year) }, story)
+        header.show(TitleRules.factList(details), callout?.let { TitleRules.calloutText(it, year) }, story)
         if (mode == TitleMode.NAME) header.showName(details.title.name)
         if (isShow) refreshSeasons()
         lookUpSources(shown.enabled, shown.restart)
@@ -656,9 +659,17 @@ class TitlePage(
         return VodLaunch.fromTitlePage(tgt, currentStart(), list, sources?.library)
     }
 
-    /** The source line: the strip while Play waits, why the last play stopped, else which source Play would start. */
+    /** The settings, for Simple / Advanced Mode ([app.fireplayer.ui.ModeRules]). */
+    private val prefs by lazy { app.fireplayer.data.Prefs(ctx) }
+
+    /**
+     * The source line: the strip while Play waits, why the last play stopped, else which source Play would start and
+     * how it's made. Simple Mode leaves that last, technical line out (its height stays, so nothing moves); the wait
+     * and why a play stopped still show.
+     */
     private fun showSourceLine() {
-        header.setSourceLine(strip ?: stopped ?: PlayRules.sourceLine(shownList))
+        val details = if (app.fireplayer.ui.ModeRules.showsSourceDetails(prefs.simpleMode)) PlayRules.sourceLine(shownList) else null
+        header.setSourceLine(strip ?: stopped ?: details)
     }
 
     private fun stopSources() {
@@ -905,7 +916,8 @@ class TitlePage(
 
     /**
      * The backdrop, decided once ([url] the first known): never swapped mid-visit. Shown at once from memory when it's
-     * there; else a smaller copy first (this page's preview, or the page header's crop of it), crossfaded over.
+     * there; else what's in memory of it first (the hero's picture of it, the same size and shape, or this page's
+     * preview), crossfaded over; else the preview from disk.
      */
     private fun startArt(url: String?) {
         if (backdropUrl != null || url == null) return
@@ -913,23 +925,15 @@ class TitlePage(
         if (ImageLoader.cached(backdrop.keyFor(url)) == null) {
             val small = VodArt.backgroundAt(url, VodArt.Size.SMALL)
             val preview = HeaderArt.ArtSpec.TITLE_PREVIEW
-            val held = small?.let { ImageLoader.cached(ImageLoader.keyOf(it, preview.decodeW, preview.decodeH, preview.keySuffix)) }
-            if (held != null) {
-                backdrop.hold(held, cover = false)
-            } else {
-                headerCrop(url)?.let { backdrop.hold(it, cover = true) } ?: backdrop.preview(small, preview)
-            }
+            val held = heroArt(url)
+                ?: small?.let { ImageLoader.cached(ImageLoader.keyOf(it, preview.decodeW, preview.decodeH, preview.keySuffix)) }
+            if (held != null) backdrop.hold(held, cover = false) else backdrop.preview(small, preview)
         }
         backdrop.show(url)
     }
 
-    /** The bitmap a page header (Home's, or Movies' and TV Shows') already decoded for [url], if it's in memory. */
-    private fun headerCrop(url: String) = listOf(VodSizes.homeHeaderW(), VodSizes.tabHeaderW()).firstNotNullOfOrNull { cardW ->
-        val inset = t.dp(VodSizes.HEADER_ART_INSET)
-        val w = (t.dp(VodSizes.backdropW(cardW)) - inset) / 2
-        val h = (t.dp(VodSizes.HEADER_H) - 2 * inset) / 2
-        ImageLoader.cached(ImageLoader.keyOf(url, w.coerceAtLeast(1), h.coerceAtLeast(1), HeaderArt.ArtSpec.HEADER.keySuffix))
-    }
+    /** The picture Home's, Movies' or TV Shows' hero already decoded for [url], if it's in memory ([HeaderArt.ArtSpec.HERO]). */
+    private fun heroArt(url: String) = HeaderArt.ArtSpec.HERO.let { ImageLoader.cached(ImageLoader.keyOf(url, it.decodeW, it.decodeH, it.keySuffix)) }
 
     private fun logoKey(url: String) =
         ImageLoader.keyOf(url, VodSizes.LOGO_DECODE_W, VodSizes.LOGO_DECODE_H, "|in")
@@ -1397,7 +1401,7 @@ class TitlePage(
         val i = episodes.focusedIndex()
         val ep = shownEpisodes.getOrNull(i) ?: return@Runnable
         val now = System.currentTimeMillis()
-        val facts = TitleRules.episodeFacts(ep, host.repo?.positionOf(ep), now, thisYear())
+        val facts = TitleRules.episodeFactList(ep, host.repo?.positionOf(ep), now, thisYear())
         val overview = ep.overview?.takeIf { it.isNotBlank() } ?: header.storyShown
         header.follow(facts, overview)
     }

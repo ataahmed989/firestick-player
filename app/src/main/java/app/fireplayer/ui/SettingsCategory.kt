@@ -27,12 +27,12 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
             "Multiview pictures", "Multiview with 3 or 4",
         ),
     ),
-    // The live picture on Home and Search (automatic picture-in-picture): whether leaving Live TV keeps the channel
-    // playing there, and whether it starts with its sound.
+    // The live picture on the app's other pages (automatic picture-in-picture): whether Home, Movies and TV Shows show
+    // Recent channels, whether leaving Live TV keeps the channel playing, and whether it starts with its sound.
     PICTURE_IN_PICTURE(
         "Picture-in-picture",
         R.drawable.ic_pip,
-        listOf(app.fireplayer.live.ui.PipRules.KEEP_LABEL, app.fireplayer.live.ui.PipRules.SOUND_LABEL),
+        listOf(app.fireplayer.live.ui.PipRules.HOME_LABEL, app.fireplayer.live.ui.PipRules.KEEP_LABEL, app.fireplayer.live.ui.PipRules.SOUND_LABEL),
     ),
     PLAYBACK(
         "Playback",
@@ -86,7 +86,8 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     TITLES("TiviMate titles", R.drawable.ic_head_tv, listOf("English titles in TiviMate", "Check playlists now")),
     // Everyone's own profile: the one to start with (or ask every time), and the profiles themselves.
     PROFILES("Profiles", R.drawable.ic_head_profiles, listOf("Start with", "Manage profiles")),
-    APP("App", R.drawable.ic_head_app, listOf("Check for updates", "What's new")),
+    // Simple / Advanced Mode first, under App's header (each profile's own; ModeRules).
+    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new")),
     ;
 
     /** Drawn by Live TV's own windows (LiveSettings), which only a screen with them can open. */

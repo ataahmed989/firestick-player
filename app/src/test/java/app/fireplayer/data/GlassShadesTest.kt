@@ -37,50 +37,59 @@ class GlassShadesTest {
         assertEquals(Kind.entries.size, Kind.entries.map { it.part }.toSet().size)
     }
 
-    @Test fun eachDropdownOpensToItsTwoRows() {
+    @Test fun eachDropdownOpensToItsRows() {
         assertEquals(listOf("Tint", "Dimness"), Kind.APP.controls.map { it.label })
-        assertEquals(listOf("Tint", "Charcoal"), Kind.RAIL.controls.map { it.label })
+        // Rail, cards & header has a third: Gray, towards the concept's gray glass.
+        assertEquals(listOf("Tint", "Charcoal", "Gray"), Kind.RAIL.controls.map { it.label })
         assertEquals(listOf("Tint", "Dimness"), Kind.PLAYBACK.controls.map { it.label })
-        val shade = GlassStyle.Shade(58, dim = 30, charcoal = 75)
+        val shade = GlassStyle.Shade(58, dim = 30, charcoal = 75, gray = 40)
         assertEquals(58, Control.TINT.of(shade))
         assertEquals(30, Control.DIMNESS.of(shade))
         assertEquals(75, Control.CHARCOAL.of(shade))
+        assertEquals(40, Control.GRAY.of(shade))
         // Shown as percentages.
         assertEquals("58%", SettingsPanels.percent(Control.TINT.of(shade)))
         assertEquals("0%", SettingsPanels.percent(0))
         assertEquals("100%", SettingsPanels.percent(100))
-        // Six values, six keys of their own.
+        // Seven values, seven keys of their own.
         val keys = Kind.entries.flatMap { k -> k.controls.map { k.keyOf(it) } }
-        assertEquals(6, keys.toSet().size)
+        assertEquals(7, keys.toSet().size)
         assertEquals(listOf("glass_app_tint", "glass_app_dim"), Kind.APP.controls.map { Kind.APP.keyOf(it) })
-        assertEquals(listOf("glass_rail_tint", "glass_rail_charcoal"), Kind.RAIL.controls.map { Kind.RAIL.keyOf(it) })
+        assertEquals(listOf("glass_rail_tint", "glass_rail_charcoal", "glass_rail_gray"), Kind.RAIL.controls.map { Kind.RAIL.keyOf(it) })
         assertEquals(listOf("glass_playback_tint", "glass_playback_dim"), Kind.PLAYBACK.controls.map { Kind.PLAYBACK.keyOf(it) })
         // A glass has no row it doesn't show.
         assertTrue(runCatching { Kind.RAIL.keyOf(Control.DIMNESS) }.isFailure)
         assertTrue(runCatching { Kind.APP.keyOf(Control.CHARCOAL) }.isFailure)
+        assertTrue(runCatching { Kind.APP.keyOf(Control.GRAY) }.isFailure)
+        assertTrue(runCatching { Kind.PLAYBACK.keyOf(Control.GRAY) }.isFailure)
     }
 
     @Test fun eachDropdownSaysHowItsGlassStands() {
-        assertEquals("58% · 15%", GlassShades.badge(Kind.APP, GlassStyle.APP_SHADE))
-        assertEquals("58% · 100%", GlassShades.badge(Kind.RAIL, GlassStyle.RAIL_SHADE))
-        assertEquals("5% · 15%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.PLAYBACK_SHADE))
+        assertEquals("58 · 15%", GlassShades.badge(Kind.APP, GlassStyle.APP_SHADE))
+        // Rail, cards & header's three, in its rows' order, with one % at the end: its name beside them isn't cut
+        // short ("Rail, cards & hea…" beside "40% · 80% · 70%" on the TV).
+        assertEquals("58 · 100 · 70%", GlassShades.badge(Kind.RAIL, GlassStyle.RAIL_SHADE))
+        assertEquals("58 · 100 · 0%", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(58, charcoal = 100)))
+        assertEquals("40 · 80 · 70%", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(40, charcoal = 80, gray = 70)))
+        assertEquals("5 · 15%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.PLAYBACK_SHADE))
         // Nothing laid over the frosted glass at all: Clear.
         assertEquals("Clear", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 0)))
         assertTrue(GlassShades.isClear(GlassStyle.Shade(0, dim = 0)))
         // No tint is no colour, but a dimness alone still darkens the glass.
-        assertEquals("0% · 70%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 70)))
+        assertEquals("0 · 70%", GlassShades.badge(Kind.PLAYBACK, GlassStyle.Shade(0, dim = 70)))
         assertFalse(GlassShades.isClear(GlassStyle.Shade(0, dim = 70)))
-        // Charcoal is only the tint's colour: with no tint it lays nothing.
+        // Charcoal and Gray are only the tint's colour: with no tint they lay nothing.
         assertEquals("Clear", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(0, charcoal = 100)))
-        assertEquals("5% · 0%", GlassShades.badge(Kind.APP, GlassStyle.Shade(5, dim = 0)))
+        assertEquals("Clear", GlassShades.badge(Kind.RAIL, GlassStyle.Shade(0, charcoal = 100, gray = 100)))
+        assertEquals("5 · 0%", GlassShades.badge(Kind.APP, GlassStyle.Shade(5, dim = 0)))
     }
 
     @Test fun eachGlassStartsAtItsDefaults() {
         val shades = GlassShades(sp = { MemoryPrefs() })
-        // App glass: Tint 58%, Dimness 15%. Rail, cards & header: Tint 58%, Charcoal 100%. Playback glass: Tint 5%,
-        // Dimness 15%.
+        // App glass: Tint 58%, Dimness 15%. Rail, cards & header: Tint 58%, Charcoal 100%, Gray 70%. Playback glass:
+        // Tint 5%, Dimness 15%.
         assertEquals(GlassStyle.Shade(58, dim = 15), shades[Kind.APP])
-        assertEquals(GlassStyle.Shade(58, charcoal = 100), shades[Kind.RAIL])
+        assertEquals(GlassStyle.Shade(58, charcoal = 100, gray = 70), shades[Kind.RAIL])
         assertEquals(GlassStyle.Shade(5, dim = 15), shades[Kind.PLAYBACK])
         for (kind in Kind.entries) assertEquals(kind.default, shades[kind])
         assertEquals(listOf(GlassStyle.APP_SHADE, GlassStyle.RAIL_SHADE, GlassStyle.PLAYBACK_SHADE), Kind.entries.map { it.default })
@@ -99,14 +108,20 @@ class GlassShadesTest {
         assertEquals(GlassStyle.Shade(100, dim = 0), shades[Kind.APP])
         repeat(25) { shades.step(Kind.APP, Control.TINT, -1) }
         assertEquals(GlassStyle.Shade(0, dim = 0), shades[Kind.APP])
-        // Rail, cards & header's charcoal is at the top already; down a step is 95%.
-        assertEquals(GlassStyle.Shade(58, charcoal = 100), shades.step(Kind.RAIL, Control.CHARCOAL, 1))
-        assertEquals(GlassStyle.Shade(58, charcoal = 95), shades.step(Kind.RAIL, Control.CHARCOAL, -1))
+        // Rail, cards & header's charcoal is at the top already; down a step is 95%. Its gray steps on its own.
+        assertEquals(GlassStyle.Shade(58, charcoal = 100, gray = 70), shades.step(Kind.RAIL, Control.CHARCOAL, 1))
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 70), shades.step(Kind.RAIL, Control.CHARCOAL, -1))
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 65), shades.step(Kind.RAIL, Control.GRAY, -1))
+        repeat(20) { shades.step(Kind.RAIL, Control.GRAY, -1) }
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 0), shades[Kind.RAIL])
+        repeat(30) { shades.step(Kind.RAIL, Control.GRAY, 1) }
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 100), shades[Kind.RAIL])
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 95), shades.step(Kind.RAIL, Control.GRAY, -1))
         // Playback glass's own values only change by its own rows.
         assertEquals(GlassStyle.PLAYBACK_SHADE, shades[Kind.PLAYBACK])
         assertEquals(GlassStyle.Shade(5, dim = 20), shades.step(Kind.PLAYBACK, Control.DIMNESS, 1))
-        // Shown at once, but nothing is written until Save; then all six values, each under its own key, read back by a
-        // fresh reader of the same settings in the next run of the app.
+        // Shown at once, but nothing is written until Save; then all seven values, each under its own key, read back by
+        // a fresh reader of the same settings in the next run of the app.
         assertTrue(saved.values.isEmpty())
         assertTrue(shades.hasUnsaved())
         var onDisk: Boolean? = null
@@ -114,21 +129,36 @@ class GlassShadesTest {
         assertEquals(true, onDisk)
         assertFalse(shades.hasUnsaved())
         assertEquals(
-            setOf("glass_app_tint", "glass_app_dim", "glass_rail_tint", "glass_rail_charcoal", "glass_playback_tint", "glass_playback_dim"),
+            setOf(
+                "glass_app_tint", "glass_app_dim", "glass_rail_tint", "glass_rail_charcoal", "glass_rail_gray",
+                "glass_playback_tint", "glass_playback_dim",
+            ),
             saved.values.keys,
         )
         GlassShades.forgetUnsaved()
         val again = GlassShades(sp = { saved })
         assertEquals(GlassStyle.Shade(0, dim = 0), again[Kind.APP])
-        assertEquals(GlassStyle.Shade(58, charcoal = 95), again[Kind.RAIL])
+        assertEquals(GlassStyle.Shade(58, charcoal = 95, gray = 95), again[Kind.RAIL])
         assertEquals(GlassStyle.Shade(5, dim = 20), again[Kind.PLAYBACK])
     }
 
     @Test fun aSavedValueOutOfRangeIsReadAsTheNearestEnd() {
-        val saved = MemoryPrefs("glass_app_tint" to 250, "glass_app_dim" to -40, "glass_rail_charcoal" to 130)
+        val saved = MemoryPrefs("glass_app_tint" to 250, "glass_app_dim" to -40, "glass_rail_charcoal" to 130, "glass_rail_gray" to -9)
         val shades = GlassShades(sp = { saved })
         assertEquals(GlassStyle.Shade(100, dim = 0), shades[Kind.APP])
-        assertEquals(GlassStyle.Shade(58, charcoal = 100), shades[Kind.RAIL])
+        assertEquals(GlassStyle.Shade(58, charcoal = 100, gray = 0), shades[Kind.RAIL])
+    }
+
+    @Test fun aRailSavedBeforeGrayCameTakesGraysDefault() {
+        // Its tint and charcoal saved, no gray: those stay the viewer's, and Gray reads as its default (the concept's).
+        val saved = MemoryPrefs("glass_rail_tint" to 40, "glass_rail_charcoal" to 80)
+        val shades = GlassShades(sp = { saved })
+        assertEquals(GlassStyle.Shade(40, charcoal = 80, gray = 70), shades[Kind.RAIL])
+        assertFalse(shades.hasUnsaved())
+        // Reset to defaults brings all three back, Unsaved until Save.
+        shades.reset()
+        assertEquals(GlassStyle.RAIL_SHADE, shades[Kind.RAIL])
+        assertTrue(shades.hasUnsaved(Kind.RAIL))
     }
 
     @Test fun aSavedPlaybackGlassIsTheViewersEvenClear() {
