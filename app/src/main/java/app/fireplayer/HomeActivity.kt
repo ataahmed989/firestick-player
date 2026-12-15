@@ -343,7 +343,13 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // there can take the focus the picker hands back when it goes (Live TV's guide, focused, slid the rail away).
             live.root.visibility = View.GONE
             settingsPage.visibility = View.GONE
+            // Glass Home's Open FirePlayer: Live TV once a profile is picked.
+            liveAfterPicker = opensLive(intent)
             openPicker(atStart = true)
+        } else if (opensLive(intent) && !liveHidden()) {
+            // Glass Home's Open FirePlayer (a game's button, Sports): straight to Live TV, focus in its page.
+            showTab(NavRail.Tab.LIVE)
+            root.post { rail.focusSelected(); focusPage() }
         } else {
             // Home is the start page; Live TV is one press away on the rail.
             showTab(NavRail.Tab.HOME)
@@ -612,6 +618,16 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The player's Search and App Settings window chose Search: the film has ended, Search opens here. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (opensLive(intent)) {
+            // Glass Home's Open FirePlayer with this screen already made: Live TV, or after the picker's pick.
+            if (picker != null) {
+                liveAfterPicker = true
+            } else {
+                if (panel.isOpen) panel.close()
+                backToLive()
+            }
+            return
+        }
         if (intent.getBooleanExtra(EXTRA_SEARCH, false)) {
             // Back from a film the player played for a profile (Glass Home's resume chose it): that one, no picker.
             if (picker != null) takeCurrentProfile()
@@ -961,6 +977,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private var picker: ProfilePicker? = null
     /** It was shown at the start (Back leaves the app), not from the rail (Back closes it). */
     private var pickerAtStart = false
+    /** Glass Home asked for Live TV while the profile picker showed: it opens after the pick. */
+    private var liveAfterPicker = false
+
+    /** The intent is Glass Home's Open FirePlayer: Live TV ([EXTRA_TAB] [TAB_LIVE]). */
+    private fun opensLive(intent: Intent?): Boolean = intent?.getStringExtra(EXTRA_TAB) == TAB_LIVE
     /** The captions were showing when the picker covered them. */
     private var captionsUnderPicker = false
     /** The live picture was on Home or Search when the rail's picker stopped it, and its sound was off. */
@@ -1117,6 +1138,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private fun removePicker() {
         val p = picker ?: return
         picker = null
+        // Opened for Live TV (Glass Home): it shows once whatever the pick shows (Home) is up.
+        if (liveAfterPicker) {
+            liveAfterPicker = false
+            root.post { backToLive() }
+        }
         pipUnderPicker = false
         p.release()
         // The start's picker hid the rail: it shows again first, so the focus the picker held passes to it (as from the
@@ -2211,6 +2237,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
         /** On the intent that brings this screen back from the player: open Search (films and shows). */
         const val EXTRA_SEARCH = "app.fireplayer.extra.OPEN_SEARCH"
+        /** On the intent another app (Glass Home) opens this screen with: the tab to show, so far only [TAB_LIVE]. */
+        const val EXTRA_TAB = "app.fireplayer.extra.TAB"
+        const val TAB_LIVE = "live"
         /** Link types the player can open; others (rtsp://, rtmp://) would need extra modules. */
         private val PLAYABLE_SCHEMES = setOf("http", "https", "file", "content")
         /** A second play this soon after one is a repeated OK while the player opens, not a new play. */
