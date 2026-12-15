@@ -20,6 +20,7 @@ import app.fireplayer.R
 import app.fireplayer.data.CredentialChecks
 import app.fireplayer.data.Dimmer
 import app.fireplayer.data.GlassShades
+import app.fireplayer.data.KeyShare
 import app.fireplayer.data.KeyStore
 import app.fireplayer.data.Prefs
 import app.fireplayer.data.Settings
@@ -689,10 +690,14 @@ class SettingsPanels(
             // TiviMate's titles start being looked up with it.
             TitleService.start(activity, prefs.tivimateTitles)
             checks.check(CredentialChecks.Service.TMDB) { if (isOpen) refresh() }
+            // Glass Home uses the same key: given it at once.
+            KeyShare.syncLater(activity)
         }
         // What's wrong with a key, after the keys, so their card stays whole.
         problemOf(os)?.let { message("OpenSubtitles: $it.") }
         problemOf(tmdb)?.let { message("TMDB: $it.") }
+        // With Glass Home installed, the TMDB key is the one both use, typed in either.
+        if (KeyShare.glassHomeTrusted(activity)) message(sharedKeyNote(prefs.keys.isSet(KeyStore.Key.TMDB)))
         if (os.state != CredentialChecks.State.NOT_SET || tmdb.state != CredentialChecks.State.NOT_SET) {
             // While it checks, dimmed and doing nothing, as the Update buttons while they update.
             val row = row("Check the keys now", if (keysChecking()) CHECKING else null) {
@@ -1241,6 +1246,11 @@ class SettingsPanels(
         private const val SAVED_HINT = "Saved · type a new one to replace it"
         private const val OPTIONAL_HINT = "Optional · more downloads a day"
         private const val TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB."
+
+        /** Under the keys with Glass Home installed: the TMDB key is shared, whichever app it was typed in. */
+        internal fun sharedKeyNote(set: Boolean): String =
+            if (set) "TMDB key shared with Glass Home: both use it, and a new one typed in either replaces it in both."
+            else "Glass Home uses the same TMDB key: add it here or in Glass Home, once."
         private const val STATUS_EVERY_MS = 2_500L
 
         /** A skip step in words, as the other choices of a time are: "5 seconds", "1 minute", "10 minutes". */

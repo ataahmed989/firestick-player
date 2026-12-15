@@ -25,6 +25,8 @@ import androidx.media3.common.text.Cue
 import androidx.media3.ui.SubtitleView
 import app.fireplayer.data.Dimmer
 import app.fireplayer.data.GlassShades
+import app.fireplayer.data.KeyShare
+import app.fireplayer.data.KeyStore
 import app.fireplayer.data.Prefs
 import app.fireplayer.data.Settings
 import app.fireplayer.live.ChannelKey
@@ -172,6 +174,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Whether anything plays: the one place that says so, from the start.
         SpareRoom.init(applicationContext)
         val prefs = Prefs(this)
+        pagesHadKey = prefs.keys.isSet(KeyStore.Key.TMDB)
         Glass.on = prefs.glassLook
         // Settings › Look's three glasses (App glass, Rail, cards & header, Playback glass).
         GlassShades(this).apply()
@@ -379,6 +382,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         armLiveRoom(rail.selected == NavRail.Tab.LIVE, pictureFull)
         vodPages.start()
+        // A TMDB key that came meanwhile (typed here, or shared from Glass Home): the film pages made again with it. Then
+        // Glass Home's copy and this one made one, in the background.
+        followKey()
+        syncKey()
         // The dimmer may have been changed in the VOD player meanwhile.
         applyLiveDim()
         // Playlists and EPGs not updated within their intervals are updated in the background: at start, and each
@@ -417,6 +424,45 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Between onStart and onStop. */
     private var shellStarted = false
+
+    // ---- The TMDB key shared with Glass Home ([KeyShare]) ----
+
+    /** Whether the film pages were made with a TMDB key: one that comes later has them made again ([followKey]). */
+    private var pagesHadKey = false
+
+    /** Glass Home last asked (uptime ms): at most this often as the app comes back. */
+    private var keySyncedAt = Long.MIN_VALUE / 2
+
+    /**
+     * FirePlayer's TMDB key and Glass Home's made one, in the background: a key saved there (or FirePlayer just
+     * installed beside it) is used here, and the film pages follow it ([followKey]).
+     */
+    private fun syncKey() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - keySyncedAt < KEY_SYNC_EVERY_MS) return
+        keySyncedAt = now
+        KeyShare.syncLater(this) { got ->
+            if (got != null) runOnUiThread { if (!isDestroyed) followKey() }
+        }
+    }
+
+    /**
+     * A TMDB key the pages weren't made with (none before): the film page shown is made again with it, the others as
+     * they next show. Not while the profile picker is up or the screen is away: then at the next start.
+     */
+    private fun followKey() {
+        val has = Prefs(this).keys.isSet(KeyStore.Key.TMDB)
+        if (has == pagesHadKey || !shellStarted || picker != null) return
+        pagesHadKey = has
+        if (!has) return
+        if (vodPages.isVodTab(rail.selected) && !rail.selected.isService) {
+            vodPages.releaseAll()
+            filmMode.forgetSnapshot()
+            showTab(rail.selected)
+        } else {
+            vodPages.releaseHidden()
+        }
+    }
 
     override fun onPause() {
         super.onPause()
@@ -2152,6 +2198,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     companion object {
+        /** Glass Home is asked for the shared TMDB key at most this often as the app comes back ([syncKey]). */
+        private const val KEY_SYNC_EVERY_MS = 10_000L
         /** Homes created and not yet destroyed (main thread): a launcher's second one closes ([app.fireplayer.shell.SecondHome]). */
         private var homesOpen = 0
 
