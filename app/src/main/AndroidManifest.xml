@@ -22,6 +22,11 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
+    <!-- Glass Home, to share the TMDB API key with (data/KeyShare.kt): its provider, and its signature checked -->
+    <queries>
+        <package android:name="app.glasshome.launcher" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:banner="@drawable/banner"

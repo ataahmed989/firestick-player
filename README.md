@@ -30,6 +30,7 @@ FirePlayer can give TiviMate its films and shows under their English names from 
 and TiviMate's search then finds them by those names.
 
 1. FirePlayer → Settings → Online subtitles and TMDB API → add your **TMDB API key** (or read access token).
+   With Glass Home installed, the key is shared: one added in either app is used by both (see below).
 2. In TiviMate: Settings → Playlists → a playlist → **Xtream Codes parameters** → **Server address**. Put
    `http://127.0.0.1:8000/` in front of what's there, so `http://proxpanel.fans:80` becomes
    `http://127.0.0.1:8000/proxpanel.fans:80`, then **Apply changes**. A new playlist is added the same way.
@@ -52,6 +53,16 @@ end; a finished episode moves its show on to the next episode when FirePlayer kn
 days, and a show not watched for 60, leaves too, and comes back like a new one after another five minutes of playing.
 Live channels are never listed. Glass Home only gets each title's name, year, episode, TMDB id and how far along it is; the links (with your
 provider's login in them) stay in FirePlayer, which opens the title itself when it's picked.
+
+## One TMDB key with Glass Home
+
+FirePlayer and Glass Home use the same TMDB API key: added in either (here, Settings → Online subtitles and TMDB API;
+in Glass Home, Home Screen settings → TMDB API Key), it's sent to the other at once, and each checks again as it
+opens, so it's entered once whichever app was installed first. Each keeps its own copy with the time it was saved: the
+newer one wins, two from before this existed go to FirePlayer's, and an empty one never wins (a key is replaced,
+never removed). Settings here says the key is shared with Glass Home; Glass Home's row says "shared with FirePlayer".
+They talk through each other's provider, and each answers, and sends its key to, only the other app as signed by its
+developer (its signing certificate is checked). The key is never logged. Updates keep it, with every other setting.
 
 ## Remote
 

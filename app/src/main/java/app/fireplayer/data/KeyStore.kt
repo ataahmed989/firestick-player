@@ -17,6 +17,8 @@ import app.fireplayer.titles.TitleFiles
 class KeyStore(
     private val keys: () -> SharedPreferences,
     private val old: () -> SharedPreferences,
+    /** The time a key is saved at ([savedAt]). */
+    private val clock: () -> Long = System::currentTimeMillis,
     /** Told of each key saved (the title server is given its own copy of the TMDB key). */
     private val onSaved: (Key, String) -> Unit = { _, _ -> },
 ) {
@@ -37,17 +39,34 @@ class KeyStore(
     fun isSet(key: Key): Boolean = get(key).isNotEmpty()
 
     /**
-     * Saves [value] for [key]. A blank one is ignored and false returned: a key is never replaced by nothing.
-     * Written to the old file too, for an older version installed over this one.
+     * When [key] was saved (ms), 0 when that isn't known: saved by a version from before the time was kept, or only in
+     * the old file. The TMDB key's decides which copy wins when it's shared with Glass Home ([KeyShare]).
      */
-    fun save(key: Key, value: String): Boolean {
+    fun savedAt(key: Key): Long =
+        if (keys().getString(key.pref, null).isNullOrBlank()) 0L else keys().getLong(atPref(key), 0L).coerceAtLeast(0L)
+
+    /**
+     * Saves [value] for [key], as saved now. A blank one is ignored and false returned: a key is never replaced by
+     * nothing. Written to the old file too, for an older version installed over this one.
+     */
+    fun save(key: Key, value: String): Boolean = keep(key, value, clock())
+
+    /**
+     * Keeps [value] for [key] as saved at [at]: a copy from elsewhere (the TMDB key from Glass Home), with the time it
+     * was saved there. A blank one is ignored, as in [save].
+     */
+    fun saveShared(key: Key, value: String, at: Long): Boolean = keep(key, value, at.coerceAtLeast(0L))
+
+    private fun keep(key: Key, value: String, at: Long): Boolean {
         val clean = if (key.trimmed) value.trim() else value
         if (clean.isBlank()) return false
-        val saved = keys().edit().putString(key.pref, clean).commit()
+        val saved = keys().edit().putString(key.pref, clean).putLong(atPref(key), at).commit()
         old().edit().putString(key.pref, clean).commit()
         onSaved(key, clean)
         return saved
     }
+
+    private fun atPref(key: Key) = key.pref + AT_SUFFIX
 
     /** Copies the keys only the old file has into the new one (once: after that the new one has them). */
     fun migrate() {
@@ -65,6 +84,8 @@ class KeyStore(
 
     companion object {
         const val FILE = "fireplayer_keys"
+        /** Beside each key in [FILE]: when it was saved ([savedAt]). */
+        private const val AT_SUFFIX = "_at"
         /** Where older versions kept them, with the other settings ([Prefs], [Settings.FILE]). */
         const val OLD_FILE = Settings.FILE
 
@@ -80,7 +101,7 @@ class KeyStore(
             val tellTitles = { key: Key, value: String ->
                 if (key == Key.TMDB) SettingsWriter.shared.post { TitleFiles.keepKey(app, value) }
             }
-            return KeyStore({ keys }, { old }, tellTitles).apply { migrate() }
+            return KeyStore({ keys }, { old }, onSaved = tellTitles).apply { migrate() }
         }
     }
 }

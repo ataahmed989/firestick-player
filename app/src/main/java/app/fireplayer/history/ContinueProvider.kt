@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.util.Log
+import app.fireplayer.data.KeyShare
 import app.fireplayer.data.Settings
 import app.fireplayer.profiles.ProfileData
 import app.fireplayer.profiles.ProfileRules
@@ -34,6 +35,9 @@ import app.fireplayer.titles.TitleService
  * first profile's, exactly as before profiles), and each row names it ("profile"). The first profile's changes are
  * told at items, another's at profiles/<id> only, so an older Glass Home is woken by the first's alone. Reading never
  * changes the profile in use. An older FirePlayer answers profiles with an empty items cursor.
+ *
+ * The TMDB API key (call, method [KeyShare.METHOD]): Glass Home sends its copy and is answered with the one both keep
+ * ([KeyShare.answerFrom]); only Glass Home, as its developer signed it, is answered.
  */
 class ContinueProvider : ContentProvider() {
 
@@ -128,6 +132,15 @@ class ContinueProvider : ContentProvider() {
      */
     override fun call(method: String, arg: String?, extras: android.os.Bundle?): android.os.Bundle? {
         val own = context ?: return null
+        // The TMDB key shared with Glass Home ([KeyShare]): Glass Home alone, as its developer signed it.
+        if (method == KeyShare.METHOD) {
+            return try {
+                KeyShare.answerFrom(own, runCatching { callingPackage }.getOrNull(), extras)
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't share the TMDB key: ${e.javaClass.simpleName}")
+                null
+            }
+        }
         if (method == TitleService.SYNC && runCatching { callingPackage }.getOrNull() == own.packageName) {
             Settings.syncTitles(own)
         }
