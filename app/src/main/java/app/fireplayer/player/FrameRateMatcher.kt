@@ -86,6 +86,23 @@ class FrameRateMatcher(private val activity: Activity) {
         return true
     }
 
+    /** A hint only for the very next window. Never claim a pending or externally changed mode. */
+    @Suppress("DEPRECATION")
+    fun handoffMode(): Int {
+        if (!switched || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0
+        val id = activity.window.attributes.preferredDisplayModeId
+        return if (id != 0 && activity.windowManager.defaultDisplay?.mode?.modeId == id) id else 0
+    }
+
+    /** Claim only the mode still showing. No switch, no guessed FPS or saved metadata. */
+    @Suppress("DEPRECATION")
+    fun inheritMode(id: Int) {
+        if (id <= 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (activity.windowManager.defaultDisplay?.mode?.modeId != id) return
+        ask(id)
+        switched = true
+    }
+
     private fun ask(modeId: Int) {
         val params = activity.window.attributes
         params.preferredDisplayModeId = modeId

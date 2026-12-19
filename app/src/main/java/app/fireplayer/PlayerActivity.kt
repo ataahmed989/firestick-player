@@ -108,6 +108,7 @@ import app.fireplayer.player.JumpFrameCheck
 import app.fireplayer.player.JumpLine
 import app.fireplayer.player.LeaveSave
 import app.fireplayer.player.FrameRateMatcher
+import app.fireplayer.player.HdmiWatch
 import app.fireplayer.player.FreezeWatch
 import app.fireplayer.player.PictureWatch
 import app.fireplayer.player.FrameTally
@@ -594,6 +595,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // When the TV was last asked to change refresh rate; its sound output drops out while it switches. Passed on to
     // the player's sound, which waits that out (see SwitchTolerantAudioSink).
     private val displaySwitch = DisplaySwitch()
+    private val hdmiWatch = HdmiWatch(this, handler)
     private var displaySwitchAt = 0L
         set(value) {
             field = value
@@ -872,6 +874,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 return
             }
             sourceToken = token
+            // Carry only a still-active mode from this in-process episode handoff. Do this
+            // before the new window appears, even while the add-on link is resolving.
+            if (savedInstanceState == null && prefs.matchFrameRate) {
+                frameRateMatcher.inheritMode(intent.getIntExtra(EXTRA_HANDOFF_MODE, 0))
+            }
             // Never hand a link back to an app as a result.
             resumedFromRow = true
             applySubtitleStyle()
@@ -1011,6 +1018,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         // Nothing for auto sync to listen to till the player is back (onStart builds it; its tracks start it again).
         if (::autoSync.isInitialized) autoSync.playerGone()
+        cancelSwitchWait()
         pausedForSwitch = false
         pausedForFreeze = false
         freezeWatch.reset()
@@ -1425,9 +1433,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             // A film starting part-way in (resumed): the log says where its first picture came against the sound.
             if (position > 0L) jumpLogArm(position, start = true) else jumpLogAt = 0L
             p.setMediaItems(items, index, position)
+            // Arm the switch before prepare can prime the audio sink. Preserve the resume dialog.
+            switchEarly(entry, index, !askResume && savedPlayWhenReady)
             p.prepare()
             launchMark(LaunchLog.PLAYER)
         } catch (e: RuntimeException) {
+            cancelSwitchWait()
+            pausedForSwitch = false
             // A kind of link the player has no module for (rtsp://) fails here instead of as a playback error.
             updateTitle()
             errorText.text = "FirePlayer can't open this kind of link."
@@ -1441,9 +1453,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             p.playWhenReady = false
             askToResume(prefs.savedPosition(entry.key))
         } else {
-            p.playWhenReady = savedPlayWhenReady
+            p.playWhenReady = savedPlayWhenReady && !pausedForSwitch
         }
-        switchEarly(entry, index)
         // The film's first picture before subtitles are read (see PictureText.holdFor).
         pictureText.holdFor(START_HOLD_MS)
         updateTitle()
@@ -1623,6 +1634,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         vsyncFix = null
         hdr10PlusGate?.stop()
         hdr10PlusGate = null
+        cancelSwitchWait()
         frameRateMatcher.unwatch()
         threadBeat = null
         p.removeListener(this)
@@ -2002,7 +2014,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             // message stays up.
             val held = source?.let { s -> player?.duration?.takeIf { it > 0 }?.let { d -> s.lengthKnown(d) } } == true
             if (held) {
-                handler.removeCallbacks(resumeAfterSwitch)
+                cancelSwitchWait()
                 pausedForSwitch = false
                 player?.pause()
             }
@@ -4106,13 +4118,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
      * A film played before: the TV is asked for its frame rate as it opens, from what the file said last time, so the
      * TV's switch (and the film's wait for it) happens while the film loads instead of after its first part has come.
      */
-    private fun switchEarly(entry: Entry, index: Int) {
+    private fun switchEarly(entry: Entry, index: Int, shouldPlay: Boolean) {
         if (!prefs.matchFrameRate) return
         val key = qualityKey(entry.uri) ?: return
         val fps = qualitySeen.getFloat("fps|$key", 0f).takeIf { it > 0f } ?: return
         matchedFpsForIndex = index
         matchedFps = fps
-        switchFor(frameRateMatcher.match(fps), player?.playWhenReady == true)
+        switchFor(frameRateMatcher.match(fps), shouldPlay)
     }
 
     /** The frame rate the file playing declares, kept for [switchEarly] next time. */
@@ -4135,8 +4147,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     /**
-     * The film waits for the TV's switch: until the mode asked for shows, then [DISPLAY_SWITCH_PAUSE_MS] for its sound to
-     * come back (at most [SWITCH_WAIT_MAX_MS] for the mode). Asked for as the player opens, before its window is shown,
+     * Wait at most [SWITCH_WAIT_MAX_MS] for the mode, then for HDMI audio to return.
+     * With no route events, keep [DISPLAY_SWITCH_PAUSE_MS]. Before the player's window is shown,
      * the switch only starts once it is: timed from the asking, the film started while the TV's sound was still gone, and
      * on a Fire TV Stick 4K Plus its time then stood still on the first picture, with no spinner, till a jump.
      */
@@ -4144,6 +4156,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         switchAskedAt = SystemClock.elapsedRealtime()
         modeShownAt = 0L
         handler.removeCallbacks(resumeAfterSwitch)
+        displaySwitch.holdUntilMs = switchAskedAt + SWITCH_WAIT_MAX_MS + DISPLAY_SWITCH_PAUSE_MS + 1000L
+        hdmiWatch.begin()
         handler.postDelayed(resumeAfterSwitch, SWITCH_POLL_MS)
     }
 
@@ -4196,6 +4210,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     @Suppress("DEPRECATION")
     private fun tvHz(): String = "%.3f".format(Locale.US, windowManager.defaultDisplay?.refreshRate ?: 0f)
 
+    private fun cancelSwitchWait() {
+        handler.removeCallbacks(resumeAfterSwitch)
+        hdmiWatch.stop()
+        displaySwitch.holdUntilMs = 0L
+    }
+
     private val resumeAfterSwitch: Runnable = Runnable {
         val now = SystemClock.elapsedRealtime()
         if (modeShownAt == 0L) {
@@ -4206,9 +4226,13 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             // The mode shows (or the TV won't change): its sound comes back in the next second or two, timed from here
             modeShownAt = now
             displaySwitchAt = now
-            handler.postDelayed(resumeAfterSwitch, DISPLAY_SWITCH_PAUSE_MS)
+        }
+        val remaining = hdmiWatch.waitMs(modeShownAt, now, DISPLAY_SWITCH_PAUSE_MS)
+        if (remaining > 0L) {
+            handler.postDelayed(resumeAfterSwitch, minOf(remaining, SWITCH_POLL_MS))
             return@Runnable
         }
+        cancelSwitchWait()
         pausedForSwitch = false
         player?.play()
     }
@@ -4627,7 +4651,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     private fun togglePlay() {
         val p = player ?: return
-        handler.removeCallbacks(resumeAfterSwitch)
+        cancelSwitchWait()
         pausedForSwitch = false
         handler.removeCallbacks(resumeAfterFreeze)
         pausedForFreeze = false
@@ -4843,7 +4867,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (!panel.isOpen) nudge(prefs.ffStepSec, -1, event); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 if (event.repeatCount == 0) {
-                    handler.removeCallbacks(resumeAfterSwitch)
+                    cancelSwitchWait()
                     pausedForSwitch = false
                     handler.removeCallbacks(resumeAfterFreeze)
                     pausedForFreeze = false
@@ -7361,7 +7385,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             if (panel.isOpen) panel.close()
             player?.pause()
             // Nor does the end of a refresh-rate switch start it again behind the message.
-            handler.removeCallbacks(resumeAfterSwitch)
+            cancelSwitchWait()
             pausedForSwitch = false
             updateTitle()
             errorText.text = message
@@ -7447,7 +7471,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             savePosition()
             // Its link check starts now, while the next player's screen comes up.
             val now = SystemClock.elapsedRealtime()
-            startActivity(PlayHandoff.intent(this@PlayerActivity, next.copy(pressedAt = now), Sources.get(this@PlayerActivity), now))
+            val launchNext = PlayHandoff.intent(this@PlayerActivity, next.copy(pressedAt = now), Sources.get(this@PlayerActivity), now)
+            if (prefs.matchFrameRate) launchNext.putExtra(EXTRA_HANDOFF_MODE, frameRateMatcher.handoffMode())
+            startActivity(launchNext)
             finish()
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
@@ -8389,6 +8415,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     // ---------------------------------------------------------------------
 
     companion object {
+        private const val EXTRA_HANDOFF_MODE = "app.fireplayer.HANDOFF_MODE"
         /** An episode played this long with the same subtitles on counts as watched with them, for the next one. */
         private const val LIKE_LAST_WATCHED_MS = 3 * 60_000L
         /** The question about subtitles like last episode's goes by itself after this, if no key was pressed. */

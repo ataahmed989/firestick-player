@@ -13,6 +13,10 @@ import java.nio.ByteBuffer
 class DisplaySwitch {
     @Volatile var atMs = 0L
 
+    // Do not prime a passthrough AudioTrack on the outgoing HDMI route while paused.
+    // Media3 retries the same buffer. No sleeping or blocking on the playback thread.
+    @Volatile internal var holdUntilMs = 0L
+
     fun recent(windowMs: Long): Boolean = atMs > 0 && SystemClock.elapsedRealtime() - atMs < windowMs
 }
 
@@ -47,6 +51,8 @@ class SwitchTolerantAudioSink(sink: AudioSink, private val displaySwitch: Displa
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        val limit = displaySwitch.holdUntilMs
+        if (limit != 0L && SystemClock.elapsedRealtime() < limit) return false
         val p = pending
         if (p != null) {
             val now = SystemClock.elapsedRealtime()
