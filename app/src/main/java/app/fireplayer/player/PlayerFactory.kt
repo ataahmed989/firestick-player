@@ -1293,13 +1293,18 @@ private class TvRenderersFactory(
         }
         // Without a context the sink uses these fixed capabilities instead of what the TV reports,
         // so surround formats get decoded to PCM rather than passed through.
+        // Decoded sound waits out a refresh-rate switch too (DisplaySwitch.holdUntilMs): a track set up as the TV's
+        // sound drops would be rebuilt by Fire OS, and play ahead of the picture.
         @Suppress("DEPRECATION")
         return SpeechTapAudioSink(
-            DefaultAudioSink.Builder()
-                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .build(),
+            SwitchTolerantAudioSink(
+                DefaultAudioSink.Builder()
+                    .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build(),
+                displaySwitch,
+            ),
             speechTap,
         )
     }

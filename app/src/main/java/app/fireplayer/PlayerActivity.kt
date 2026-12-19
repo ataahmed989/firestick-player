@@ -1435,6 +1435,12 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             p.setMediaItems(items, index, position)
             // Arm the switch before prepare can prime the audio sink. Preserve the resume dialog.
             switchEarly(entry, index, !askResume && savedPlayWhenReady)
+            // Not known before the tracks: the sound waits for matchFrameRate's decision (the main thread may be
+            // busy as the film opens), at most UNDECIDED_HOLD_MS; no switch, and it goes on at once.
+            if (prefs.matchFrameRate && !pausedForSwitch && displaySwitch.holdUntilMs == 0L) {
+                undecidedHoldUntil = SystemClock.elapsedRealtime() + UNDECIDED_HOLD_MS
+                displaySwitch.holdUntilMs = undecidedHoldUntil
+            }
             p.prepare()
             launchMark(LaunchLog.PLAYER)
         } catch (e: RuntimeException) {
@@ -4100,6 +4106,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     private fun matchFrameRate() {
+        // The tracks are known: the sound's wait for this decision ends (a switch below arms its own).
+        if (undecidedHoldUntil != 0L) {
+            if (displaySwitch.holdUntilMs == undecidedHoldUntil) displaySwitch.holdUntilMs = 0L
+            undecidedHoldUntil = 0L
+        }
         val p = player ?: return
         if (!prefs.matchFrameRate) return
         // Only the rate the file declares: a measured one arrives seconds into playback, too late to switch.
@@ -4134,15 +4145,19 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         if (abs(qualitySeen.getFloat("fps|$key", 0f) - fps) >= 0.001f) qualitySeen.edit().putFloat("fps|$key", fps).apply()
     }
 
-    /** The TV was asked for another mode ([switching]): the film waits for the picture if it was playing. */
+    /**
+     * The TV was asked for another mode ([switching]): the film waits for the picture if it was playing. Paused (the
+     * resume question up) its sound waits all the same: a sound track set up now would be lost with the TV's sound.
+     */
     private fun switchFor(switching: Boolean, wasPlaying: Boolean) {
         if (!switching) return
         displaySwitchAt = SystemClock.elapsedRealtime()
         // Already waiting on a switch: the wait now runs from this one
-        if (!wasPlaying && !pausedForSwitch) return
-        // The TV blanks for a moment while it switches; don't play through it.
-        player?.pause()
-        pausedForSwitch = true
+        if (wasPlaying || pausedForSwitch) {
+            // The TV blanks for a moment while it switches; don't play through it.
+            player?.pause()
+            pausedForSwitch = true
+        }
         waitForSwitch()
     }
 
@@ -4210,7 +4225,11 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     @Suppress("DEPRECATION")
     private fun tvHz(): String = "%.3f".format(Locale.US, windowManager.defaultDisplay?.refreshRate ?: 0f)
 
+    /** When the sound's wait for the frame-rate decision ends at the latest (0: none). */
+    private var undecidedHoldUntil = 0L
+
     private fun cancelSwitchWait() {
+        undecidedHoldUntil = 0L
         handler.removeCallbacks(resumeAfterSwitch)
         hdmiWatch.stop()
         displaySwitch.holdUntilMs = 0L
@@ -4233,8 +4252,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             return@Runnable
         }
         cancelSwitchWait()
+        // Only a film this wait paused plays on; one left paused (the resume question) stays so.
+        val resume = pausedForSwitch
         pausedForSwitch = false
-        player?.play()
+        if (resume) player?.play()
     }
 
     /**
@@ -8416,6 +8437,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
 
     companion object {
         private const val EXTRA_HANDOFF_MODE = "app.fireplayer.HANDOFF_MODE"
+        /** At most this long the sound waits, before the tracks are known, for whether the TV will switch. */
+        private const val UNDECIDED_HOLD_MS = 1_500L
         /** An episode played this long with the same subtitles on counts as watched with them, for the next one. */
         private const val LIKE_LAST_WATCHED_MS = 3 * 60_000L
         /** The question about subtitles like last episode's goes by itself after this, if no key was pressed. */
