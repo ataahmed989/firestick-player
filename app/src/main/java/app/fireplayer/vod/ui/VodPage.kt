@@ -494,7 +494,7 @@ class VodPage(
             // Laid out where the picture stays (its 16:9 window); on Home drawn narrower as it widens there.
             val w = if (search) VodSizes.SEARCH_PIP_W else VodSizes.windowW(pip = true)
             val h = if (search) VodSizes.SEARCH_PIP_H else VodSizes.HEADER_H
-            root.addView(box, FrameLayout.LayoutParams(t.dp(w), t.dp(h)).apply {
+            box.attachTo(root, FrameLayout.LayoutParams(t.dp(w), t.dp(h)).apply {
                 leftMargin = t.dp(if (search) VodSizes.searchPipX() else VodSizes.windowX(pip = true))
                 topMargin = t.dp(if (search) VodSizes.SEARCH_PIP_TOP else VodSizes.VIEWPORT_TOP)
             })
@@ -2644,7 +2644,7 @@ class VodPage(
 
     /**
      * The viewport's children drawn round the live picture's place while [viewportCut], so the rows going up never
-     * cover the picture: as before, left of it the whole height and below it the rest of the width (plain clips, free),
+     * cover the picture: on both sides and below the picture (plain rectangular clips),
      * then only in two thin bands across its corners its own rounded shape ([VodSizes.pipLowBandTop]): the rows meet
      * its rounded corners, so no corner of the page's ground shows beside them. True when that's done (the caller
      * draws nothing more).
@@ -2652,7 +2652,8 @@ class VodPage(
     private fun clipOutPip(canvas: Canvas, v: View, draw: () -> Unit): Boolean {
         val box = pipBox ?: return false
         if (!viewportCut) return false
-        val left = (box.left - v.left).toFloat()
+        // During the expansion from Recent channels the visible left edge moves inside the laid-out box.
+        val left = (if (window != null) windowLeftPx(topRight.value) else box.left.toFloat()) - v.left
         val top = (box.top - v.top).toFloat()
         val right = (box.right - v.left).toFloat()
         val bottom = (box.bottom - v.top).toFloat()
@@ -2663,14 +2664,11 @@ class VodPage(
             pipCut.rewind()
             pipCut.addRoundRect(pipCutBox, radius, radius, android.graphics.Path.Direction.CW)
         }
-        canvas.save()
-        canvas.clipRect(0f, 0f, left, v.height.toFloat())
-        draw()
-        canvas.restore()
-        canvas.save()
-        canvas.clipRect(left, bottom, v.width.toFloat(), v.height.toFloat())
-        draw()
-        canvas.restore()
+        VodSizes.pipRowRects(v.width.toFloat(), v.height.toFloat(), left, right, bottom) { l, t, r, b ->
+            val saved = canvas.save()
+            if (canvas.clipRect(l, t, r, b)) draw()
+            canvas.restoreToCount(saved)
+        }
         val lowTop = VodSizes.pipLowBandTop(bottom, radius)
         if (bottom > lowTop) drawRoundBand(canvas, left, lowTop, right, bottom, draw)
         val highBottom = VodSizes.pipHighBandBottom(top, radius, lowTop)
@@ -2830,6 +2828,7 @@ class VodPage(
             val left = windowLeftPx(p)
             w.drawFrom(left - t.dp(VodSizes.windowX(pip = false)))
             pipBox?.drawFrom(left - t.dp(VodSizes.windowX(pip = true)))
+            if (viewportCut) viewport.invalidate()
             if (follow && pipOn) host.pipResize()
         }
         holeHero()

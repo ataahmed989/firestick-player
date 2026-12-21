@@ -281,7 +281,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             focusBack = { settingsRows.firstOrNull()?.requestFocus() }
             covered = { panel.isOpen }
         }
-        pages.addView(settingsPip.box, settingsPip.layoutParams())
+        settingsPip.box.attachTo(pages, settingsPip.layoutParams())
 
         player.attach(surface)
         player.addListener(videoSizeListener)

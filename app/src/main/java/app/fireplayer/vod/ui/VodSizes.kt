@@ -160,9 +160,24 @@ internal object VodSizes {
      */
     fun rowsCutRoundPip(myList: Boolean, scrolled: Boolean): Boolean = myList || scrolled
 
+    /** Disjoint rectangles outside the picture. Keep both side margins visible, including beside the corners. */
+    inline fun pipRowRects(w: Float, h: Float, left: Float, right: Float, bottom: Float,
+                           draw: (Float, Float, Float, Float) -> Unit) {
+        if (left > 0f) draw(0f, 0f, left, h)
+        if (right < w && bottom > 0f) draw(right, 0f, w, bottom.coerceAtMost(h))
+        if (bottom < h) draw(left, bottom.coerceAtLeast(0f), w, h)
+    }
+
+    /** Faint at the rim and easing to transparent at the outside. Distance is measured in pixels. */
+    const val PIP_SHADOW_DP = 8f
+    fun pipShadowAlpha(distance: Float, reach: Float): Int {
+        val remaining = 1f - (distance / reach).coerceIn(0f, 1f)
+        return (44f * remaining * remaining).roundToInt()
+    }
+
     /**
      * Rows cut round the live picture ([rowsCutRoundPip]) are drawn in plain rectangles, which the graphics chip clips
-     * for nothing (left of it the whole height, below it the rest of the width), but for two thin bands across its
+     * for nothing (left of it, below it and in the narrow right margin), but for two thin bands across its
      * columns, where they meet its rounded corners and take its shape (which it pays for at every spot it covers):
      * the band over its bottom corners starts here (the viewport's px, whole ones, the picture's [bottom] too)...
      */

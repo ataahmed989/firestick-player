@@ -3,6 +3,7 @@ package app.fireplayer.vod.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -58,6 +59,46 @@ class PipBox(context: Context, private val t: Tokens) : FrameLayout(context) {
     private var outline: Drawable? = null
     /** Where the box's left edge is drawn, px from where it's laid out: 0 at rest, more while it widens. */
     private var drawnLeft = 0f
+
+    // A separate, padded sibling behind the outline. The parent still clips its children and the video,
+    // controls and wallpaper hole all retain their original bounds. No blur pass or video-sized bitmap.
+    private val reach = t.dp(VodSizes.PIP_SHADOW_DP).coerceAtLeast(1)
+    private val shade = object : View(context) {
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = this@PipBox.width
+            val h = this@PipBox.height
+            if (w <= drawnLeft || h <= 0) return
+            val corner = radius(context, w, h)
+            // One-pixel contours only outside the video. This view starts at the picture's top,
+            // so the top edge stays clear. Follow the moving left edge as Recent channels widens.
+            for (i in 0 until reach) {
+                val d = i + 0.5f
+                ink.alpha = VodSizes.pipShadowAlpha(d, reach.toFloat())
+                if (ink.alpha == 0) break
+                canvas.drawRoundRect(reach + drawnLeft - d, -d, reach + w + d, h + d, corner + d, corner + d, ink)
+            }
+        }
+    }
+
+    fun attachTo(parent: FrameLayout, params: LayoutParams) {
+        shade.visibility = visibility
+        parent.addView(shade, LayoutParams(params.width + 2 * reach, params.height + reach).apply {
+            leftMargin = params.leftMargin - reach
+            topMargin = params.topMargin
+        })
+        parent.addView(this, params)
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        // On attachment Android can report the window visibility even while this box is invisible.
+        if (changedView === this) shade.visibility = this.visibility
+    }
 
     init {
         isFocusable = false
@@ -127,6 +168,7 @@ class PipBox(context: Context, private val t: Tokens) : FrameLayout(context) {
             strip.setPadding(l, 0, r, 0)
         }
         for (v in buttons.values) Glass.background(v, Glass.Kind.CIRCLE)
+        shade.invalidate()
         invalidate()
     }
 
@@ -145,6 +187,7 @@ class PipBox(context: Context, private val t: Tokens) : FrameLayout(context) {
     fun drawFrom(leftPx: Float) {
         if (drawnLeft == leftPx) return
         drawnLeft = leftPx
+        shade.invalidate()
         invalidate()
     }
 

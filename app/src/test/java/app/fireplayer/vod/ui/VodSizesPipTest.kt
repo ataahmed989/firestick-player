@@ -129,8 +129,8 @@ class VodSizesPipTest {
 
     /**
      * The rows cut round the picture ([VodSizes.rowsCutRoundPip]) drawn in plain rectangles but for two thin bands
-     * across its corners, which take its rounded shape: together exactly what the rounded cut leaves (up to its right
-     * edge all but its rounded shape, right of it only below it), every spot once, and the rounded bands no taller
+     * across its corners. Every pixel outside the picture, including the strip from its right edge to the edge of
+     * the screen, must be drawn exactly once. Keep the rounded bands no taller
      * than its corners (the shape costs the graphics chip at every spot it covers).
      */
     @Test fun theRowsMeetThePicturesRoundedCornersThroughTwoThinBandsOnly() {
@@ -139,24 +139,38 @@ class VodSizesPipTest {
         val rad = 24f
         // The picture's place in the viewport (px): at its top (Home's), above it, lower, half gone, gone.
         val boxes = listOf(Box(1100f, 0f, 1880f, 440f), Box(1100f, -100f, 1880f, 340f), Box(1100f, 30f, 1880f, 470f),
-            Box(1100f, -430f, 1880f, 10f), Box(1100f, -500f, 1880f, -60f))
+            Box(1100f, -430f, 1880f, 10f), Box(1100f, -500f, 1880f, -60f),
+            Box(1212.25f, 0f, 1880f, 440f), Box(1100f, 0f, 1920f, 440f))
         for (box in boxes) {
             val lowTop = VodSizes.pipLowBandTop(box.b, rad)
             val highBottom = VodSizes.pipHighBandBottom(box.t, rad, lowTop)
             assertTrue("$box", highBottom <= lowTop)
             assertTrue("$box", box.b - lowTop <= rad + 1f && highBottom <= maxOf(box.t, 0f) + rad + 1f)
+            val rects = ArrayList<Box>()
+            VodSizes.pipRowRects(w.toFloat(), h.toFloat(), box.l, box.r, box.b) { l, t, r, b -> rects += Box(l, t, r, b) }
             for (y in 0 until h) for (x in 0 until w) {
                 val px = x + 0.5f
                 val py = y + 0.5f
                 val shape = inRoundBox(box, rad, px, py)
-                val want = if (px < box.r) !shape else py >= box.b
+                val want = !shape
                 var times = 0
-                if (px < box.l) times++
-                if (px >= box.l && py >= box.b) times++
+                for (i in rects.indices) {
+                    val rect = rects[i]
+                    if (px >= rect.l && px < rect.r && py >= rect.t && py < rect.b) times++
+                }
                 if (px >= box.l && px < box.r && py >= lowTop && py < box.b && !shape) times++
                 if (px >= box.l && px < box.r && py < highBottom && !shape) times++
                 if (times > 1 || want != (times == 1)) fail("$box at $x,$y: drawn $times times, want drawn: $want")
             }
+        }
+    }
+
+    @Test fun pipShadowIsFaintAndFadesToClear() {
+        for (reach in listOf(8, 12, 16, 24)) {
+            val samples = (0..reach).map { VodSizes.pipShadowAlpha(it.toFloat(), reach.toFloat()) }
+            assertTrue(samples.first() in 1..50)
+            assertTrue(samples.zipWithNext().all { (a, b) -> a >= b })
+            assertEquals(0, samples.last())
         }
     }
 }
