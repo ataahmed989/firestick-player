@@ -40,8 +40,8 @@ object UpNext {
         data object Unknown : Up()
 
         /**
-         * Over: [episode] is next. [fresh] when it aired after the record was over ([overAt]): a new episode of a show
-         * the viewer had caught up on (Next Episodes'); otherwise Continue Watching goes on with it.
+         * Over: [episode] is next. [fresh] when it hadn't aired by the time the record was over ([overAt]): a new episode
+         * of a show the viewer had caught up on (Next Episodes'); otherwise Continue Watching goes on with it.
          */
         data class Next(val episode: Episode, val fresh: Boolean) : Up()
 
@@ -64,6 +64,6 @@ object UpNext {
         if (!over) return Up.Own
         if (episodes.isNullOrEmpty()) return Up.Unknown
         val next = after(episodes, from, now, watched) ?: return Up.Done
-        return Up.Next(next, fresh = (next.released ?: 0L) > overAt)
+        return Up.Next(next, fresh = !next.aired(overAt))
     }
 }

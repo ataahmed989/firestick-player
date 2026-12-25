@@ -10,6 +10,7 @@ import app.fireplayer.vod.LastPlayed
 import app.fireplayer.vod.Position
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.TitleDetails
+import app.fireplayer.vod.TvZone
 import app.fireplayer.vod.data.TitlePageFixtures.NOW
 import app.fireplayer.vod.data.TitlePageFixtures.cardLines
 import app.fireplayer.vod.data.TitlePageFixtures.castLine
@@ -24,10 +25,14 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** The title page's details put together from Cinemeta and TMDB, checked against the reference's expected file. */
 class DetailsMergeTest {
+
+    @get:Rule
+    val tv = TvZone()
 
     private fun text(o: JSONObject, key: String): String? = if (o.isNull(key)) null else o.getString(key)
 

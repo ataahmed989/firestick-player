@@ -1,6 +1,7 @@
 package app.fireplayer.vod.play
 
 import app.fireplayer.vod.Addon
+import app.fireplayer.vod.AddonState
 import app.fireplayer.vod.EpisodeRef
 import app.fireplayer.vod.FailureKind
 import app.fireplayer.vod.LastRelease
@@ -644,6 +645,42 @@ class SourcePlaybackTest {
         assertEquals(StartAt.Beginning, n.start)
         assertEquals(PlayOrigin.NEXT_EPISODE, n.origin)
         assertEquals("k1", n.like?.key)
+    }
+
+    @Test
+    fun anEpisodeOutByItsDayAloneIsGoneOnToOnceSomethingOfItIsFound() {
+        val ep = SourceTarget(Fixtures.show, EpisodeRef(1, 1))
+        val next = SourceTarget(Fixtures.show, EpisodeRef(1, 2))
+        fun nearItsEnd(byDay: Boolean): Pair<SourcePlayback, FakeSession> {
+            val (p, s) = play(start = StartAt.Beginning, target = ep, next = EpisodeRef(1, 2))
+            p.nextByDay = byDay
+            s.ready(Fixtures.source(1))
+            p.firstFrame()
+            return p to s
+        }
+        // Its listed hour still to come: nothing looked up, or nothing found yet, and the show stops there as it did
+        // before that episode's day; a copy found, even while an add-on still looks, and it goes on.
+        val (p, s) = nearItsEnd(byDay = true)
+        assertFalse(p.goesOn)
+        p.nearEnd(2_500_000, 2_700_000)
+        assertFalse(p.goesOn)
+        s.nextList!!(Fixtures.list(next, emptyList()))
+        assertFalse(p.goesOn)
+        s.nextList!!(Fixtures.list(next, listOf(Fixtures.source(2)),
+            states = mapOf(Addon.TORRENTIO to AddonState.Answered(1), Addon.MEDIAFUSION to AddonState.Asking(0L, 60_000L))))
+        assertTrue(p.goesOn)
+        // The Next button plays it either way: that's the viewer's own choice.
+        val (q, _) = nearItsEnd(byDay = true)
+        assertFalse(q.goesOn)
+        assertTrue(q.ended(playNext = true))
+        assertEquals(EpisodeRef(1, 2), nextPlay!!.target.episode)
+        // Any other next episode is gone on to whatever its look-up says, as before; none, never.
+        val (r, t) = nearItsEnd(byDay = false)
+        assertTrue(r.goesOn)
+        r.nearEnd(2_500_000, 2_700_000)
+        t.nextList!!(Fixtures.list(next, emptyList()))
+        assertTrue(r.goesOn)
+        assertFalse(play().first.goesOn)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package app.fireplayer.vod
 
+import app.fireplayer.vod.data.Dates
+
 /*
  * The contract between Films & Shows' data (where titles come from, what's in My List) and its pages (Home, Movies,
  * TV Shows). Decisions behind it: design-brief.md §6. Titles come from Cinemeta (rows, details) and TMDB (Top 10);
@@ -215,7 +217,8 @@ data class Sourced<out T>(val value: T, val from: From)
 /**
  * A calendar day as printed ("Oct 5, 2013", "Airs Dec 3", "Coming Mar 6"); [month] is 1..12. An episode's is the day it
  * first aired in the US (Cinemeta's time read in America/Los_Angeles: the TV's own zone would put many a day late or
- * early); a film's is Cinemeta's release date as written (read in UTC).
+ * early); a film's is Cinemeta's release date as written (read in UTC). Either is out all of that day by the TV's clock,
+ * whatever the hour listed ([Dates.outSince]).
  */
 data class Day(val year: Int, val month: Int, val day: Int)
 
@@ -230,7 +233,7 @@ data class Episode(
     val episode: Int,
     /** As Cinemeta names it ("TBA" for many not aired yet); "Episode 5" when it has no name. */
     val name: String,
-    /** When it airs or aired (epoch ms); null when unknown, which counts as not aired. */
+    /** When it airs or aired, as listed (epoch ms; the hour is often only a guess); null when unknown: not aired. */
     val released: Long? = null,
     /** [released]'s day, for "Oct 5, 2013" and "Airs Dec 3"; null when unknown. */
     val day: Day? = null,
@@ -251,11 +254,17 @@ data class Episode(
 
     val ref: EpisodeRef get() = EpisodeRef(season, episode, name)
 
-    /** Aired by [now], and so playable. One not aired is dimmed, says "Airs Dec 3" and doesn't play. */
-    fun aired(now: Long): Boolean = released != null && released <= now
+    /**
+     * Aired by [now], and so playable: from the start of its [day] on, by the TV's clock. One not aired is dimmed, says
+     * "Airs Dec 3" and doesn't play.
+     */
+    fun aired(now: Long): Boolean = outSince(now) != null
+
+    /** Since when it counts as aired at [now] ([Dates.outSince]); null when it hasn't. */
+    fun outSince(now: Long): Long? = Dates.outSince(released, day, now)
 
     /** Aired within the last 7 days ([NEW_MS]): the card's "NEW" chip. */
-    fun isNew(now: Long): Boolean = released != null && released <= now && now - released < NEW_MS
+    fun isNew(now: Long): Boolean = released != null && aired(now) && now - released < NEW_MS
 
     companion object {
         const val NEW_MS = 7 * 24 * 3600_000L
@@ -348,12 +357,12 @@ data class TitleDetails(
     val seasonCount: Int get() = seasons.count { it.number > 0 }
 
     /**
-     * Whether a film is out at [now] ([thisYear] is now's year): its release has passed, or, with no date, its year is
-     * not after this one (step 3's sources tell the rest). One not out has Play read "Coming Mar 6" ([released]) or
-     * "Coming 2027", dimmed and skipped by focus.
+     * Whether a film is out at [now] ([thisYear] is now's year): from the start of its release day on, by the TV's
+     * clock ([Dates.outSince]), or, with no date, its year is not after this one (step 3's sources tell the rest). One
+     * not out has Play read "Coming Mar 6" ([released]) or "Coming 2027", dimmed and skipped by focus.
      */
     fun isOut(now: Long, thisYear: Int): Boolean {
-        releasedAt?.let { return it <= now }
+        if (releasedAt != null) return Dates.outSince(releasedAt, released, now) != null
         val year = title.year?.take(4)?.toIntOrNull() ?: return true
         return year <= thisYear
     }
@@ -497,11 +506,11 @@ fun standInId(kind: Kind, tmdbId: Int): String = "tmdb:${if (kind == Kind.MOVIE)
  * - The record's episode not finished: it again, resumed when [Position.resumable] ("Resume S2 E5 · 12m left"), else
  *   from the start ("Play S3 E2").
  * - Finished ([LastPlayed.finished]): the episode after it by [UpNext.after], the one Continue Watching goes on with:
- *   the next aired regular episode not watched, across seasons ("Play S2 E1"; [PlayTarget.newEpisodes] when it aired
- *   after the record was saved), passing over any not aired (a future or missing date) on the way. Every one aired
- *   after it watched (a show watched again): the next aired one, in order (not after a special). None aired after it:
- *   caught up, so the first aired episode ([PlayAction.WATCH_AGAIN]) with [PlayTarget.upcoming] the next one listed
- *   that hasn't aired, if any.
+ *   the next aired regular episode not watched, across seasons ("Play S2 E1"; [PlayTarget.newEpisodes] when it hadn't
+ *   aired by the time the record was saved), passing over any not aired (a future or missing date) on the way. Every
+ *   one aired after it watched (a show watched again): the next aired one, in order (not after a special). None aired
+ *   after it: caught up, so the first aired episode ([PlayAction.WATCH_AGAIN]) with [PlayTarget.upcoming] the next one
+ *   listed that hasn't aired, if any.
  * Null when no regular episode has aired yet.
  */
 fun playTarget(episodes: List<Episode>, last: LastPlayed?, now: Long, watched: (Episode) -> Boolean = { false }): PlayTarget? {
@@ -521,7 +530,7 @@ fun playTarget(episodes: List<Episode>, last: LastPlayed?, now: Long, watched: (
     val later = UpNext.later(episodes, ref, now)
     val next = later.firstOrNull { !watched(it) } ?: later.firstOrNull()?.takeIf { ref.season > 0 }
         ?: return PlayTarget(first, PlayAction.WATCH_AGAIN, upcoming = regular.firstOrNull { UpNext.isAfter(it, ref) && !it.aired(now) })
-    return PlayTarget(next, PlayAction.PLAY, newEpisodes = (next.released ?: 0L) > last.position.at)
+    return PlayTarget(next, PlayAction.PLAY, newEpisodes = !next.aired(last.position.at))
 }
 
 interface VodRepository {

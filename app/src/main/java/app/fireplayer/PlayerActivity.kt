@@ -2057,7 +2057,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 // Watched to the end, recorded once; the next episode then starts from its own sources, when there is one.
                 val e = currentEnds()
                 player?.duration?.takeIf { it > 0 }?.let { d -> s.recordEnd(d, d, e?.creditsAt, e?.sceneAt) }
-                if (s.ended(prefs.playNextEpisode)) return
+                if (s.ended(prefs.playNextEpisode && s.goesOn)) return
             } else {
                 prefs.savePosition(entries.getOrNull(player?.currentMediaItemIndex ?: 0)?.key ?: "", 0L)
             }
@@ -3320,7 +3320,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         // after them, or not knowing, means no Exit).
         // From Films & Shows the next episode isn't a video lined up after this one: it starts from its own sources.
         val vod = source
-        val vodNext = vod?.next
+        val vodNext = vod?.next?.takeIf { vod.goesOn }
         val nextOk = (next?.nextEpisode == true || vodNext != null) && prefs.playNextEpisode
         // An episode whose next one is still being looked for (or not looked for yet) may have one: no Exit meanwhile.
         val current = entries.getOrNull(index)
@@ -7224,6 +7224,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             // The episode after this one, for Next episode and the end card.
             if (s.next == null) s.next = PlayRules.nextEpisode(d.episodes, ep, now)?.ref
             s.nextKnown = true
+            s.nextByDay = s.next?.let { PlayRules.outByDayOnly(d.episodes, it, now) } == true
             vodGuide()
         }
         updateTitle()

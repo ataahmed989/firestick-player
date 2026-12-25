@@ -66,6 +66,32 @@ object Dates {
         return Day(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
     }
 
+    /** When [day] begins by the clock of [zone] (epoch ms). */
+    fun startOf(day: Day, zone: TimeZone): Long {
+        val cal = GregorianCalendar(zone)
+        cal.clear()
+        cal.set(day.year, day.month - 1, day.day)
+        return cal.timeInMillis
+    }
+
+    /**
+     * Since when what's listed for [at] (epoch ms), shown as [day], counts as out at [now]: [at] once that has passed,
+     * else the start of [day] by the TV's clock once that has; null when neither has, or with no date. The hour listed
+     * is often only the evening one its channel is known for, long after an episode came out, so all of its day counts.
+     */
+    fun outSince(at: Long?, day: Day?, now: Long): Long? {
+        if (at == null) return null
+        if (at <= now) return at
+        if (day == null || at - now >= DAY_REACH_MS) return null
+        return startOf(day, TimeZone.getDefault()).takeIf { it <= now }
+    }
+
+    /**
+     * What's listed this far ahead isn't out yet, with nothing to work out (a list has hundreds of episodes): a day's
+     * start in the zone furthest east is at most 46 h before its end in [PACIFIC].
+     */
+    private const val DAY_REACH_MS = 48 * 3600_000L
+
     /** "2026-11-18": [ms]'s day in UTC, as TMDB writes its dates (they compare as text). */
     fun isoDay(ms: Long): String {
         val d = dayOf(ms, UTC)

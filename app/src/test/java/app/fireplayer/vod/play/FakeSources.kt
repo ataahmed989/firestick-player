@@ -222,8 +222,12 @@ class FakeSession(override val request: PlayRequest) : SourceSession {
         return lighterSource?.takeIf { (it.facts.avgMbps ?: Double.MAX_VALUE) <= maxMbps }
     }
 
+    /** Gives the next episode's look-up ([lookUpNext]) its list; null until it's asked. */
+    var nextList: ((SourceList) -> Unit)? = null
+
     override fun lookUpNext(next: EpisodeRef, onList: (SourceList) -> Unit): Cancel {
         nextAsked += next
+        nextList = onList
         return Cancel { }
     }
 

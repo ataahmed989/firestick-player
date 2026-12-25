@@ -671,4 +671,22 @@ class DefaultVodRepositoryTest {
         assertEquals(2, repo().seasonEpisodes(show, 1))
         assertEquals(1, http.count(url))
     }
+
+    @Test
+    fun aSeasonsEpisodeCountHasTheEpisodesOfTheDay() {
+        val show = Title("tt0000200", Kind.SERIES, "New Show")
+        fun video(episode: Int, released: String) =
+            """{"id":"tt0000200:1:$episode","season":1,"episode":$episode,"name":"E$episode","released":"$released"}"""
+        http.answers[Cinemeta.metaUrl(Kind.SERIES, show.id)] = """{"meta":{"id":"tt0000200","type":"series","name":"New Show","videos":[
+            ${video(1, "2026-12-26T04:00:00.000Z")},${video(2, "2026-12-26T04:00:00.000Z")},${video(3, "2027-01-04T04:00:00.000Z")}]}}"""
+        // December 25 in every zone: both of that day's are out, though listed for the evening.
+        now = Instant.parse("2026-12-25T12:00:00Z").toEpochMilli()
+        val r = repo()
+        r.details(show) { _, _ -> }
+        assertEquals(2, r.seasonEpisodes(show, 1))
+        // And as stored, after a restart.
+        assertEquals(2, repo().seasonEpisodes(show, 1))
+        now = Instant.parse("2027-01-05T12:00:00Z").toEpochMilli()
+        assertEquals(3, r.seasonEpisodes(show, 1))
+    }
 }
