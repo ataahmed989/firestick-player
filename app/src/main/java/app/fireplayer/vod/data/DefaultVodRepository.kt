@@ -1015,7 +1015,7 @@ class DefaultVodRepository(
     override fun seasonEpisodes(title: Title, season: Int): Int? = runCatching {
         val all = storedMeta(Kind.SERIES, title.id)?.value?.episodes?.filter { it.season == season }.orEmpty()
         val now = clock()
-        val aired = all.count { e -> e.released?.let { it <= now } == true }
+        val aired = all.count { it.aired(now) }
         (if (aired > 0) aired else all.size).takeIf { it > 0 }
     }.getOrNull()
 

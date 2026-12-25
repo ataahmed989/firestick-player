@@ -311,7 +311,7 @@ class VodLibrary(
         val lists = state { progress[key(Kind.SERIES, showId)] }?.let { episodesFor(listOf(it)) }.orEmpty()
         val change = state {
             val now = stamp()
-            val marks = list.filter { episodeMark(it.id, it.released)?.watched == true }
+            val marks = list.filter { episodeMark(it)?.watched == true }
                 .mapTo(ArrayList()) { Watched(Kind.SERIES, it.id, now, false) }
             // In the library first, so the record below is worked out with them.
             for (w in marks) watched[key(w.kind, w.id)] = w
@@ -321,7 +321,7 @@ class VodLibrary(
                     val about = isAbout(p, list)
                     // Not in Continue Watching and not about these: left as it is, unless the marks cleared would now
                     // bring the show in (an episode after its record's, of a show done): then kept out as one about them.
-                    if (!wasIn && !about && (p.hidden || entryOf(p, upOf(p, lists, clock()), withNew) == null)) return@let null
+                    if (!wasIn && !about && (p.hidden || entryOf(p, upOf(p, lists, clock()), clock(), withNew) == null)) return@let null
                     val length = lengthOf(showId, at.ref, at.runtimeMin, p)
                     keepOut(p, wasIn)
                     val moved = p.copy(episode = at.ref, positionMs = 0, durationMs = length, hidden = !wasIn)
@@ -338,7 +338,7 @@ class VodLibrary(
     }
 
     /** Whether [episode] counts as watched (see the class). */
-    fun isEpisodeWatched(episode: Episode): Boolean = state { episodeMark(episode.id, episode.released)?.watched == true }
+    fun isEpisodeWatched(episode: Episode): Boolean = state { episodeMark(episode)?.watched == true }
 
     /**
      * Marks [episodes] watched: one write, one call of [changed]; those already so are left as they are (nothing to
@@ -352,7 +352,7 @@ class VodLibrary(
         val change = state {
             val at = stamp()
             val marks = episodes.distinctBy { it.id }
-                .filter { episodeMark(it.id, it.released)?.watched != true }
+                .filter { episodeMark(it)?.watched != true }
                 .map { Watched(Kind.SERIES, it.id, at, true).also { w -> this.watched[key(Kind.SERIES, it.id)] = w } }
             if (marks.isEmpty()) return
             // A record Mark unwatched kept out at 0:00 of one of these: back, over now ([unwatchEpisodes] undone). Not
@@ -411,7 +411,7 @@ class VodLibrary(
         // Sorted again: a new episode's entry is placed by its air date. Only those move (the sort is stable).
         return state {
             val ups = open.map { it to upOf(it, lists, now) }
-            withNew.map { w -> ups.mapNotNull { (p, up) -> entryOf(p, up, w) } }
+            withNew.map { w -> ups.mapNotNull { (p, up) -> entryOf(p, up, now, w) } }
         }.map { entries -> entries.sortedByDescending { it.at } }
     }
 
@@ -423,7 +423,7 @@ class VodLibrary(
         val now = clock()
         val p = state { progress[key(kind, id)]?.takeIf { !it.hidden } } ?: return null
         val lists = episodesFor(listOf(p))
-        return state { entryOf(p, upOf(p, lists, now), withNew) }
+        return state { entryOf(p, upOf(p, lists, now), now, withNew) }
     }
 
     /** Whether [id] is in Continue Watching ([continueEntries], [withNew] as there), either kind. */
@@ -611,13 +611,12 @@ class VodLibrary(
     }
 
     /**
-     * The mark that decides whether an episode is watched: its own, or the show's when that is newer and the episode
-     * ([released], epoch ms) had aired by then; null when neither applies.
+     * The mark that decides whether [episode] is watched: its own, or the show's when that is newer and the episode had
+     * aired by then ([Episode.aired]); null when neither applies.
      */
-    private fun episodeMark(id: String, released: Long?): Watched? {
-        val own = watched[key(Kind.SERIES, id)]
-        val show = watched[key(Kind.SERIES, id.substringBefore(':'))]
-            ?.takeIf { released != null && released <= it.at }
+    private fun episodeMark(episode: Episode): Watched? {
+        val own = watched[key(Kind.SERIES, episode.id)]
+        val show = watched[key(Kind.SERIES, episode.showId)]?.takeIf { episode.aired(it.at) }
         return when {
             show == null -> own
             own == null || show.at > own.at -> show
@@ -681,21 +680,22 @@ class VodLibrary(
     private fun upOf(p: Progress, lists: Map<String, List<Episode>?>, now: Long): UpNext.Up {
         val ep = p.episode
         if (ep == null || !isOver(p)) return UpNext.Up.Own
-        return UpNext.of(ep, true, markSince(p)?.at ?: p.at, lists[p.title.id], now) { e -> episodeMark(e.id, e.released)?.watched == true }
+        return UpNext.of(ep, true, markSince(p)?.at ?: p.at, lists[p.title.id], now) { episodeMark(it)?.watched == true }
     }
 
     /**
      * [p] as Continue Watching shows it after [up] ([continueEntries]); null when it isn't there. A new episode ([up]
-     * fresh: Next Episodes') only [withNew], at its air date when that's later than [p]'s last play.
+     * fresh: Next Episodes') only [withNew], from when it came out ([Episode.outSince]) when that's later than [p]'s
+     * last play.
      */
-    private fun entryOf(p: Progress, up: UpNext.Up, withNew: Boolean): Progress? = when (up) {
+    private fun entryOf(p: Progress, up: UpNext.Up, now: Long, withNew: Boolean): Progress? = when (up) {
         UpNext.Up.Own -> p.takeUnless { markedSince(it) }
         // Kept while its episodes aren't known, unless the whole show was marked watched since: then never in it.
         UpNext.Up.Unknown -> p.takeUnless { overByShowMark(it) }
         is UpNext.Up.Next -> if (up.fresh && !withNew) null else {
             // From the next episode's own resume point when it has one, else its start: as its card plays it.
             val own = positions[up.episode.id]?.let { positionOf(it) }?.takeIf { it.resumable }
-            val at = if (up.fresh) maxOf(p.at, up.episode.released ?: p.at) else p.at
+            val at = if (up.fresh) maxOf(p.at, up.episode.outSince(now) ?: p.at) else p.at
             p.copy(episode = up.episode.ref, positionMs = own?.positionMs ?: 0L, durationMs = own?.durationMs ?: 0L, at = at)
         }
         UpNext.Up.Done -> null

@@ -508,6 +508,13 @@ object PlayRules {
         return UpNext.later(episodes, current, now).firstOrNull()
     }
 
+    /**
+     * Whether [next] is out by its day alone: its day has begun ([Episode.aired]), but the time it's listed for is still
+     * to come, so there may be nothing of it to play yet ([SourcePlayback.goesOn]).
+     */
+    fun outByDayOnly(episodes: List<Episode>, next: EpisodeRef, now: Long): Boolean =
+        episodes.any { it.season == next.season && it.episode == next.episode && it.aired(now) && (it.released ?: 0L) > now }
+
     /** Seconds past an answer limit before the title page stops waiting on its own ([waitedOut]). */
     const val GRACE_MS = 2_000L
 

@@ -5,6 +5,7 @@ import app.fireplayer.vod.EpisodeRef
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.LastPlayed
 import app.fireplayer.vod.Position
+import app.fireplayer.vod.TvZone
 import app.fireplayer.vod.playTarget
 import app.fireplayer.vod.data.TitlePageFixtures.NOW
 import app.fireplayer.vod.data.TitlePageFixtures.cardLines
@@ -16,10 +17,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** Cinemeta's meta read for the title page: films, shows, episodes, dates, and the trimmed form on disk. */
 class CinemetaDetailsTest {
+
+    @get:Rule
+    val tv = TvZone()
 
     @Test
     fun aFilmMetaGivesItsFacts() {

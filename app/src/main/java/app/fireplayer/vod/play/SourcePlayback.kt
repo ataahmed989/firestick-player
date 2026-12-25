@@ -183,6 +183,16 @@ class SourcePlayback(
      */
     var nextKnown: Boolean = request.next != null
 
+    /** [next] is out by its day alone ([PlayRules.outByDayOnly]): there may be nothing of it to play yet. */
+    var nextByDay = false
+
+    /**
+     * Whether this play goes on to [next] by itself (the end card, or its end): there is one, and with only its day to
+     * say it's out ([nextByDay]), its look-up near the end ([nearEnd]) found something to play. Otherwise the episode
+     * ends as the last one out does. The Next button plays it either way.
+     */
+    val goesOn: Boolean get() = next != null && (!nextByDay || nextList?.let { PlayRules.playable(it) } == true)
+
     /** Whether [request] is for an episode. */
     val isEpisode: Boolean get() = request.target.episode != null
 

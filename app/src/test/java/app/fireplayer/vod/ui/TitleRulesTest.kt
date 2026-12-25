@@ -12,6 +12,7 @@ import app.fireplayer.vod.Position
 import app.fireplayer.vod.Season
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.TitleDetails
+import app.fireplayer.vod.TvZone
 import app.fireplayer.vod.data.Callouts
 import app.fireplayer.vod.playTarget
 import app.fireplayer.vod.ui.TitleFixtures.NOW
@@ -23,9 +24,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class TitleRulesTest {
+
+    @get:Rule
+    val tv = TvZone()
 
     private val expected = TitleFixtures.expected()
 
