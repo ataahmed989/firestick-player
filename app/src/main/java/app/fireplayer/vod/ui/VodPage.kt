@@ -126,6 +126,10 @@ class VodPage(
         fun overlayOpen(): Boolean
         /** A film or an episode starts in FirePlayer's player: the shell makes room first (film mode, §6.6). */
         fun play(request: PlayRequest)
+        /** Whether trailers can play: SmartTube is on this TV ([app.fireplayer.vod.play.SmartTube]). */
+        val trailers: Boolean get() = false
+        /** [title]'s trailer (a YouTube video's id) plays in SmartTube, which Back leaves for its page. False: not opened. */
+        fun playTrailer(title: Title, id: String): Boolean = false
         /** OK on one of Home's recent channels: Live TV opens on it. */
         fun openChannel(key: ChannelKey) {}
         /** OK on one of Home's streaming-service cards: that service's page opens. */
@@ -1387,7 +1391,7 @@ class VodPage(
         }
     }
 
-    private fun openTitle(card: Card, from: Origin, soon: Boolean = false) {
+    private fun openTitle(card: Card, from: Origin?, soon: Boolean = false) {
         if (repo == null) return
         if (!card.title.hasImdbId) return resolveThen(card) { openTitle(it, from, soon) }
         // Search: a result opened keeps its search in the history.
@@ -1478,6 +1482,13 @@ class VodPage(
     }
 
     override fun play(request: PlayRequest) = host.play(request)
+
+    override val trailers: Boolean get() = host.trailers
+
+    override fun playTrailer(title: Title, id: String) = host.playTrailer(title, id)
+
+    /** [title]'s page again, over this one: its trailer was playing when Android closed FirePlayer. */
+    fun reopen(title: Title) = openTitle(Card(title), from = null)
 
     override fun onStackClosed() {
         val row = originRow()

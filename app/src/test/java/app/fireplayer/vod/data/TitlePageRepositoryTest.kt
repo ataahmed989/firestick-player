@@ -184,6 +184,36 @@ class TitlePageRepositoryTest {
     }
 
     @Test
+    fun aMetaStoredBeforeTrailersWereKeptIsFetchedOnceMore() {
+        serveDune()
+        // What an earlier version stored an hour ago: fresh, but without the trailer.
+        val parsed = TitlePageFixtures.meta("cinemeta_meta_film.json", Kind.MOVIE)
+        val old = CinemetaDetails.write(parsed).apply { remove("v"); remove("trailer") }
+        val cache = JsonCache(File(dir, "vod")) { now }
+        cache.write(CinemetaDetails.key(Kind.MOVIE, dune.id), old, CinemetaDetails.FRESH_MS, now - 3600_000L)
+        // Cinemeta failing: the page has everything stored, only no trailer.
+        val answer = http.answers.remove(duneMeta)!!
+        val failed = repo().allDetails(dune)
+        assertTrue(failed.last().second)
+        assertEquals(167, failed.last().first.runtimeMin)
+        assertNull(failed.last().first.trailer)
+        // Cinemeta back: shown at once from what's stored, then with the trailer from the one request.
+        http.answers[duneMeta] = answer
+        val asked = http.count(duneMeta)
+        val calls = repo().allDetails(dune)
+        assertEquals(listOf(false, true), calls.map { it.second })
+        assertEquals(167, calls.first().first.runtimeMin)
+        assertNull(calls.first().first.trailer)
+        assertEquals("U2Qp5pL3ovA", calls.last().first.trailer)
+        assertEquals(asked + 1, http.count(duneMeta))
+        // Stored again in the current form: the next visit asks nothing, and has it at once.
+        val next = repo().allDetails(dune)
+        assertEquals(listOf(true), next.map { it.second })
+        assertEquals("U2Qp5pL3ovA", next.single().first.trailer)
+        assertEquals(asked + 1, http.count(duneMeta))
+    }
+
+    @Test
     fun aRefusedKeyCountsAsNone() {
         key = "k".repeat(32)
         serveDune()

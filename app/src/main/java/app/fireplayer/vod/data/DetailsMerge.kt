@@ -80,6 +80,7 @@ object DetailsMerge {
             language = languageName(extras?.originalLanguage),
             networks = if (show) extras?.networks.orEmpty() else emptyList(),
             studios = if (show) emptyList() else extras?.studios.orEmpty(),
+            trailer = meta?.trailer,
             top10Rank = rank,
             seasons = CinemetaDetails.seasons(episodes),
         )

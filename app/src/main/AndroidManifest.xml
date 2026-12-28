@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Trailers: SmartTube, which plays them, is closed again once Back leaves it (vod/play/SmartTube.kt) -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <uses-feature
         android:name="android.software.leanback"
@@ -22,9 +24,13 @@
         android:name="android.hardware.touchscreen"
         android:required="false" />
 
-    <!-- Glass Home, to share the TMDB API key with (data/KeyShare.kt): its provider, and its signature checked -->
+    <!-- Glass Home, to share the TMDB API key with (data/KeyShare.kt): its provider, and its signature checked;
+         SmartTube, to play trailers in (vod/play/SmartTube.kt): whether it's there -->
     <queries>
         <package android:name="app.glasshome.launcher" />
+        <package android:name="org.smarttube.stable" />
+        <package android:name="org.smarttube.beta" />
+        <package android:name="app.smarttube.fdroid" />
     </queries>
 
     <application

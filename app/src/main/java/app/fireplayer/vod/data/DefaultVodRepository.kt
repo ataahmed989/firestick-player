@@ -664,7 +664,8 @@ class DefaultVodRepository(
                 ?: meta?.value?.title?.background ?: VodArt.background(title.id)
             val now = clock()
             // A More Like This stand-in has no meta to ask for (the page resolves it first; TMDB's id still works).
-            val metaFresh = !title.hasImdbId || (meta != null && meta.isFresh(now))
+            // One stored before the trailer was kept with it is fetched again once ([CinemetaDetails.current]).
+            val metaFresh = !title.hasImdbId || (meta != null && meta.isFresh(now) && CinemetaDetails.current(meta.value))
             val tmdbSettled = !key || now < tmdbPausedUntil || (extras != null && extras.isFreshForPage(now))
             val job = DetailsJob(title, background, req, onDetails)
             job.start(meta?.value, extras?.value, metaPending = !metaFresh, tmdbPending = !tmdbSettled)

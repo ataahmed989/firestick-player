@@ -47,6 +47,7 @@ import app.fireplayer.vod.Season
 import app.fireplayer.vod.Source
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.TitleDetails
+import app.fireplayer.vod.Trailers
 import app.fireplayer.vod.VodRepository
 import app.fireplayer.vod.data.Callouts
 import app.fireplayer.vod.data.CinemetaDetails
@@ -105,6 +106,10 @@ class TitlePage(
         fun openNext(title: Title)
         /** A film or an episode starts in FirePlayer's player (the shell makes room first: film mode). */
         fun play(request: PlayRequest)
+        /** Whether trailers can play: SmartTube is on this TV. */
+        val trailers: Boolean
+        /** [title]'s trailer (a YouTube video's id) plays in SmartTube; Back there comes back here. False: not opened. */
+        fun playTrailer(title: Title, id: String): Boolean
     }
 
     /** Where focus was in the page, to come back to it. */
@@ -560,6 +565,7 @@ class TitlePage(
         buttons.setRestart(shown.restart)
         buttons.setSources(out && blocked == null)
         buttons.setMyList(r?.inMyList(opened.id) == true)
+        buttons.setTrailer(Trailers.shown(details.trailer, app = host.trailers, kids = r?.kidsProfile() == true))
         // The repository's rule for the one chip (the same one its tests check against the research's fixtures).
         val callout = Callouts.choose(details, filmWatched, { r?.isEpisodeWatched(it) == true }, target, now)
         // TMDB's overview once it's there, else Cinemeta's (a story shown is never blanked); new words fade in.
@@ -1134,6 +1140,9 @@ class TitlePage(
                 val inList = !r.inMyList(opened.id)
                 host.hold.setInList(details.title, inList)
                 buttons.setMyList(inList)
+            }
+            TitleButtons.Which.TRAILER -> details.trailer?.let { id ->
+                if (!host.playTrailer(details.title, id)) host.showNotice("Couldn't open SmartTube")
             }
             TitleButtons.Which.MORE -> openMoreWindow()
         }

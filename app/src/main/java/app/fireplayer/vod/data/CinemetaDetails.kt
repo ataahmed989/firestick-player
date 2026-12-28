@@ -5,6 +5,7 @@ import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Season
 import app.fireplayer.vod.Title
 import app.fireplayer.vod.TitleDetails
+import app.fireplayer.vod.Trailers
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -21,6 +22,9 @@ object CinemetaDetails {
 
     /** How long a meta is fresh (Cinemeta's own answer says 3 h; the brief about 4 h). */
     const val FRESH_MS = 4 * 3600_000L
+
+    /** The stored form's version: 2 since the trailer is kept with it. */
+    const val FORMAT = 2
 
     /** The cache key of a title's trimmed meta. Kept apart from step 1's bare-title entry under the meta's address. */
     fun key(kind: Kind, id: String) = "cinemeta|details|v1|${kind.type}|$id"
@@ -41,7 +45,17 @@ object CinemetaDetails {
         val awards: String? = null,
         val country: String? = null,
         val episodes: List<Episode> = emptyList(),
+        /** Its trailer: a YouTube video's id ([trailer]). */
+        val trailer: String? = null,
+        /** The stored form it was read from ([FORMAT] for an answer just parsed; 1 for one stored before "v" was kept). */
+        val format: Int = FORMAT,
     )
+
+    /**
+     * Whether a stored meta holds everything a title page shows. One stored before the trailer was kept is still shown,
+     * and fetched again once (the stored copy kept should the fetch fail).
+     */
+    fun current(m: Meta): Boolean = m.format >= FORMAT
 
     /**
      * A meta answer as [Meta]; null for `{}` (asked with the wrong kind), an answer about another kind, or one about
@@ -68,7 +82,21 @@ object CinemetaDetails {
             awards = clean(o.text("awards")),
             country = o.text("country"),
             episodes = if (kind == Kind.SERIES) episodes(title.id, o.optJSONArray("videos"), runtimeMin) else emptyList(),
+            trailer = trailer(o.optJSONArray("trailers")),
         )
+    }
+
+    /**
+     * The trailer in a meta's `trailers` (each `{"source": <YouTube id>, "type": "Trailer"}`): the first, which is the
+     * newest one. Entries that aren't one (another type, or no video's id) are passed by.
+     */
+    private fun trailer(list: JSONArray?): String? {
+        for (i in 0 until (list?.length() ?: 0)) {
+            val t = list?.optJSONObject(i) ?: continue
+            if ((t.text("type") ?: "Trailer") != "Trailer") continue
+            t.text("source")?.takeIf(Trailers::isId)?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -173,6 +201,7 @@ object CinemetaDetails {
     // ---- The trimmed form kept on disk ----
 
     fun write(m: Meta): JSONObject = JSONObject().apply {
+        put("v", FORMAT)
         put("title", TitleJson.write(m.title))
         m.releasedAt?.let { put("released", it) }
         m.status?.let { put("status", it) }
@@ -181,6 +210,7 @@ object CinemetaDetails {
         if (m.writers.isNotEmpty()) put("writer", JSONArray(m.writers))
         m.awards?.let { put("awards", it) }
         m.country?.let { put("country", it) }
+        m.trailer?.let { put("trailer", it) }
         if (m.episodes.isNotEmpty()) {
             val showId = m.title.id
             put("eps", JSONArray().apply {
@@ -242,6 +272,8 @@ object CinemetaDetails {
             awards = o.text("awards"),
             country = o.text("country"),
             episodes = episodes,
+            trailer = o.text("trailer"),
+            format = o.optInt("v", 1),
         )
     }
 

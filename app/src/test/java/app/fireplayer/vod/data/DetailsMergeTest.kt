@@ -252,4 +252,13 @@ class DetailsMergeTest {
         assertEquals("TMDB's story", told.story?.value)
         assertNull(DetailsMerge.compose(asked, untold, null, null, null).story)
     }
+
+    @Test
+    fun theTrailerIsCinemetasAndNeverMadeUp() {
+        assertEquals("U2Qp5pL3ovA", details("cinemeta_meta_film.json", Kind.MOVIE).trailer)
+        assertEquals("U2Qp5pL3ovA", details("cinemeta_meta_film.json", Kind.MOVIE, "tmdb_movie_details_appended.json").trailer)
+        val asked = Title("tt15239678", Kind.MOVIE, "Dune: Part Two")
+        assertNull(DetailsMerge.compose(asked, null, TitlePageFixtures.tmdb("tmdb_movie_details_appended.json", Kind.MOVIE), null, null).trailer)
+        assertNull(TitleDetails.of(asked).trailer)
+    }
 }

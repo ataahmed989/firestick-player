@@ -69,12 +69,14 @@ import app.fireplayer.vod.ui.SearchKind
 import app.fireplayer.update.Updater
 import app.fireplayer.vod.PlayHandoff
 import app.fireplayer.vod.PlayRequest
+import app.fireplayer.vod.Title
 import app.fireplayer.vod.play.FilmMode
 import app.fireplayer.vod.play.VodLaunch
 import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.TitleJson
 import app.fireplayer.vod.ui.PipHolder
 import app.fireplayer.vod.ui.SettingsPip
 import app.fireplayer.vod.ui.VodPage
@@ -335,6 +337,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 android.util.Log.i("FirePlayerFilmMode", "Film mode: $pages hidden pages and $glass glass drawings let go")
             }
         })
+        val trailer = trailerBack(savedInstanceState)
         if (ask) {
             // Home stays unmade until a profile is picked; selected meanwhile, so the start doesn't play Live TV.
             rail.setSelected(NavRail.Tab.HOME)
@@ -346,14 +349,17 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             // Glass Home's Open FirePlayer: Live TV once a profile is picked.
             liveAfterPicker = opensLive(intent)
             openPicker(atStart = true)
-        } else if (opensLive(intent) && !liveHidden()) {
+        } else if (trailer == null && opensLive(intent) && !liveHidden()) {
             // Glass Home's Open FirePlayer (a game's button, Sports): straight to Live TV, focus in its page.
             showTab(NavRail.Tab.LIVE)
             root.post { rail.focusSelected(); focusPage() }
         } else {
             // Home is the start page; Live TV is one press away on the rail.
             showTab(NavRail.Tab.HOME)
-            root.post { focusPage() }
+            root.post {
+                trailer?.let { vodPages.current?.reopen(it) }
+                focusPage()
+            }
         }
 
         // A test build is signed differently from the releases, so a release can't install over it: don't offer one.
@@ -423,6 +429,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         behind?.stop()
         root.keepScreenOn = false
         shellStarted = false
+        smartTube.stopped()
         // A film starting: the rest of the memory goes now; otherwise after a while in the background.
         filmMode.onStop()
         super.onStop()
@@ -468,6 +475,12 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         } else {
             vodPages.releaseHidden()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from a trailer: SmartTube, behind this screen now, is closed.
+        smartTube.shown()
     }
 
     override fun onPause() {
@@ -590,6 +603,42 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
                 PlayHandoff.intent(this, VodLaunch.pressedAt(VodLaunch.withFilmMode(request), now), app.fireplayer.vod.Sources.get(this), now),
             )
         }
+    }
+
+    // ---- Trailers (the title page's Trailer button), played in SmartTube ----
+
+    private val smartTube by lazy { app.fireplayer.vod.play.SmartTube(this) }
+    /** The title whose trailer was opened last. */
+    private var trailerOf: Title? = null
+
+    override val trailers: Boolean get() = smartTube.isHere()
+
+    /**
+     * Room is made as for a film: SmartTube gets the decoder and the memory, and the title page is back at once, from
+     * its snapshot, when Back leaves the trailer.
+     */
+    override fun playTrailer(title: Title, id: String): Boolean {
+        // One launch at a time, as for a film.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - launchedAt < LAUNCH_GUARD_MS) return true
+        launchedAt = now
+        trailerOf = title
+        var opened = false
+        filmMode.beforeFilm { opened = smartTube.play(id) }
+        return opened
+    }
+
+    /** Android may close FirePlayer while SmartTube plays: Back then makes this screen again, on that title's page. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (smartTube.open) trailerOf?.let { outState.putString(STATE_TRAILER, TitleJson.write(it).toString()) }
+    }
+
+    /** The title whose trailer was playing when Android closed FirePlayer ([onSaveInstanceState]), or null. */
+    private fun trailerBack(state: Bundle?): Title? {
+        val saved = state?.getString(STATE_TRAILER) ?: return null
+        smartTube.reopened()
+        return runCatching { TitleJson.read(org.json.JSONObject(saved)) }.getOrNull()
     }
 
     /**
@@ -2234,6 +2283,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
         /** How long focus rests on the rail's Live TV before the live picture's video is brought back (longer than a pass). */
         private const val LIVE_ROW_DWELL_MS = 500L
+
+        /** In the saved state: the title whose trailer was playing in SmartTube. */
+        private const val STATE_TRAILER = "trailer"
 
         /** On the intent that brings this screen back from the player: open Search (films and shows). */
         const val EXTRA_SEARCH = "app.fireplayer.extra.OPEN_SEARCH"
