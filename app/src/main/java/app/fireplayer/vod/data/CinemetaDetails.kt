@@ -7,6 +7,7 @@ import app.fireplayer.vod.Title
 import app.fireplayer.vod.TitleDetails
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * A title's Cinemeta meta (`/meta/{movie|series}/{tt}.json`) read for the title page, tolerant of missing fields, and
@@ -147,6 +148,22 @@ object CinemetaDetails {
         return "$whole…"
     }
 
+    /**
+     * Whether [text] only says there's no story yet ("Plot unknown.", "Plot details are being kept under wraps."), as
+     * Cinemeta's does for some titles just out or still to come: it's made of the words such lines are made of and no
+     * other ([FILLER]), one of them saying so ([UNTOLD]). A line that tells something too ("Plot kept under wraps.
+     * Described as a horror story…") is a story.
+     */
+    fun isFiller(text: String): Boolean {
+        if (text.length > FILLER_MAX) return false
+        var untold = false
+        for (m in WORD.findAll(text)) {
+            val word = m.value.lowercase(Locale.ROOT)
+            if (word in UNTOLD) untold = true else if (word !in FILLER) return false
+        }
+        return untold
+    }
+
     /** "Won 2 Oscars", "Nominated for 1 Oscar" when [awards] starts with them; null otherwise (Emmys, BAFTAs…). */
     fun oscars(awards: String?): String? {
         val m = OSCARS.find(awards?.trim() ?: return null) ?: return null
@@ -263,4 +280,16 @@ object CinemetaDetails {
     private val CUT_LENGTHS = 228..236
     private val METAHUB_STILL = Regex("""(https?://episodes\.metahub\.space/.+/)w\d+\.jpg""")
     private val OSCARS = Regex("""^(Won|Nominated for) (\d+) (Oscars?)(?![A-Za-z])""")
+
+    /** Longer texts are never fillers (the longest seen has 41 characters), so a title's story isn't looked through. */
+    private const val FILLER_MAX = 100
+    private val WORD = Regex("""\p{L}+""")
+    /** The words of a filler that say there's no story yet, and the rest of them. */
+    private val UNTOLD = setOf("unknown", "wraps", "undisclosed", "unavailable", "tba", "tbd", "tbc", "soon", "not", "no", "to")
+    private val FILLER = setOf(
+        "a", "the", "this", "plot", "story", "storyline", "synopsis", "logline", "summary", "outline", "overview",
+        "description", "detail", "details", "is", "are", "was", "be", "been", "being", "has", "have", "currently", "still",
+        "yet", "kept", "held", "under", "announced", "revealed", "released", "disclosed", "determined", "confirmed", "known",
+        "available", "coming", "at", "time", "moment", "for", "now", "upon", "request",
+    )
 }

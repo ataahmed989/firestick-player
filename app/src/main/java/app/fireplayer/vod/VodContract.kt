@@ -584,9 +584,10 @@ interface VodRepository {
     /**
      * [title] as a banner shows it, its facts completed from Cinemeta ([app.fireplayer.vod.data.TitleFacts]) when it
      * lacks them: one made from TMDB's lists (a service's rows, More Like This, My List entries added from them) has
-     * only its year and TMDB's story. [onTitle] is called once, on the main thread, only when something was added:
-     * from what's known here at once, else after one Cinemeta call (kept a day; a stand-in's IMDb id from TMDB first).
-     * Never for a title that has its facts.
+     * only its year and TMDB's story. One Cinemeta has no story for (a show just out) gets the one its title page shows,
+     * TMDB's. [onTitle] is called once, on the main thread, only when something was added: from what's known here at once,
+     * else after one Cinemeta call (kept a day; a stand-in's IMDb id from TMDB first), or TMDB's for a story (its details,
+     * kept a day). Never for a title that has its facts and a story.
      */
     fun headerTitle(title: Title, onTitle: (Title) -> Unit): Cancel = Cancel {}
 

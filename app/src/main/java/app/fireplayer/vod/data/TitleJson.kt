@@ -52,7 +52,7 @@ object TitleJson {
             poster = o.text("poster"),
             background = o.text("background"),
             logo = o.text("logo"),
-            description = o.text("description"),
+            description = o.story(),
             imdbRating = o.text("imdbRating"),
             genres = o.optJSONArray("genres").texts(),
             runtime = o.text("runtime"),
@@ -109,6 +109,9 @@ internal fun JSONObject.text(key: String): String? = when (val v = opt(key)) {
     is Number -> v.toString()
     else -> null
 }
+
+/** A title's "description"; null for none, and for a line that only says there's none yet ([CinemetaDetails.isFiller]). */
+internal fun JSONObject.story(): String? = text("description")?.takeUnless(CinemetaDetails::isFiller)
 
 /** The array's non-blank strings, in order. */
 internal fun JSONArray?.texts(): List<String> {

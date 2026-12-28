@@ -5,6 +5,7 @@ import app.fireplayer.vod.EpisodeRef
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.LastPlayed
 import app.fireplayer.vod.Position
+import app.fireplayer.vod.Title
 import app.fireplayer.vod.TvZone
 import app.fireplayer.vod.playTarget
 import app.fireplayer.vod.data.TitlePageFixtures.NOW
@@ -189,5 +190,80 @@ class CinemetaDetailsTest {
             }
         }
         assertEquals(14, checked)
+    }
+
+    // ---- A line that only says there's no story yet ----
+
+    /** As Cinemeta has them (December 2026), and the same said in other words. */
+    private val fillers = listOf(
+        "Plot unknown.",
+        "Plot kept under wraps.",
+        "Plot details are being kept under wraps.",
+        "Plot outline to be released upon request.",
+        "PLOT UNKNOWN",
+        "Plot TBA",
+        "The plot is currently unknown.",
+        "Plot details have not yet been revealed.",
+        "Storyline to be announced.",
+        "No plot available.",
+        "Unknown.",
+        "TBA.",
+        "Coming soon…",
+    )
+
+    /** Real stories: short ones, ones with those words, and ones that say something beside them. */
+    private val stories = listOf(
+        "Plot kept under wraps. Described as a horror story that takes place in a small town during Christmas.",
+        "A film set in the Marvel Cinematic Universe (MCU) based on the Marvel Comics team. Plot TBA.",
+        "A family holiday gone wrong.",
+        "The plot to kill a king.",
+        "A plot is revealed.",
+        "An unknown soldier returns home.",
+        "Unknown to her, he is still alive.",
+        "The untold story.",
+    )
+
+    @Test
+    fun aLineThatOnlySaysThereIsNoStoryYetIsNone() {
+        for (line in fillers) assertTrue(line, CinemetaDetails.isFiller(line))
+        for (line in stories) assertFalse(line, CinemetaDetails.isFiller(line))
+    }
+
+    /** Kept back while the rule was written: every such line, and some near ones, of 234 titles still to come. */
+    @Test
+    fun linesNotSeenWhileWritingTheRuleAreToldApartToo() {
+        for (line in listOf(
+            "Plot TBA.",
+            "Plot being kept under wraps.",
+            "The plot is undisclosed.",
+            "Plot is under wraps.",
+            "Plot is unknown at this time.",
+            "Plot details TBA.",
+        )) assertTrue(line, CinemetaDetails.isFiller(line))
+        for (line in listOf(
+            "Pixar's first-ever musical film. Plot TBA",
+            "Plot TBA. Based on the 2020 survival horror game.",
+            "A prequel in the franchise. Plot TBA.",
+            "Plot details TBA. Based on the hit cartoon that portrays Brazilian culture through national wildlife animals.",
+            "Follows the undisclosed aspects of the life and works of Russian composer Dmitri Shostakovich.",
+            "Climate change.",
+        )) assertFalse(line, CinemetaDetails.isFiller(line))
+    }
+
+    @Test
+    fun aTitleNeverTakesSuchALineForItsStory() {
+        fun meta(text: String) = """{"meta":{"id":"tt0000200","type":"series","name":"New Show","description":"$text"}}"""
+        for (line in fillers) {
+            // As Cinemeta sends it, for a row and for the title page...
+            assertNull(line, Cinemeta.parseMeta(meta(line), Kind.SERIES)?.description)
+            assertNull(line, CinemetaDetails.parse(meta(line), Kind.SERIES)?.title?.description)
+            // ...and as a title saved it before (Continue Watching, My List, a page kept on disk).
+            val saved = TitleJson.write(Title("tt0000200", Kind.SERIES, "New Show", description = line))
+            assertNull(line, TitleJson.read(saved)?.description)
+        }
+        for (line in stories) {
+            assertEquals(line, Cinemeta.parseMeta(meta(line), Kind.SERIES)?.description)
+            assertEquals(line, TitleJson.read(TitleJson.write(Title("tt0000200", Kind.SERIES, "New Show", description = line)))?.description)
+        }
     }
 }

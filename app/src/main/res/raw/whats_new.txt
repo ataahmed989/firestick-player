@@ -1,3 +1,7 @@
+New shows and films
+- Episodes and films play from the start of the day they come out, whatever hour is listed.
+- The banner shows a title's real story where it used to say "Plot unknown."
+---
 Subtitle delay and My List
 - The Subtitle delay window now says which way to press when the subtitles come before or after the speech.
 - A My List row added to Movies shows only your movies, and on TV Shows only your series.

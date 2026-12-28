@@ -147,7 +147,7 @@ object Cinemeta {
             poster = VodArt.normalized(o.text("poster")) ?: VodArt.poster(id),
             background = VodArt.normalized(o.text("background")) ?: VodArt.background(id),
             logo = VodArt.normalized(o.text("logo")) ?: VodArt.logo(id),
-            description = o.text("description"),
+            description = o.story(),
             imdbRating = o.text("imdbRating"),
             genres = genres,
             runtime = o.text("runtime"),

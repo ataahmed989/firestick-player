@@ -292,7 +292,10 @@ class DefaultVodRepository(
 
     override fun headerTitle(title: Title, onTitle: (Title) -> Unit): Cancel {
         val req = Req()
-        if (!TitleFacts.lacks(title)) return req
+        if (!TitleFacts.lacks(title)) {
+            if (TitleFacts.lacksStory(title)) io.execute { if (!req.cancelled) storyTo(req, title, title, onTitle) }
+            return req
+        }
         val kind = title.kind
         io.execute {
             if (req.cancelled) return@execute
@@ -323,10 +326,33 @@ class DefaultVodRepository(
         return req
     }
 
-    /** [title] completed from [meta], to [onTitle] when that added anything. */
+    /** [title] completed from [meta] (and [storyTo], when Cinemeta has no story), to [onTitle] when that added anything. */
     private fun factsTo(req: Req, title: Title, meta: Title, onTitle: (Title) -> Unit) {
         val whole = TitleFacts.complete(title, meta)
+        if (TitleFacts.lacksStory(whole)) return storyTo(req, title, whole, onTitle)
         if (whole != title) post(req) { onTitle(whole) }
+    }
+
+    /**
+     * [whole] ([title] with its facts) given the story its title page shows, to [onTitle] when anything was added:
+     * TMDB's from its details stored here (as opening the page left them), else Cinemeta's if it has one by now, else
+     * TMDB's details asked for ([tmdbFor]: once a day, the page's too). On [io] or [net].
+     */
+    private fun storyTo(req: Req, title: Title, whole: Title, onTitle: (Title) -> Unit) {
+        val kind = title.kind
+        fun tell(story: String?) {
+            val told = if (story == null) whole else whole.copy(description = story)
+            if (told != title) post(req) { onTitle(told) }
+        }
+        val known = whole.tmdbId ?: MoreLikeThis.tmdbIdOfStandIn(title.id) ?: tmdbIdKnown(kind, title.id)
+            ?: tmdbIdOf(kind, title.id, fetch = false)
+        val here = known?.let { storedExtras(kind, it) }?.value?.overview ?: knownFacts(kind, title.id)?.description
+        if (here != null) return tell(here)
+        net.execute {
+            if (req.cancelled) return@execute
+            val tmdbId = known ?: tmdbIdOf(kind, title.id, fetch = true)
+            tell(tmdbId?.let { tmdbFor(kind, it, req) }?.overview)
+        }
     }
 
     /** A title's facts as known here without asking: Cinemeta's pages, a title page's meta, a stored meta. */
