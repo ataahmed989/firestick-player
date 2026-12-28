@@ -266,4 +266,46 @@ class CinemetaDetailsTest {
             assertEquals(line, TitleJson.read(TitleJson.write(Title("tt0000200", Kind.SERIES, "New Show", description = line)))?.description)
         }
     }
+
+    @Test
+    fun theTrailerIsTheFirstOneListed() {
+        // Newest first: Dune: Part Two's third trailer, before the second and the first.
+        assertEquals("U2Qp5pL3ovA", meta("cinemeta_meta_film.json", Kind.MOVIE).trailer)
+        assertEquals("AaEy1f2Dgys", meta("cinemeta_meta_show_airing_new.json", Kind.SERIES).trailer)
+        fun trailer(list: String?): String? {
+            val trailers = if (list == null) "" else ""","trailers":$list"""
+            return CinemetaDetails.parse("""{"meta":{"id":"tt1","type":"movie","name":"A film"$trailers}}""", Kind.MOVIE)!!.trailer
+        }
+        assertNull(trailer(null))
+        assertNull(trailer("[]"))
+        assertNull(trailer("\"soon\""))
+        assertEquals("a-b_c0D1e2F", trailer("""[{"source":"a-b_c0D1e2F","type":"Trailer"}]"""))
+        // One that isn't a YouTube video's id never goes into a link: the next that is one is taken.
+        for (odd in listOf("\"\"", "null", "7", "\"short\"", "\"twelve_chars\"", "\"has space 1\"", "\"https://yt/\"", "\"abc&list=PL\"", "\"éééééééééé1\"")) {
+            assertNull(odd, trailer("""[{"source":$odd,"type":"Trailer"}]"""))
+            assertEquals(odd, "AaEy1f2Dgys", trailer("""[{"source":$odd,"type":"Trailer"},"x",{"source":"AaEy1f2Dgys","type":"Trailer"}]"""))
+        }
+        // Only trailers, should Cinemeta ever list other videos too; one that doesn't say what it is counts.
+        assertEquals("AaEy1f2Dgys", trailer("""[{"source":"U2Qp5pL3ovA","type":"Clip"},{"source":"AaEy1f2Dgys","type":"Trailer"}]"""))
+        assertNull(trailer("""[{"source":"U2Qp5pL3ovA","type":"Clip"}]"""))
+        assertEquals("U2Qp5pL3ovA", trailer("""[{"source":"U2Qp5pL3ovA"}]"""))
+    }
+
+    @Test
+    fun theStoredFormKeepsTheTrailerAndSaysWhenItWasStoredBeforeTrailersWere() {
+        val film = meta("cinemeta_meta_film.json", Kind.MOVIE)
+        val stored = CinemetaDetails.write(film)
+        val back = CinemetaDetails.read(JSONObject(stored.toString()))!!
+        assertEquals("U2Qp5pL3ovA", back.trailer)
+        assertTrue(CinemetaDetails.current(back))
+        // A title without one is known to have none: not asked for again.
+        val none = CinemetaDetails.read(JSONObject(CinemetaDetails.write(film.copy(trailer = null)).toString()))!!
+        assertNull(none.trailer)
+        assertTrue(CinemetaDetails.current(none))
+        // Stored by an earlier version: everything else reads as before, and it says the trailer isn't known.
+        val old = CinemetaDetails.read(JSONObject(stored.toString()).apply { remove("v"); remove("trailer") })!!
+        assertFalse(CinemetaDetails.current(old))
+        assertEquals(film.title, old.title)
+        assertNull(old.trailer)
+    }
 }

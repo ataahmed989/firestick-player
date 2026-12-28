@@ -339,6 +339,8 @@ data class TitleDetails(
     val networks: List<String> = emptyList(),
     /** A film's studios (TMDB's production companies, the first few); empty for a show. For Details. */
     val studios: List<String> = emptyList(),
+    /** Its trailer, a YouTube video's id (Cinemeta's newest), for the title page's Trailer; null when it has none. */
+    val trailer: String? = null,
     /**
      * Its place in this week's Top 10 (1..10) for "#4 in Top 10 this week"; null without a key or outside it. Looked up
      * each time the details are passed on, never stored with them.

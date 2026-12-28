@@ -18,15 +18,15 @@ import app.fireplayer.vod.ui.TitleRules.Dir
 /**
  * The title page's action column (the owner's concept art; design-brief.md §6.4 for what each does), top to bottom:
  * Play / Resume (its words carry the state, its progress line under them when it resumes), Play from beginning (only
- * with a resume point), Sources, then the round (+) My List (a blue ✓ while the title is on it) and the round (⋯) side
- * by side, from the column's left edge. Play is the main action: a rounded box, taller than the pills
- * ([Glass.Kind.BUTTON], [VodSizes.MAIN_BUTTON_H]), that reads as the main one before it has focus too (brighter glass,
- * [Buttons.PillSpec.primary]). Every button is as wide as the column ([VodSizes.ACTIONS_W]), its icon and words from
- * its left end ([VodSizes.ACTIONS_PAD]), one icon size and one style of words; in "Sources · 18" the count is quieter
- * than the word. Words are never cut short: ones wider than the room have a shorter form ([TitleRules.fitWords]).
- * Buttons a title doesn't have are GONE, so the others close up; Play that can't play yet ("Coming Mar 6") stays,
- * dimmed, without its icon, and passed by. Made from the app's shared buttons ([Buttons]: glass pills and circles,
- * Icy Mist + Sky Rim when focused, growing 1.04 and 1.08).
+ * with a resume point), Sources, then the round (+) My List (a blue ✓ while the title is on it), the round Trailer
+ * (only where it can play, [app.fireplayer.vod.Trailers.shown]) and the round (⋯) side by side, from the column's left
+ * edge. Play is the main action: a rounded box, taller than the pills ([Glass.Kind.BUTTON], [VodSizes.MAIN_BUTTON_H]),
+ * that reads as the main one before it has focus too (brighter glass, [Buttons.PillSpec.primary]). Every button is as
+ * wide as the column ([VodSizes.ACTIONS_W]), its icon and words from its left end ([VodSizes.ACTIONS_PAD]), one icon
+ * size and one style of words; in "Sources · 18" the count is quieter than the word. Words are never cut short: ones
+ * wider than the room have a shorter form ([TitleRules.fitWords]). Buttons a title doesn't have are GONE, so the others
+ * close up; Play that can't play yet ("Coming Mar 6") stays, dimmed, without its icon, and passed by. Made from the
+ * app's shared buttons ([Buttons]: glass pills and circles, Icy Mist + Sky Rim when focused, growing 1.04 and 1.08).
  *
  * Up and Down move between the rows, Left and Right between the circles, without wrapping ([TitleRules.buttonStep]);
  * a press that leaves the column is the page's ([Listener]: Left to the rail, Right to what's beside the column, Down
@@ -35,7 +35,7 @@ import app.fireplayer.vod.ui.TitleRules.Dir
 @SuppressLint("ViewConstructor")
 class TitleButtons(context: Context, private val t: Tokens, private val listener: Listener) : LinearLayout(context) {
 
-    enum class Which { PLAY, RESTART, SOURCES, MY_LIST, MORE }
+    enum class Which { PLAY, RESTART, SOURCES, MY_LIST, TRAILER, MORE }
 
     interface Listener {
         fun onButton(which: Which)
@@ -78,6 +78,7 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
     private val restart = pill()
     private val sources = pill()
     private val myList = Buttons.RoundButton(context, t, VodSizes.BUTTON_H, VodSizes.CIRCLE_ICON, toggle = true)
+    private val trailer = Buttons.RoundButton(context, t, VodSizes.BUTTON_H, VodSizes.CIRCLE_ICON).apply { set(R.drawable.ic_head_play, "Trailer") }
     private val more = Buttons.RoundButton(context, t, VodSizes.BUTTON_H, VodSizes.CIRCLE_ICON).apply { set(R.drawable.ic_more, "More") }
     private val circles = LinearLayout(context).apply {
         orientation = HORIZONTAL
@@ -88,7 +89,7 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
     /** Each button's focusable view, in order. */
     private val order: List<Pair<Which, View>> = listOf(
         Which.PLAY to play, Which.RESTART to restart, Which.SOURCES to sources,
-        Which.MY_LIST to myList.button, Which.MORE to more.button,
+        Which.MY_LIST to myList.button, Which.TRAILER to trailer.button, Which.MORE to more.button,
     )
 
     /** The button focus was last on (coming back into the column lands on it). */
@@ -109,7 +110,10 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
             addView(v, LayoutParams(LayoutParams.MATCH_PARENT, height).apply { if (i > 0) topMargin = gap })
         }
         circles.addView(myList, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        circles.addView(more, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
+        for (circle in listOf(trailer, more)) {
+            circles.addView(circle, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = gap })
+        }
+        trailer.visibility = GONE
         addView(circles, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
         for ((which, v) in order) {
             if (v is Buttons.ActionPill) Tokens.focusEffect(v, Tokens.GROW_PILL, null) { has -> if (has) focused(which) else listener.onButtonLeft(which) }
@@ -213,6 +217,9 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
         myList.setOn(on)
     }
 
+    /** Trailer: only for a title that has one, with SmartTube here to play it. */
+    fun setTrailer(shown: Boolean) = show(trailer, Which.TRAILER, shown)
+
     /** The (⋯) button: the small window opens beside it. */
     val moreButton: View get() = more.button
 
@@ -260,6 +267,7 @@ class TitleButtons(context: Context, private val t: Tokens, private val listener
         restart.applyLook()
         sources.applyLook()
         myList.applyLook()
+        trailer.applyLook()
         more.applyLook()
     }
 

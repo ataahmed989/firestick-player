@@ -425,12 +425,12 @@ internal object TitleRules {
 
     enum class Dir { UP, DOWN, LEFT, RIGHT }
 
-    /** The action column's rows, top to bottom: the pills one under another, then the two circles side by side. */
+    /** The action column's rows, top to bottom: the pills one under another, then the circles side by side. */
     private val COLUMN: List<List<TitleButtons.Which>> = listOf(
         listOf(TitleButtons.Which.PLAY),
         listOf(TitleButtons.Which.RESTART),
         listOf(TitleButtons.Which.SOURCES),
-        listOf(TitleButtons.Which.MY_LIST, TitleButtons.Which.MORE),
+        listOf(TitleButtons.Which.MY_LIST, TitleButtons.Which.TRAILER, TitleButtons.Which.MORE),
     )
 
     /**

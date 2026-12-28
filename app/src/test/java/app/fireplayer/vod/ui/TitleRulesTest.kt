@@ -382,20 +382,24 @@ class TitleRulesTest {
     fun theActionColumnIsStackedWithTheCirclesSideBySide() {
         val all: (Which) -> Boolean = { true }
         fun step(from: Which, dir: Dir, can: (Which) -> Boolean = all) = TitleRules.buttonStep(from, dir, can)
-        // Down the column: Resume, Play from beginning, Sources, then (+); (⋯) is beside (+).
+        // Down the column: Resume, Play from beginning, Sources, then (+); the trailer and (⋯) are beside (+).
         assertEquals(Which.RESTART, step(Which.PLAY, Dir.DOWN))
         assertEquals(Which.SOURCES, step(Which.RESTART, Dir.DOWN))
         assertEquals(Which.MY_LIST, step(Which.SOURCES, Dir.DOWN))
-        assertEquals(Which.MORE, step(Which.MY_LIST, Dir.RIGHT))
-        assertEquals(Which.MY_LIST, step(Which.MORE, Dir.LEFT))
-        // And back up: both circles go to Sources.
+        assertEquals(Which.TRAILER, step(Which.MY_LIST, Dir.RIGHT))
+        assertEquals(Which.MORE, step(Which.TRAILER, Dir.RIGHT))
+        assertEquals(Which.TRAILER, step(Which.MORE, Dir.LEFT))
+        assertEquals(Which.MY_LIST, step(Which.TRAILER, Dir.LEFT))
+        // And back up: every circle goes to Sources.
         assertEquals(Which.SOURCES, step(Which.MY_LIST, Dir.UP))
+        assertEquals(Which.SOURCES, step(Which.TRAILER, Dir.UP))
         assertEquals(Which.SOURCES, step(Which.MORE, Dir.UP))
         assertEquals(Which.RESTART, step(Which.SOURCES, Dir.UP))
         assertEquals(Which.PLAY, step(Which.RESTART, Dir.UP))
         // Presses that leave the column: Up from Play (nowhere), Down from the circles, Left and Right off its sides.
         assertNull(step(Which.PLAY, Dir.UP))
         assertNull(step(Which.MY_LIST, Dir.DOWN))
+        assertNull(step(Which.TRAILER, Dir.DOWN))
         assertNull(step(Which.MORE, Dir.DOWN))
         assertNull(step(Which.MORE, Dir.RIGHT))
         assertNull(step(Which.MY_LIST, Dir.LEFT))
@@ -407,6 +411,11 @@ class TitleRulesTest {
         val noRestart: (Which) -> Boolean = { it != Which.RESTART }
         assertEquals(Which.SOURCES, step(Which.PLAY, Dir.DOWN, noRestart))
         assertEquals(Which.PLAY, step(Which.SOURCES, Dir.UP, noRestart))
+        // No trailer (or no SmartTube to play it): passed by both ways.
+        val noTrailer: (Which) -> Boolean = { it != Which.TRAILER }
+        assertEquals(Which.MORE, step(Which.MY_LIST, Dir.RIGHT, noTrailer))
+        assertEquals(Which.MY_LIST, step(Which.MORE, Dir.LEFT, noTrailer))
+        assertEquals(Which.MY_LIST, step(Which.SOURCES, Dir.DOWN, noTrailer))
         // A film that isn't out: Play dimmed, no Sources; only the circles take focus.
         val circles: (Which) -> Boolean = { it == Which.MY_LIST || it == Which.MORE }
         assertNull(step(Which.MY_LIST, Dir.UP, circles))

@@ -40,6 +40,9 @@ class TitleStack(private val ctx: Context, private val t: Tokens, private val ho
         fun onStackClosed()
         /** A film or an episode starts in the player, from a title page. */
         fun play(request: PlayRequest)
+        /** Trailers, in SmartTube ([TitlePage.Host]). */
+        val trailers: Boolean
+        fun playTrailer(title: Title, id: String): Boolean
     }
 
     private class Entry(val title: Title, val soon: Boolean = false) {
@@ -61,6 +64,8 @@ class TitleStack(private val ctx: Context, private val t: Tokens, private val ho
         override fun focusRail() = host.focusRail()
         override fun openNext(title: Title) = push(title)
         override fun play(request: PlayRequest) = host.play(request)
+        override val trailers: Boolean get() = host.trailers
+        override fun playTrailer(title: Title, id: String) = host.playTrailer(title, id)
     }
 
     /** Opens [title]'s page: the first over the tab, or on top of the one showing. Focus goes into it. */
