@@ -1,3 +1,6 @@
+Trailer button
+- Where a title page has no Trailer button, Right from My List goes to More again.
+---
 Trailers
 - With SmartTube on your TV, title pages have a Trailer button. Back closes SmartTube and returns to the title.
 ---

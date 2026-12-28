@@ -287,6 +287,12 @@ object Buttons {
             button.isSelected = on
         }
 
+        /** The circle goes with it: Android gives focus to a view inside a hidden one, so the arrows would stop there. */
+        override fun setVisibility(visibility: Int) {
+            super.setVisibility(visibility)
+            button.visibility = visibility
+        }
+
         /** The pages' round button (banners, title pages): glass, or in the classic look the dark matte at rest. */
         fun applyLook() =
             if (matte) Glass.matte(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte_solid)
