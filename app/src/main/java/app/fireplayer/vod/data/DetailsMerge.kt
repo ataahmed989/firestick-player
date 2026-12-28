@@ -33,7 +33,8 @@ object DetailsMerge {
             poster = base.poster ?: asked.poster,
             background = background ?: base.background ?: asked.background,
             logo = base.logo ?: asked.logo,
-            description = base.description ?: asked.description,
+            // Kept with the title (Continue Watching, My List), so its banner has the page's story too.
+            description = base.description ?: asked.description ?: extras?.overview,
             imdbRating = (base.imdbRating ?: asked.imdbRating)?.takeIf { it != "0" },
             genres = base.genres.ifEmpty { asked.genres }.take(CinemetaDetails.MAX_GENRES),
             runtime = base.runtime ?: asked.runtime,

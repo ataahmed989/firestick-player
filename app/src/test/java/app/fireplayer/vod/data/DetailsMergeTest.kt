@@ -237,4 +237,19 @@ class DetailsMergeTest {
         assertNull(DetailsMerge.languageName("e1"))
         assertNull(DetailsMerge.languageName(null))
     }
+
+    @Test
+    fun aTitleSavedFromItsPageKeepsTmdbsStoryOnlyWhenCinemetaHasNone() {
+        val asked = Title("tt1", Kind.SERIES, "A show")
+        val extras = TmdbDetails.Extras(1, Kind.SERIES, overview = "TMDB's story")
+        val untold = CinemetaDetails.Meta(asked)
+        val saved = DetailsMerge.compose(asked, untold, extras, null, null)
+        assertEquals("TMDB's story", saved.title.description)
+        assertEquals(From.TMDB, saved.story?.from)
+        // Cinemeta's own is what a title keeps, as before; the page shows TMDB's.
+        val told = DetailsMerge.compose(asked, CinemetaDetails.Meta(asked.copy(description = "Cinemeta's story")), extras, null, null)
+        assertEquals("Cinemeta's story", told.title.description)
+        assertEquals("TMDB's story", told.story?.value)
+        assertNull(DetailsMerge.compose(asked, untold, null, null, null).story)
+    }
 }

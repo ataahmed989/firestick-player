@@ -15,11 +15,15 @@ object TitleFacts {
      * Whether [title] lacks the facts Cinemeta gives (no genres and no rating: one made from TMDB's lists), and is a
      * title Cinemeta could know: an IMDb id, or a TMDB stand-in ([app.fireplayer.vod.standInId]); not an episode's id.
      */
-    fun lacks(title: Title): Boolean {
-        val id = title.id
-        val known = (id.startsWith("tt") && ':' !in id) || id.startsWith(STAND_IN)
-        return known && title.genres.isEmpty() && title.imdbRating.isNullOrBlank()
-    }
+    fun lacks(title: Title): Boolean = isTitle(title.id) && title.genres.isEmpty() && title.imdbRating.isNullOrBlank()
+
+    /**
+     * Whether [title] has no story: Cinemeta gives some titles none, a show just out often enough ("Plot unknown." counts
+     * as none: [CinemetaDetails.isFiller]). Its title page shows TMDB's then, and so does its banner.
+     */
+    fun lacksStory(title: Title): Boolean = isTitle(title.id) && title.description.isNullOrBlank()
+
+    private fun isTitle(id: String) = (id.startsWith("tt") && ':' !in id) || id.startsWith(STAND_IN)
 
     /**
      * [title] with Cinemeta's facts from [meta] where it has none: the years (Cinemeta's, a series' "2021–"), genres,

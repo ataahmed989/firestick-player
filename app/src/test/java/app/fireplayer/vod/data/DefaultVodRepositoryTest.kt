@@ -9,6 +9,7 @@ import app.fireplayer.vod.RowSpec
 import app.fireplayer.vod.RowStyle
 import app.fireplayer.vod.Source
 import app.fireplayer.vod.Title
+import app.fireplayer.vod.TitleDetails
 import app.fireplayer.vod.standInId
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -648,6 +649,114 @@ class DefaultVodRepositoryTest {
         r.headerTitle(bearFromTmdb.copy(id = standInId(Kind.SERIES, 136315))) { got = it }
         assertEquals(standInId(Kind.SERIES, 136315), got?.id)
         assertEquals(listOf("Comedy", "Drama"), got?.genres)
+    }
+
+    // ---- A banner's story when Cinemeta has none ----
+
+    /** A new show as Continue Watching has it: Cinemeta's facts, and no story (it said "Plot unknown."). */
+    private val newShow = Title("tt0000200", Kind.SERIES, "New Show", year = "2026–", genres = listOf("Fantasy"), tmdbId = 200)
+    private val newShowMeta = """{"meta":{"id":"tt0000200","type":"series","name":"New Show","releaseInfo":"2026–",""" +
+        """"description":"Plot unknown.","genres":["Fantasy"],"moviedb_id":200}}"""
+    private val newShowTmdb = """{"id":200,"name":"New Show","overview":"TMDB's story","external_ids":{"imdb_id":"tt0000200"}}"""
+
+    @Test
+    fun aBannerHasItsTitlePagesStoryWhenCinemetaHasNone() {
+        key = "0123456789abcdef0123456789abcdef"
+        tmdb.details["series|200"] = newShowTmdb
+        http.answers[Cinemeta.metaUrl(Kind.SERIES, "tt0000200")] = newShowMeta
+        val r = repo()
+        var page: TitleDetails? = null
+        r.details(newShow) { d, _ -> page = d }
+        assertEquals("TMDB's story", page?.story?.value)
+        val asked = tmdb.detailsCalls.size
+        // The banner has the same one, and its facts as they were; nothing more is asked of anyone.
+        var got: Title? = null
+        r.headerTitle(newShow) { got = it }
+        assertEquals(newShow.copy(description = "TMDB's story"), got)
+        // So it does after a restart, days later and offline, from what the title page stored.
+        now += 5 * 24 * 3600_000L
+        tmdb.detailsError = IOException("offline")
+        got = null
+        repo().headerTitle(newShow) { got = it }
+        assertEquals("TMDB's story", got?.description)
+        assertEquals(asked, tmdb.detailsCalls.size)
+        assertEquals(1, http.count(Cinemeta.metaUrl(Kind.SERIES, "tt0000200")))
+    }
+
+    @Test
+    fun aBannersStoryIsAskedForOnceWhenItsTitlePageWasNeverOpened() {
+        key = "0123456789abcdef0123456789abcdef"
+        tmdb.details["series|200"] = newShowTmdb
+        val r = repo()
+        var got: Title? = null
+        r.headerTitle(newShow) { got = it }
+        assertEquals("TMDB's story", got?.description)
+        got = null
+        r.headerTitle(newShow) { got = it }
+        assertEquals("TMDB's story", got?.description)
+        assertEquals(listOf("series|200"), tmdb.detailsCalls)
+        // By its IMDb id alone too: found once.
+        tmdb.finds["tt0000200"] = """{"movie_results":[],"tv_results":[{"id":200}]}"""
+        got = null
+        r.headerTitle(newShow.copy(tmdbId = null)) { got = it }
+        assertEquals("TMDB's story", got?.description)
+        assertEquals(listOf("series|200"), tmdb.detailsCalls)
+        assertEquals(0, http.asked.size)
+    }
+
+    @Test
+    fun aBannerKeepsToTheStoryItHasAndNothingFoundIsNoAnswer() {
+        val r = repo()
+        var heard = 0
+        // No TMDB key: nothing is asked, nothing answered.
+        r.headerTitle(newShow) { heard++ }
+        assertEquals(0, tmdb.detailsCalls.size)
+        key = "0123456789abcdef0123456789abcdef"
+        // Cinemeta's own story stays, and TMDB isn't asked for another.
+        r.headerTitle(newShow.copy(description = "Cinemeta's story")) { heard++ }
+        assertEquals(0, tmdb.detailsCalls.size)
+        // TMDB has none either: asked once a day at most.
+        tmdb.details["series|200"] = """{"id":200,"name":"New Show","overview":""}"""
+        r.headerTitle(newShow) { heard++ }
+        r.headerTitle(newShow) { heard++ }
+        assertEquals(1, tmdb.detailsCalls.size)
+        assertEquals(0, heard)
+        // Cancelled before its answer (the page left): not told.
+        val queued = ArrayList<Runnable>()
+        main = Executor { queued += it }
+        tmdb.details["series|201"] = newShowTmdb.replace("200", "201")
+        r.headerTitle(newShow.copy(tmdbId = 201)) { heard++ }.cancel()
+        queued.forEach { it.run() }
+        assertEquals(0, heard)
+    }
+
+    @Test
+    fun aTitleLackingBothItsFactsAndAStoryGetsThemInOneAnswer() {
+        key = "0123456789abcdef0123456789abcdef"
+        http.answers[Cinemeta.metaUrl(Kind.SERIES, "tt0000200")] = newShowMeta
+        tmdb.details["series|200"] = newShowTmdb
+        val bare = newShow.copy(year = "2026", genres = emptyList())
+        val got = ArrayList<Title>()
+        repo().headerTitle(bare) { got += it }
+        assertEquals(listOf(newShow.copy(description = "TMDB's story")), got)
+        // TMDB can't be asked: the facts come all the same.
+        got.clear()
+        key = ""
+        dir.deleteRecursively()
+        repo().headerTitle(bare) { got += it }
+        assertEquals(listOf(newShow), got)
+    }
+
+    @Test
+    fun cinemetasStoryKnownHereSinceServesABannerWithoutTmdb() {
+        // The title was saved while Cinemeta had none; its title page has since stored the one it has now.
+        http.answers[Cinemeta.metaUrl(Kind.SERIES, "tt0000200")] = newShowMeta.replace("Plot unknown.", "Cinemeta's story")
+        val r = repo()
+        r.details(newShow) { _, _ -> }
+        var got: Title? = null
+        r.headerTitle(newShow) { got = it }
+        assertEquals("Cinemeta's story", got?.description)
+        assertEquals(1, http.count(Cinemeta.metaUrl(Kind.SERIES, "tt0000200")))
     }
 
     // ---- A season's episode count, for a season pack's share in Sources ----

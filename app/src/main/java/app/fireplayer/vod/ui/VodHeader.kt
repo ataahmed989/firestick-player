@@ -61,7 +61,8 @@ import kotlin.math.min
  * A title made from TMDB's lists (a service's rows; My List entries added from them) has only its year and story: its
  * other facts (a series' years, genres, rating, length) are asked for once ([completeFacts], the page's repository),
  * ahead for the feed's titles and the page's ([askFacts]), and the facts line changes in place when they come. So is
- * every title's parental rating ([findRating]), shown after the year as the details window's badge.
+ * the story of a title Cinemeta has none for, and every title's parental rating ([findRating]), shown after the year as
+ * the details window's badge.
  *
  * On every page with a banner ([hero]) its picture is the page's full-bleed hero ([VodSizes.heroH],
  * [HeaderArt.ArtSpec.HERO]): it and its shading are the page's to lay out behind its rows ([heroViews], [placeHero]),
@@ -714,7 +715,7 @@ class VodHeader(
 
     private fun askFacts(t: Title) {
         askRating(t)
-        if (!TitleFacts.lacks(t)) return
+        if (!TitleFacts.lacks(t) && !TitleFacts.lacksStory(t)) return
         val key = factsKey(t)
         if (withFacts.containsKey(key) || factsAsked.containsKey(key)) return
         val complete = completeFacts ?: return

@@ -83,4 +83,17 @@ class TitleFactsTest {
         assertEquals(null, whole.imdbRating)
         assertEquals(136315, whole.tmdbId)
     }
+
+    @Test
+    fun aTitleWithItsFactsMayStillLackAStory() {
+        val untold = cinemeta.copy(description = null)
+        assertTrue(TitleFacts.lacksStory(untold))
+        assertTrue(TitleFacts.lacksStory(untold.copy(description = " ")))
+        assertFalse(TitleFacts.lacksStory(cinemeta))
+        // Its facts aren't asked for again for that.
+        assertFalse(TitleFacts.lacks(untold))
+        // Nothing to ask for an episode's id or a service's card.
+        assertFalse(TitleFacts.lacksStory(untold.copy(id = "tt14452776:2:5")))
+        assertFalse(TitleFacts.lacksStory(Title("service:hulu", Kind.MOVIE, "Hulu")))
+    }
 }
