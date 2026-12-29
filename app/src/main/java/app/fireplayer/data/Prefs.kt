@@ -3,6 +3,7 @@ package app.fireplayer.data
 import android.content.Context
 import android.content.SharedPreferences
 import app.fireplayer.profiles.Profiles
+import app.fireplayer.ui.Accent
 
 /**
  * All user settings, stored in one SharedPreferences file ([Settings]: each change is on the disk at once); the keys and
@@ -159,6 +160,11 @@ class Prefs(context: Context) {
     var glassLook: Boolean
         get() = sp.getBoolean("glass_look", false)
         set(v) = sp.edit().putBoolean("glass_look", v).apply()
+
+    /** Settings › Look › Accent color: the app's accent, blue until another is picked. */
+    var accent: Accent
+        get() = accentIn(sp)
+        set(v) = keepAccent(sp, v)
 
     /** How many times a second the glass copies the playing film (Settings, Look, Glass refresh): 2, 4 or 8. */
     var glassRefreshPerSec: Int
@@ -466,6 +472,13 @@ class Prefs(context: Context) {
 
         /** [fasterDownloads] as kept in [settings]: On unless the viewer turned it off. */
         fun fasterDownloadsIn(settings: SharedPreferences): Boolean = settings.getBoolean("faster_downloads", true)
+
+        /** [accent] as kept in [settings]: blue until another is picked. */
+        fun accentIn(settings: SharedPreferences): Accent = Accent.of(settings.getString("accent_color", null))
+
+        internal fun keepAccent(settings: SharedPreferences, accent: Accent) =
+            settings.edit().putString("accent_color", accent.key).apply()
+
         private const val PREVIEWS_OFF_ONCE = "seek_previews_off_once"
 
         /**

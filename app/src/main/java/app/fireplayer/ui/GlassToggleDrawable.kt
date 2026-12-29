@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 
 /**
  * The switch an on/off setting shows with the Glass look, in place of the words "On" and "Off" (iOS style:
- * a blue glowing track when on, a faint one when off, a white knob on that side). Fills its 34 x 20 dp view.
+ * a glowing track in the accent when on, a faint one when off, a white knob on that side). Fills its 34 x 20 dp view.
  *
  * Its view copies the row's state (duplicateParentState): on the white selected row an off track turns dark
  * so it stays visible. The on glow reaches about 8dp past the view, so the row mustn't clip it.
@@ -29,13 +29,16 @@ class GlassToggleDrawable(context: Context, private val on: Boolean) : Drawable(
     private var bakeHeight = -1
     private var plain: Bitmap? = null
     private var onWhite: Bitmap? = null
+    /** The accent its drawings were made with ([Glass.shadeChanges]). */
+    private var shadesFor = Glass.shadeChanges
 
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.width() <= 0 || b.height() <= 0) return
-        if (b.width() != bakeWidth || b.height() != bakeHeight) {
+        if (b.width() != bakeWidth || b.height() != bakeHeight || shadesFor != Glass.shadeChanges) {
             bakeWidth = b.width()
             bakeHeight = b.height()
+            shadesFor = Glass.shadeChanges
             plain = null
             onWhite = null
         }

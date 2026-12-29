@@ -85,8 +85,9 @@ class SettingsCategoryTest {
             "Recent channels on Home, Movies and TV Shows",
             // Settings › Rows: the order of Home's streaming services, and the rail's service shortcuts.
             "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut",
-            // Look: the three glasses, each a dropdown of its Tint and Dimness, the row that keeps their changes, and
-            // the row that puts them back.
+            // Look: the app's accent colour (blue, or another), and the three glasses, each a dropdown of its Tint and
+            // Dimness, the row that keeps their changes, and the row that puts them back.
+            "Accent color",
             "App glass", "Rail, cards & header", "Playback glass", "Save", "Reset to defaults",
             // Profiles: the profile to start with, and the profiles themselves.
             "Start with", "Manage profiles",
@@ -112,6 +113,7 @@ class SettingsCategoryTest {
         assertEquals(SettingsCategory.REMOTE, where("Hold to speed up"))
         assertEquals(SettingsCategory.ACCOUNTS, where("TMDB API key"))
         assertEquals(SettingsCategory.LOOK, where("Info pods"))
+        assertEquals(SettingsCategory.LOOK, where("Accent color"))
         assertEquals(SettingsCategory.LOOK, where("App glass"))
         assertEquals(SettingsCategory.LOOK, where("Rail, cards & header"))
         assertEquals(SettingsCategory.LOOK, where("Playback glass"))

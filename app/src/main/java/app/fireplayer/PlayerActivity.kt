@@ -5,6 +5,7 @@ import android.widget.FrameLayout
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -160,6 +161,8 @@ import app.fireplayer.subs.SubtitlePresets
 import app.fireplayer.subs.SubtitleStyler
 import app.fireplayer.subs.PictureLines
 import app.fireplayer.subs.placedLikePicture
+import app.fireplayer.ui.Accent
+import app.fireplayer.ui.AccentLook
 import app.fireplayer.ui.BarWatch
 import app.fireplayer.ui.CountdownPill
 import app.fireplayer.player.SkipTimes
@@ -707,8 +710,10 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         // Usually answered in a tenth of a second, before the player is built.
         DecoderCheck.ask()
-        setContentView(R.layout.activity_player)
         prefs = Prefs(this)
+        // The accent (Settings, Look), before the first view takes its colours.
+        AccentLook.start(this, prefs.accent)
+        setContentView(R.layout.activity_player)
         dimmer = Dimmer(this)
         presets = SubtitlePresets(prefs)
         styler = SubtitleStyler(this)
@@ -791,6 +796,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         GlassShades(this).apply()
         applyLook()
         settingsPanels.onLookChanged = { applyLook() }
+        settingsPanels.onAccentChanged = { applyAccent() }
         settingsPanels.onChipsChanged = { updateChips() }
         // Switched in the menu's App section: the rows and pods follow at once; the film plays on untouched.
         settingsPanels.onModeChanged = { applyMode() }
@@ -4374,6 +4380,15 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         previewNote.setBackgroundResource(Glass.previewNote)
     }
 
+    /** Another accent (Settings, Look, Accent color): what's on screen takes it at once; the film plays on untouched. */
+    private fun applyAccent() = AccentLook.change(this) {
+        applyLook()
+        // The two whose colour comes with the layout.
+        buffering.indeterminateTintList = ColorStateList.valueOf(Accent.shades.ink)
+        findViewById<ImageView>(R.id.skip_note_icon).imageTintList = ColorStateList.valueOf(Accent.shades.headingIcon)
+        episodesSheet.accentChanged()
+    }
+
     /** Which parts of the overlay show: everything, just the time bar while seeking, or nothing. */
     private fun updateOverlay() {
         val bottomVisible = controlsShown || seeking || notice
@@ -7678,7 +7693,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             view(picture, top = 2, bottom = 10)
         }
         val heading = android.text.SpannableStringBuilder(ep.numbers).apply {
-            setSpan(android.text.style.ForegroundColorSpan(ContextCompat.getColor(this@PlayerActivity, R.color.badge_on)), 0, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(Accent.shades.on), 0, length, 0)
             if (ep.name.isNotEmpty()) append(DetailsLook.SEP).append(ep.name)
         }
         // In the Details windows' title, line and story type ([DetailsLook]).
@@ -7697,7 +7712,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     }
 
     /**
-     * An episode as a card: its picture on the left; beside it "S2 E4" in blue and its name in bold, the date and
+     * An episode as a card: its picture on the left; beside it "S2 E4" in the accent and its name in bold, the date and
      * length, and the start of its story. Fix match and Show details use the same card. [selectable]: one that can be
      * selected ([SidePanel.cardRow]), whose words turn dark on the white selected look as a row's do.
      */
@@ -7712,10 +7727,9 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         app.fireplayer.ui.ImageLoader.load(image, picture, dp(240))
         val title = android.text.SpannableStringBuilder(label).apply {
-            // A selectable card's numbers take its state: a deeper blue on the white selected look.
-            setSpan(if (selectable) android.text.style.TextAppearanceSpan(null, 0, 0,
-                ContextCompat.getColorStateList(this@PlayerActivity, R.color.sel_episode_numbers), null)
-            else android.text.style.ForegroundColorSpan(ContextCompat.getColor(this@PlayerActivity, R.color.badge_on)), 0, length, 0)
+            // A selectable card's numbers take its state: deeper on the white selected look.
+            setSpan(if (selectable) android.text.style.TextAppearanceSpan(null, 0, 0, AccentLook.on(this@PlayerActivity), null)
+            else android.text.style.ForegroundColorSpan(Accent.shades.on), 0, length, 0)
             if (name.isNotEmpty()) {
                 append(" · ")
                 val start = length
@@ -7726,8 +7740,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
         // A selectable card's words follow its state as a row's do (dark on the white selected look); the date stays
         // fainter than the rest by the rows' own measure.
-        val side = (if (selectable) app.fireplayer.ui.RowLayout(this, ContextCompat.getColorStateList(this, R.color.sel_text_row))
-            .apply { isDuplicateParentStateEnabled = true } else LinearLayout(this)).apply {
+        val side = (if (selectable) app.fireplayer.ui.RowLayout(this).apply { isDuplicateParentStateEnabled = true }
+        else LinearLayout(this)).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@PlayerActivity).apply {
                 // Before it's added, so the numbers' colour follows the card's state.

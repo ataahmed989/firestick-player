@@ -50,6 +50,8 @@ import app.fireplayer.shell.WallpaperView
 import app.fireplayer.subs.SubtitlePresets
 import app.fireplayer.subs.SubtitleStyler
 import app.fireplayer.titles.TitleService
+import app.fireplayer.ui.Accent
+import app.fireplayer.ui.AccentLook
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ModeRules
@@ -137,6 +139,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private lateinit var settingsPip: SettingsPip
     private var consumeBackUp = false
     private var lookOn = false
+    /** The accent this screen has ([applyAccent]). */
+    private var accentOn = Accent.now
     /** The user's glass (Settings › Look) this screen was last drawn with ([Glass.shadeChanges]). */
     private var shadesSeen = 0
     private var videoTarget: RectF? = null
@@ -178,6 +182,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         val prefs = Prefs(this)
         pagesHadKey = prefs.keys.isSet(KeyStore.Key.TMDB)
         Glass.on = prefs.glassLook
+        // Settings › Look › Accent color, before the first view takes its colours.
+        AccentLook.start(this, prefs.accent)
         // Settings › Look's three glasses (App glass, Rail, cards & header, Playback glass).
         GlassShades(this).apply()
         shadesSeen = Glass.shadeChanges
@@ -289,8 +295,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         player.addListener(videoSizeListener)
 
         lookOn = Glass.on
+        accentOn = Accent.now
         clipForLook()
         settingsPanels.onLookChanged = { applyLook() }
+        settingsPanels.onAccentChanged = { applyAccent() }
         // Settings › Rows › Service shortcuts: the rail follows at once.
         settingsPanels.onRailServicesChanged = { showRailServices() }
         // Subtitle style changed in a settings window: the live captions follow at once, as the film player's do.
@@ -1011,9 +1019,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             shadesSeen = Glass.shadeChanges
             Glass.redraw(window.decorView)
         }
-        if (lookOn == Glass.on) return
-        // The look was switched in the player while this screen was behind it.
-        applyLook()
+        // The look or the accent was switched in the player while this screen was behind it.
+        if (accentOn != Accent.now) applyAccent() else if (lookOn != Glass.on) applyLook() else return
         if (panel.isOpen) {
             Glass.overlay(panel.root, Glass.Kind.PANEL)
             panel.refresh()
@@ -1810,6 +1817,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         val film = filmOn
         filmOn = false
         for (row in settingsRows) (row as? PageRow)?.applyLook()
+        if (::settingsPip.isInitialized) settingsPip.box.applyLook()
         rail.applyLook()
         filmOn = film && Glass.on
         live.applyLook()
@@ -1824,6 +1832,12 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             live.root.animate().cancel()
             live.root.alpha = 1f
         }
+    }
+
+    /** Another accent is in use (Settings › Look › Accent color): this screen takes it, as it takes a look. */
+    private fun applyAccent() = AccentLook.change(this) {
+        accentOn = Accent.now
+        applyLook()
     }
 
     /** The glass settings window's shadow falls outside it, which this screen would otherwise cut off. */

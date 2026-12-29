@@ -53,7 +53,7 @@ class PhoneUpload(
         var dialog: FireDialog.Popup? = null
         val text = ContextCompat.getColor(activity, R.color.text)
         val muted = ContextCompat.getColor(activity, R.color.text_muted)
-        val accent = ContextCompat.getColor(activity, R.color.accent)
+        val accent = Accent.shades.ink
         fun label(value: String, size: Float, color: Int, font: Int) = TextView(activity).apply {
             this.text = value
             setTextColor(color)

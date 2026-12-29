@@ -130,10 +130,10 @@ object ListMath {
     }
 }
 
-/** A section's heading ([SidePanel.header]): small caps with a light blue line icon before it. */
+/** A section's heading ([SidePanel.header]): small caps with a line icon before it, light in the accent. */
 internal class HeadingLine(context: Context, rows: Rows) : LinearLayout(context) {
     private val iconView = ImageView(context).apply {
-        imageTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.heading_icon))
+        imageTintList = ColorStateList.valueOf(Accent.shades.headingIcon)
     }
     private val textView = TextView(context).apply {
         // The same caps as the Details windows' headings.
@@ -158,9 +158,9 @@ internal class HeadingLine(context: Context, rows: Rows) : LinearLayout(context)
     }
 }
 
-/** A note under the rows ([SidePanel.message]); [accent] makes it blue. */
+/** A note under the rows ([SidePanel.message]); [accent]: in the accent. */
 internal fun noteText(context: Context, rows: Rows, accent: Boolean = false): TextView = TextView(context).apply {
-    setTextColor(ContextCompat.getColor(context, if (accent) R.color.accent else R.color.text_muted))
+    setTextColor(if (accent) Accent.shades.ink else ContextCompat.getColor(context, R.color.text_muted))
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
     setLineSpacing(2f * rows.density, 1f)
 }
@@ -533,7 +533,7 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
      */
     private fun fillTwoLines(row: LinearLayout, e: ListEntry): TextView {
         val label = rows.text(e.label)
-        val column = RowLayout(activity, rows.textColors).apply {
+        val column = RowLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isDuplicateParentStateEnabled = true
             addView(label)

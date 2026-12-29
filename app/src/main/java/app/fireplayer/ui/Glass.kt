@@ -45,7 +45,7 @@ object Glass {
     @Volatile var playbackShade: GlassStyle.Shade = GlassStyle.PLAYBACK_SHADE
         private set
 
-    /** Counts the changes to the three: glass drawn before one draws its colour layer again, once. */
+    /** Counts the changes to the three, and to the accent: glass drawn before one is drawn again with it, once. */
     @Volatile var shadeChanges = 0
         private set
 
@@ -61,6 +61,31 @@ object Glass {
         shadeChanges++
         GlassBakes.dropStale()
         return true
+    }
+
+    /**
+     * The accent colour changed ([Accent.use]): the drawings that have the one before in them go (the selected look's,
+     * the switches': [GlassBakes.dropStale]), and glass on screen takes the new ones as it's next drawn ([redraw]).
+     */
+    fun accentChanged() {
+        shadeChanges++
+        GlassBakes.dropStale()
+    }
+
+    /** Whether surfaces are being made again for a new accent ([madeAgain]). Main thread. */
+    private var again = false
+
+    /**
+     * Runs [block], a screen's look applied again, for a new accent: the classic surfaces it asks for are made afresh.
+     * (Android leaves a view as it is when it's given the drawable file it has already, and that one has the old accent.)
+     */
+    fun madeAgain(block: () -> Unit) {
+        again = true
+        try { block() } finally { again = false }
+    }
+
+    private fun classicOn(view: View, res: Int) {
+        if (again) view.background = view.context.getDrawable(res) else view.setBackgroundResource(res)
     }
 
     /**
@@ -109,7 +134,7 @@ object Glass {
         val t = view.paddingTop
         val r = view.paddingRight
         val b = view.paddingBottom
-        if (on) view.background = drawable(view.context, kind) else view.setBackgroundResource(classic)
+        if (on) view.background = drawable(view.context, kind) else classicOn(view, classic)
         view.setPadding(l, t, r, b)
     }
 
@@ -182,7 +207,7 @@ object Glass {
         val t = view.paddingTop
         val r = view.paddingRight
         val b = view.paddingBottom
-        if (on) view.background = matteDrawable(view.context, kind) else view.setBackgroundResource(classic)
+        if (on) view.background = matteDrawable(view.context, kind) else classicOn(view, classic)
         view.setPadding(l, t, r, b)
     }
 
@@ -212,7 +237,7 @@ object Glass {
         val t = view.paddingTop
         val r = view.paddingRight
         val b = view.paddingBottom
-        if (on) view.background = overlayDrawable(view.context, kind) else view.setBackgroundResource(classic)
+        if (on) view.background = overlayDrawable(view.context, kind) else classicOn(view, classic)
         view.setPadding(l, t, r, b)
     }
 

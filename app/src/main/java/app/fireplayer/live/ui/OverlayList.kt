@@ -460,7 +460,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         val k = rows[r]
         val head = k == OverlayRules.Row.HEAD_OPEN || k == OverlayRules.Row.HEAD_FOLDED
         val onPill = active && r == focus
-        val color = if (onPill) t.textDark else if (r == mark || (head && r == markHead)) t.accent else t.text
+        val color = if (onPill) t.textDark else if (r == mark || (head && r == markHead)) t.accentInk else t.text
         val cy = top + rowH / 2
         if (head) {
             // The arrow before a heading's name (All playlists, a playlist): down while it's open, right while folded.
@@ -513,7 +513,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         var nameEnd = nx + ownRoom
         if (r != marqueeRow) {
             namePaint.typeface = t.regular
-            namePaint.color = if (onPill) t.textDark else if (playing) t.accent else t.text
+            namePaint.color = if (onPill) t.textDark else if (playing) t.accentInk else t.text
             val name = names[r] ?: TextUtils.ellipsize(ch.name, namePaint, ownRoom, TextUtils.TruncateAt.END)
                 .also { names[r] = it; nameW[r] = namePaint.measureText(it, 0, it.length) }
             canvas.drawText(name, 0, name.length, nx, baseline(nameCy, namePaint), namePaint)
@@ -525,7 +525,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
             val s = t.dpf(5f)
             marker.reset()
             marker.moveTo(mx, nameCy - s); marker.lineTo(mx + s * 1.6f, nameCy); marker.lineTo(mx, nameCy + s); marker.close()
-            fill.color = t.accent
+            fill.color = if (onPill) t.accentOnLight else t.accentInk
             canvas.drawPath(marker, fill)
         }
 
@@ -550,7 +550,7 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
             fill.color = if (onPill) LiveWidths.OV_TRACK_ON_PILL else LiveWidths.OV_TRACK
             canvas.drawRoundRect(rect, progressH / 2, progressH / 2, fill)
             rect.right = nx + maxOf(room * OverlayRules.progress(p.start, p.stop, now), progressH)
-            fill.color = t.accent
+            fill.color = if (onPill) t.accentOnLight else t.accentBright
             canvas.drawRoundRect(rect, progressH / 2, progressH / 2, fill)
         }
     }
@@ -561,11 +561,11 @@ internal class OverlayList(context: Context, private val t: Tokens, val kind: Ki
         val x = rowX()
         val past = p.stop <= now
         val color = when {
-            r == mark -> t.accent
+            r == mark -> t.accentInk
             past -> LiveWidths.OV_TEXT_DIM
             else -> t.text
         }
-        subPaint.color = if (r == mark) t.accent else if (past) LiveWidths.OV_TEXT_DIM else t.textMuted
+        subPaint.color = if (r == mark) t.accentInk else if (past) LiveWidths.OV_TEXT_DIM else t.textMuted
         canvas.drawText(times[r], x, baseline(cy, subPaint), subPaint)
         namePaint.typeface = if (r == mark) t.semibold else t.regular
         namePaint.color = color

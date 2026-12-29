@@ -16,7 +16,7 @@ import android.widget.TextView
  * grey and see-through otherwise. With [counting], the pale button fills with white from the left as the countdown
  * runs to 1, which is when the next episode starts (or Exit leaves). With the glass look, a counting button stays
  * clear glass and fills with the glossy white of a selected glass button, its words dark over the white and white
- * over the glass, with the blue ring while it's selected.
+ * over the glass, with the selected look's ring while it's selected.
  */
 class CountdownPill @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : TextView(context, attrs) {
 
@@ -77,6 +77,8 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
     private val focusLook = FocusLook.Painter(context)
     private var glassFill: LinearGradient? = null
     private var glassFillHeight = -1
+    /** The accent [glassFill] was made in. */
+    private var glassFillIn = Accent.now
     private var iconDark: Boolean? = null
 
     init {
@@ -87,8 +89,8 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
     }
 
     /**
-     * Counting on glass, the glass under the fill stays clear (its own selected white would hide the fill); the blue
-     * ring drawn here shows it's selected.
+     * Counting on glass, the glass under the fill stays clear (its own selected white would hide the fill); the ring
+     * drawn here shows it's selected.
      */
     override fun onCreateDrawableState(extraSpace: Int): IntArray {
         val state = super.onCreateDrawableState(extraSpace)
@@ -143,7 +145,7 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         val corner = if (pod) height / 2f else radius
         paint.color = when {
-            (isFocused || chosen) && !counting -> FOCUS_FILL
+            (isFocused || chosen) && !counting -> Accent.shades.focusFill
             counting -> PALE_COUNTING
             else -> PALE
         }
@@ -177,9 +179,11 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         val progress = countdown?.invoke()?.coerceIn(0f, 1f) ?: 0f
         val edge = width * progress
         if (progress > 0f) {
-            if (glassFill == null || glassFillHeight != height) {
+            if (glassFill == null || glassFillHeight != height || glassFillIn != Accent.now) {
                 glassFillHeight = height
-                glassFill = LinearGradient(0f, 0f, 0f, height.toFloat(), GLOSS, GLOSS_STOPS, Shader.TileMode.CLAMP)
+                glassFillIn = Accent.now
+                val gloss = intArrayOf(GLOSS_TOP, Accent.shades.glossMiddle, Accent.shades.glossFoot)
+                glassFill = LinearGradient(0f, 0f, 0f, height.toFloat(), gloss, GLOSS_STOPS, Shader.TileMode.CLAMP)
             }
             paint.shader = glassFill
             shape.reset()
@@ -196,11 +200,11 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
             val band = FocusLook.BAND_DP * density
             val mid = ring + band / 2
             ringPaint.strokeWidth = band
-            ringPaint.color = BAND
+            ringPaint.color = Accent.shades.focusBand
             rect.set(mid, mid, width - mid, height - mid)
             canvas.drawRoundRect(rect, (corner - mid).coerceAtLeast(0f), (corner - mid).coerceAtLeast(0f), ringPaint)
             ringPaint.strokeWidth = ring
-            ringPaint.color = RIM
+            ringPaint.color = Accent.shades.focusRim
             rect.set(ring / 2, ring / 2, width - ring / 2, height - ring / 2)
             canvas.drawRoundRect(rect, corner - ring / 2, corner - ring / 2, ringPaint)
         }
@@ -236,12 +240,8 @@ class CountdownPill @JvmOverloads constructor(context: Context, attrs: Attribute
         // Light enough for the dark text, see-through enough to show the white filling it.
         const val PALE_COUNTING = 0xB3A6A6A6.toInt()
         const val DARK = 0xFF141414.toInt()
-        // Icy Mist + Sky Rim (R.color.focus_fill, focus_rim, focus_band): the chosen pill, the selected one's rim and band.
-        const val FOCUS_FILL = 0xFFDFEBFA.toInt()
-        const val RIM = 0xFF86B8EC.toInt()
-        const val BAND = 0xFF1B2F4B.toInt()
-        // The glossy white of a selected glass button, top to bottom.
-        val GLOSS = intArrayOf(0xFAFFFFFF.toInt(), 0xF0F2F5FF.toInt(), 0xE6DCE6FF.toInt())
+        // The glossy white of a selected glass button, top to bottom (its middle and foot are the accent's).
+        const val GLOSS_TOP = 0xFAFFFFFF.toInt()
         val GLOSS_STOPS = floatArrayOf(0f, 0.55f, 1f)
     }
 }

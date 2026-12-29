@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The accent colours (Settings › Look › Accent color): the few shades that layouts and drawable files name, by attribute.
+    The app's theme has the blue's; another accent's style is laid over it (app.fireplayer.ui.AccentLook). The accents and
+    all their shades are in app.fireplayer.ui.Accent, which these must match (AccentTest).
+-->
+<resources>
+    <!-- The selected look: the pale rim, the dark band inside it, the mist and its bright edge (FocusLook). -->
+    <attr name="focusRim" format="color" />
+    <attr name="focusBand" format="color" />
+    <attr name="focusFill" format="color" />
+    <attr name="focusShine" format="color" />
+    <!-- A heading's icon. -->
+    <attr name="headingIcon" format="color" />
+
+    <!-- Back to the blue on a screen that has another accent's laid over it. -->
+    <style name="Accent.Blue" parent="">
+        <item name="colorAccent">@color/accent</item>
+        <item name="focusRim">@color/focus_rim</item>
+        <item name="focusBand">@color/focus_band</item>
+        <item name="focusFill">@color/focus_fill</item>
+        <item name="focusShine">@color/focus_shine</item>
+        <item name="headingIcon">@color/heading_icon</item>
+    </style>
+
+    <style name="Accent.Teal" parent="">
+        <item name="colorAccent">#FF00A295</item>
+        <item name="focusRim">#FF8ABDB6</item>
+        <item name="focusBand">#FF183330</item>
+        <item name="focusFill">#FFDFEDEA</item>
+        <item name="focusShine">#FFF4FAF9</item>
+        <item name="headingIcon">#FF97CCC4</item>
+    </style>
+
+    <style name="Accent.Green" parent="">
+        <item name="colorAccent">#FF1EA652</item>
+        <item name="focusRim">#FF8CC096</item>
+        <item name="focusBand">#FF193420</item>
+        <item name="focusFill">#FFE0EDE2</item>
+        <item name="focusShine">#FFF4FAF5</item>
+        <item name="headingIcon">#FF99CFA4</item>
+    </style>
+
+    <style name="Accent.Orange" parent="">
+        <item name="colorAccent">#FFE87000</item>
+        <item name="focusRim">#FFE6AA87</item>
+        <item name="focusBand">#FF472917</item>
+        <item name="focusFill">#FFF8E8DE</item>
+        <item name="focusShine">#FFFEF7F4</item>
+        <item name="headingIcon">#FFF5B691</item>
+    </style>
+
+    <style name="Accent.Red" parent="">
+        <item name="colorAccent">#FFFF4B47</item>
+        <item name="focusRim">#FFF49D94</item>
+        <item name="focusBand">#FF4D221F</item>
+        <item name="focusFill">#FFFDE4E1</item>
+        <item name="focusShine">#FFFFF7F6</item>
+        <item name="headingIcon">#FFFFACA3</item>
+    </style>
+
+    <style name="Accent.Pink" parent="">
+        <item name="colorAccent">#FFF5478F</item>
+        <item name="focusRim">#FFEF9AB4</item>
+        <item name="focusBand">#FF4B212F</item>
+        <item name="focusFill">#FFFCE4EA</item>
+        <item name="focusShine">#FFFFF6F8</item>
+        <item name="headingIcon">#FFFFA6C2</item>
+    </style>
+
+    <style name="Accent.Purple" parent="">
+        <item name="colorAccent">#FFA06CFF</item>
+        <item name="focusRim">#FFBBA7EE</item>
+        <item name="focusBand">#FF33284B</item>
+        <item name="focusFill">#FFEBE7FA</item>
+        <item name="focusShine">#FFF9F7FF</item>
+        <item name="headingIcon">#FFC9B4FF</item>
+    </style>
+
+    <style name="Accent.Gray" parent="">
+        <item name="colorAccent">#FFB4BBC6</item>
+        <item name="focusRim">#FFB1B5BA</item>
+        <item name="focusBand">#FF2E2F32</item>
+        <item name="focusFill">#FFE9EAEC</item>
+        <item name="focusShine">#FFF8F8F9</item>
+        <item name="headingIcon">#FFBFC2C8</item>
+    </style>
+</resources>

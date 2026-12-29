@@ -501,8 +501,6 @@ class LivePage(private val activity: Activity, private val host: Host) {
             text = "Add a playlist"
             isFocusable = true
             setPadding(t.dp(22), t.dp(10), t.dp(22), t.dp(10))
-            setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(t.accent, t.text)))
-            Glass.background(this, Glass.Kind.PILL)
             setOnClickListener { host.openPlaylists() }
         }
         empty.addView(emptyText)
@@ -647,7 +645,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = t.dp(top) }
     private fun wide(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = t.dp(top) }
 
-    /** Panels get the look's surface (glass over the blurred wallpaper, or the original dark panel). */
+    /** Panels get the look's surface (glass over the blurred wallpaper, or the original dark panel), in the accent in use. */
     fun applyLook() {
         // The guide's glass blurs the wallpaper and is never dimmed: it's made with the film off, even when the look
         // changes while the full-screen controls are up; the controls are then made again over the film.
@@ -662,7 +660,11 @@ class LivePage(private val activity: Activity, private val host: Host) {
         columnRule.layoutParams?.let { if (it.width != ruleW) { it.width = ruleW; columnRule.requestLayout() } }
         Glass.overlay(notice, Glass.Kind.POPUP)
         Glass.background(emptyButton, Glass.Kind.PILL)
+        emptyButton.setTextColor(
+            android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(t.accentOnLight, t.text)),
+        )
         popup.applyLook()
+        sidebar.applyLook()
         guide.glass = Glass.on
         // Its tile is the look's (glass tile or classic plate): drawn again.
         detailLogo.invalidate()
@@ -2816,14 +2818,14 @@ class ProgressLine(context: Context, private val t: Tokens) : View(context) {
     override fun hasOverlappingRendering() = false
 
     override fun onDraw(canvas: android.graphics.Canvas) {
-        // A blue bar on a light track (the concepts).
+        // A bar in the accent on a light track (the concepts).
         val h = t.dpf(5f)
         val cy = height / 2f
         r.set(0f, cy - h / 2, width.toFloat(), cy + h / 2)
         p.color = 0x66FFFFFF
         canvas.drawRoundRect(r, h / 2, h / 2, p)
         r.right = (width * fraction).coerceAtLeast(h)
-        p.color = t.accent
+        p.color = t.accentBright
         canvas.drawRoundRect(r, h / 2, h / 2, p)
     }
 }

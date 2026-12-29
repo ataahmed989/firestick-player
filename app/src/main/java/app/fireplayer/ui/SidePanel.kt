@@ -845,14 +845,14 @@ class SidePanel(private val activity: Activity) {
         onClick: () -> Unit,
     ): View {
         val row = rows.base()
-        // Blue while it's the one in use, like the current choice elsewhere.
+        // In the accent while it's the one in use, like the current choice elsewhere.
         row.isSelected = selected
         row.setPadding(rows.dp(if (withPoster) 10 else 16), rows.dp(if (withPoster) 10 else 10), rows.dp(16), rows.dp(if (withPoster) 10 else 10))
         // A TMDB result: its cover on the left, its corners following the row's own, so it stays inside the selected one.
         if (withPoster) row.addView(cover(poster, 36, 54, 8), LinearLayout.LayoutParams(rows.dp(36), rows.dp(54)).apply {
             marginEnd = rows.dp(12)
         })
-        val column = RowLayout(activity, rows.textColors).apply {
+        val column = RowLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             // Takes the row's state, so its texts are recoloured with it.
             isDuplicateParentStateEnabled = true
@@ -914,14 +914,14 @@ class SidePanel(private val activity: Activity) {
      */
     fun actionRow(label: String, note: String?, badge: String, style: Rows.Badge, onClick: () -> Unit): View {
         val row = rows.base()
-        // Selected, it doesn't turn white, so its blue or gray pill and its words stay as they are: with the glass look
-        // it stays glass, dimmed, with a blue outline; without it, a dark fill with a blue outline.
+        // Selected, it doesn't turn white, so its accent or gray pill and its words stay as they are: with the glass look
+        // it stays glass, dimmed, with an outline in the accent; without it, a dark fill with that outline.
         val d = rows.density
         val focused = intArrayOf(android.R.attr.state_focused)
         val outline = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = 9 * d
             setColor(ContextCompat.getColor(activity, if (Glass.on) R.color.action_focus_dim else R.color.action_focus_fill))
-            setStroke(rows.dp(2), ContextCompat.getColor(activity, R.color.accent))
+            setStroke(rows.dp(2), Accent.shades.bright)
         }
         val plain = row.background
         row.background = if (Glass.on && plain != null) {
@@ -973,7 +973,7 @@ class SidePanel(private val activity: Activity) {
         val row = rows.base()
         row.isSelected = playing
         row.setPadding(rows.dp(16), rows.dp(9), rows.dp(14), rows.dp(9))
-        val column = RowLayout(activity, rows.textColors).apply {
+        val column = RowLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isDuplicateParentStateEnabled = true
             addView(rows.text(title).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f) })
@@ -1140,7 +1140,7 @@ class SidePanel(private val activity: Activity) {
                 text = s.value
                 gravity = Gravity.CENTER
                 typeface = ResourcesCompat.getFont(activity, R.font.figtree_700)
-                setTextColor(ContextCompat.getColor(activity, R.color.step_value))
+                setTextColor(Accent.shades.step)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             }, LinearLayout.LayoutParams(rows.dp(44), ViewGroup.LayoutParams.WRAP_CONTENT))
             pair.addView(button("›") { s.onStep(1) }, LinearLayout.LayoutParams(rows.dp(30), rows.dp(30)))
@@ -1245,7 +1245,8 @@ class SidePanel(private val activity: Activity) {
     /**
      * A setting with several values: shows the current one and opens a small picker window. [alsoChecked] is ticked
      * there too: what the current value stands for (Auto's own pick). [valueText] is the value as the row shows it,
-     * shorter than its name in the picker when that wouldn't fit the row.
+     * shorter than its name in the picker when that wouldn't fit the row. [dots]: the values are colours, each shown in a
+     * dot before its name in the picker.
      */
     fun choice(
         label: String,
@@ -1253,12 +1254,13 @@ class SidePanel(private val activity: Activity) {
         selected: Int,
         alsoChecked: Int? = null,
         valueText: String? = null,
+        dots: List<Int>? = null,
         onPick: (Int) -> Unit,
     ): View {
         // Always the value in words, even "Off" (no subtitle language): this row opens a picker, it isn't a switch.
         val row = rows.build(label, valueText ?: options.getOrNull(selected) ?: "", null, asSwitch = false)
         row.setOnClickListener {
-            FireDialog.choose(activity, label, options, selected, besidePanel = true, alsoChecked = alsoChecked) { index ->
+            FireDialog.choose(activity, label, options, selected, besidePanel = true, alsoChecked = alsoChecked, dots = dots) { index ->
                 if (index != selected) onPick(index)
                 refresh()
             }
@@ -1276,7 +1278,7 @@ class SidePanel(private val activity: Activity) {
      * again once the arrow is let go, for rows the change adds or takes away (Auto sync's, after a subtitle delay).
      */
     fun stepper(label: String, value: () -> String, redrawOnRelease: Boolean = false, onStep: (direction: Int) -> Unit): View {
-        // The value and its arrows in blue, like the other values that can be changed right here.
+        // The value and its arrows in the accent, like the other values that can be changed right here.
         val row = rows.build(label, stepText(value()), null, valueColors = rows.stepColors)
         val shown = row.getChildAt(row.childCount - 1) as TextView
         liveValues += {

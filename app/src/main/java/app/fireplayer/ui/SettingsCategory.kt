@@ -60,7 +60,7 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     LOOK(
         "Look",
         R.drawable.ic_head_look,
-        listOf("Glass look", "Glass refresh", "Info pods", "App glass", "Rail, cards & header", "Playback glass", "Save", "Reset to defaults"),
+        listOf("Glass look", "Glass refresh", "Info pods", Accent.LABEL, "App glass", "Rail, cards & header", "Playback glass", "Save", "Reset to defaults"),
     ),
     ACCOUNTS(
         "Accounts & services",

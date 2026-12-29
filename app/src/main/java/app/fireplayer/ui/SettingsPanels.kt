@@ -98,6 +98,8 @@ class SettingsPanels(
 
     /** Called when the glass look is turned on or off, so the screen behind can restyle its buttons. */
     var onLookChanged: () -> Unit = {}
+    /** Another accent was picked: the screen behind takes it ([AccentLook.change]). */
+    var onAccentChanged: () -> Unit = {}
     /** Which info pods show above the time bar was changed. */
     var onChipsChanged: () -> Unit = {}
     /**
@@ -384,6 +386,11 @@ class SettingsPanels(
                     refresh()
                 }.asSubRow()
             }
+        }
+        // Applied at once, to this window too (made again after a pick).
+        choice(Accent.LABEL, Accent.entries.map { it.label }, prefs.accent.ordinal, dots = Accent.entries.map { it.main }) {
+            prefs.accent = Accent.entries[it]
+            if (AccentLook.use(prefs.accent)) onAccentChanged()
         }
         glassRows(this)
     }

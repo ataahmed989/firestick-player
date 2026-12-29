@@ -757,7 +757,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         val name = col.fullName(row)
         col.nameBox(row, box)
         val scrolls = marqueeLine.start(
-            name, col.namePaint.textSize, col.nameFace(row), t.accent,
+            name, col.namePaint.textSize, col.nameFace(row), t.accentOnLight,
             col.left + col.translationX + box.left, col.top + col.translationY + box.top, box.width(), box.height(),
         )
         if (!scrolls) return

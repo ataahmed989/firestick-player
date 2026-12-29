@@ -1,3 +1,8 @@
+Accent color
+- Settings › Look has a new Accent color: Blue, Teal, Green, Orange, Red, Pink, Purple or Gray.
+- Badges, switches, progress bars and everything else that was blue follow it, and what's selected has a paler shade of it.
+- Status pods (Active, Not set, 2 of 5 shown) stand out more on the selected row.
+---
 Trailer button
 - Where a title page has no Trailer button, Right from My List goes to More again.
 ---

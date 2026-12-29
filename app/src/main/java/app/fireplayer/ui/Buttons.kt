@@ -89,9 +89,8 @@ object Buttons {
     fun buttonColors(context: Context): ColorStateList =
         requireNotNull(ContextCompat.getColorStateList(context, R.color.sel_live_button))
 
-    /** An on/off button's: blue while on (selected) too, like Live TV's favourite star. */
-    fun toggleColors(context: Context): ColorStateList =
-        requireNotNull(ContextCompat.getColorStateList(context, R.color.sel_toggle_button))
+    /** An on/off button's: the accent while on (selected) too, like Live TV's favourite star. */
+    fun toggleColors(context: Context): ColorStateList = AccentLook.chosen(context)
 
     /**
      * A plain pill of words ("Try again"): [Glass.Kind.PILL] (set by [applyLook]), blue words when focused, padded
@@ -148,7 +147,7 @@ object Buttons {
             }
 
         private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent }
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val line = RectF()
         // Made only for a pill that can be the main action.
         private val primaryFill = if (spec.primary) Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PRIMARY_FILL } else null
@@ -222,6 +221,7 @@ object Buttons {
             canvas.drawRoundRect(line, r, r, trackPaint)
             val f = p.coerceIn(0f, 1f)
             if (f > 0f) {
+                barPaint.color = if (isFocused) t.accentOnLight else t.accentBright
                 line.right = line.left + (line.right - line.left) * f
                 canvas.drawRoundRect(line, r, r, barPaint)
             }
@@ -236,7 +236,7 @@ object Buttons {
     /**
      * A round button and its name under it, shown only while it's focused (Live TV's ButtonLabel): [button] is the
      * focusable circle ([Glass.Kind.CIRCLE]), growing [Tokens.GROW_CIRCLE]; [label] hangs below without widening the
-     * row. [toggle] buttons stay blue while on ([setOn]). A [matte] one is the rail's matte at rest ([Glass.matte]:
+     * row. [toggle] buttons keep the accent while on ([setOn]). A [matte] one is the rail's matte at rest ([Glass.matte]:
      * Search's bin).
      */
     @SuppressLint("ViewConstructor")
@@ -245,14 +245,14 @@ object Buttons {
         t: Tokens,
         sizeDp: Float,
         iconDp: Float,
-        toggle: Boolean = false,
+        private val toggle: Boolean = false,
         private val matte: Boolean = false,
     ) : LinearLayout(context) {
         val button = ImageView(context).apply {
             isFocusable = true
             isClickable = false
             scaleType = ImageView.ScaleType.FIT_CENTER
-            imageTintList = if (toggle) toggleColors(context) else buttonColors(context)
+            if (!toggle) imageTintList = buttonColors(context)
             val pad = t.dp((sizeDp - iconDp) / 2f)
             setPadding(pad, pad, pad, pad)
         }
@@ -282,7 +282,7 @@ object Buttons {
             if (label.text.toString() != name) label.text = name
         }
 
-        /** A toggle's state: blue (selected) while on. */
+        /** A toggle's state: in the accent (selected) while on. */
         fun setOn(on: Boolean) {
             button.isSelected = on
         }
@@ -294,9 +294,11 @@ object Buttons {
         }
 
         /** The pages' round button (banners, title pages): glass, or in the classic look the dark matte at rest. */
-        fun applyLook() =
+        fun applyLook() {
+            if (toggle) button.imageTintList = toggleColors(context)
             if (matte) Glass.matte(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte_solid)
             else Glass.background(button, Glass.Kind.CIRCLE, R.drawable.bg_circle_matte)
+        }
     }
 
     /** A small chip of words beside a line of text (the title page's callout): [Glass.Kind.CHIP], not focusable. */
@@ -329,7 +331,7 @@ object Buttons {
             addState(intArrayOf(android.R.attr.state_selected), GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(ColorUtils.setAlphaComponent(t.accent, selectedAlpha))
-                setStroke(t.dp(selectedRim).coerceAtLeast(2), t.accent)
+                setStroke(t.dp(selectedRim).coerceAtLeast(2), t.accentInk)
             })
             addState(intArrayOf(), GradientDrawable().apply {
                 cornerRadius = radius

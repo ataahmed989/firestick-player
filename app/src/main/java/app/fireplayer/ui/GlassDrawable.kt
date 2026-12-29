@@ -158,7 +158,7 @@ class GlassDrawable(
     private var radius = 0f
     private var bakePlain: Bitmap? = null
     private var bakeFocused: Bitmap? = null
-    /** The user's glass ([Glass.shadeChanges]) its plain drawing was made with: one made before a change goes. */
+    /** The user's glass and accent ([Glass.shadeChanges]) its drawings were made with: those made before a change go. */
     private var shadesFor = Glass.shadeChanges
     private val bakePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val bakeFocusedPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -235,6 +235,7 @@ class GlassDrawable(
         if (shadesFor != Glass.shadeChanges) {
             shadesFor = Glass.shadeChanges
             if (GlassBakes.shaded(style, variant)) bakePlain = null
+            bakeFocused = null
         }
         updateFilters()
         val now = SystemClock.uptimeMillis()
@@ -548,8 +549,9 @@ internal class FocusFade {
  */
 internal object GlassBakes {
 
-    private const val TOGGLE = -1
+    const val TOGGLE = -1
 
+    /** [tint]: the colour in the drawing that a setting can change ([tintOf]). */
     internal data class Key(
         val style: Int, val focused: Boolean, val width: Int, val height: Int, val variant: Int, val density: Float, val tint: Int,
     )
@@ -597,15 +599,19 @@ internal object GlassBakes {
     }
 
     /**
-     * The user's glass was changed (Settings › Look, the players' dimness presets: [Glass.useShades]): the window
-     * drawings made with a colour layer no longer theirs go at once, and only those ([tintOf]); each is made again once,
-     * when next needed. The rest (the rows, the controls, the windows whose glass didn't change) are kept.
+     * The user's glass was changed (Settings › Look, the players' dimness presets: [Glass.useShades]), or the accent
+     * ([Glass.accentChanged]): the drawings made with a colour no longer theirs go at once, and only those ([stale]); each
+     * is made again once, when next needed. The rest (the rows, the windows whose glass didn't change) are kept.
      */
     fun dropStale() {
         val all = cache.snapshot() ?: return
-        for (key in all.keys) {
-            if (key.tint != 0 && key.tint != tintOf(Glass.Kind.entries[key.style], key.variant)) cache.remove(key)
-        }
+        for (key in all.keys) if (stale(key)) cache.remove(key)
+    }
+
+    /** Whether [key]'s drawing has a colour in it that is no longer the one a new drawing would have. */
+    fun stale(key: Key): Boolean = key.tint != 0 && key.tint != when {
+        key.style == TOGGLE || key.focused -> Accent.now.main
+        else -> tintOf(Glass.Kind.entries[key.style], key.variant)
     }
 
     /**
@@ -630,7 +636,8 @@ internal object GlassBakes {
     /** The glass of [kind] at this size: selected ([focused], the same in every style) or plain, as [variant]. */
     fun glass(kind: Glass.Kind, focused: Boolean, w: Int, h: Int, density: Float, variant: Int = FILM): Bitmap {
         val look = if (focused) FILM else variant
-        val tint = if (focused) 0 else tintOf(kind, look)
+        val accent = Accent.now
+        val tint = if (focused) accent.main else tintOf(kind, look)
         val key = Key(kind.ordinal, focused, w, h, look, density, tint)
         cache.get(key)?.let {
             // Baked ahead ([GlassPrebake]) and used now: a real one, kept as any.
@@ -639,7 +646,7 @@ internal object GlassBakes {
         }
         val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
         val started = SystemClock.elapsedRealtime()
-        val bitmap = Perf.trace("glass bake") { Baker(density).glass(kind, focused, w, h, pad, look, tint) }
+        val bitmap = Perf.trace("glass bake") { Baker(density, accent.shades).glass(kind, focused, w, h, pad, look, tint) }
         Perf.log { "glass bake ${kind.name.lowercase()}${if (focused) " focused" else ""} ${lookName(look)} ${w}x$h ${SystemClock.elapsedRealtime() - started} ms" }
         cache.put(key, bitmap)
         return bitmap
@@ -660,22 +667,23 @@ internal object GlassBakes {
     /** A drawing to bake ahead: the very key and drawing [glass] would make for it. */
     internal class Ahead(
         val key: Key, val kind: Glass.Kind, val focused: Boolean, val w: Int, val h: Int, val density: Float,
-        val look: Int, val tint: Int, val pad: Int,
+        val look: Int, val tint: Int, val pad: Int, val shades: Shades,
     )
 
-    /** What [glass] would bake for [kind] at this size, focused or plain in [variant]. Main thread (it reads the tint). */
+    /** What [glass] would bake for [kind] at this size, focused or plain in [variant]. Main thread (it reads the tint and the accent). */
     fun ahead(kind: Glass.Kind, focused: Boolean, w: Int, h: Int, density: Float, variant: Int): Ahead {
         val look = if (focused) FILM else variant
-        val tint = if (focused) 0 else tintOf(kind, look)
+        val accent = Accent.now
+        val tint = if (focused) accent.main else tintOf(kind, look)
         val pad = if (look == EDGE) 0 else pad(kind, focused, density, look == CALM)
-        return Ahead(Key(kind.ordinal, focused, w, h, look, density, tint), kind, focused, w, h, density, look, tint, pad)
+        return Ahead(Key(kind.ordinal, focused, w, h, look, density, tint), kind, focused, w, h, density, look, tint, pad, accent.shades)
     }
 
     /** Whether [a]'s drawing is here already (without counting as a use). Main thread. */
     fun has(a: Ahead): Boolean = cache.snapshot().containsKey(a.key)
 
     /** Bakes [a]'s drawing: any thread (its own [Baker], nothing shared). */
-    fun bakeAhead(a: Ahead): Bitmap = Baker(a.density).glass(a.kind, a.focused, a.w, a.h, a.pad, a.look, a.tint)
+    fun bakeAhead(a: Ahead): Bitmap = Baker(a.density, a.shades).glass(a.kind, a.focused, a.w, a.h, a.pad, a.look, a.tint)
 
     /**
      * Puts [bitmap], baked ahead for [a]: only while its key is still absent, and only if it fits ([aheadFits]). Whether
@@ -741,9 +749,10 @@ internal object GlassBakes {
     fun toggle(on: Boolean, rowFocused: Boolean, w: Int, h: Int, density: Float): Bitmap {
         // An on switch looks the same on the selected row.
         val variant = if (on) 1 else if (rowFocused) 2 else 0
-        val key = Key(TOGGLE, false, w, h, variant, density, 0)
+        val accent = Accent.now
+        val key = Key(TOGGLE, false, w, h, variant, density, accent.main)
         cache.get(key)?.let { return it }
-        val bitmap = Baker(density).toggle(on, rowFocused && !on, w, h, togglePad(density))
+        val bitmap = Baker(density, accent.shades).toggle(on, rowFocused && !on, w, h, togglePad(density))
         cache.put(key, bitmap)
         return bitmap
     }
@@ -765,7 +774,7 @@ internal object GlassBakes {
         return ceil(dp * density).toInt()
     }
 
-    fun togglePad(density: Float): Int = ceil(TOGGLE_GLOW.reach * density).toInt()
+    fun togglePad(density: Float): Int = ceil(Shadow(0, 0f, TOGGLE_GLOW_BLUR).reach * density).toInt()
 
     /** The corner radius of [kind] at this size, px: the shared radii of [GlassStyle], in both styles. */
     fun radius(kind: Glass.Kind, w: Int, h: Int, density: Float): Float {
@@ -832,10 +841,10 @@ private class Shadow(val color: Int, val dy: Float, val sigma: Float) {
 }
 
 /**
- * Draws the glass in software. Blurred layers are drawn at up to a quarter size and enlarged smoothly, so even the
- * full-height settings window takes a few milliseconds.
+ * Draws the glass in software, the selected look and the switches in the accent's [shades]. Blurred layers are drawn at up
+ * to a quarter size and enlarged smoothly, so even the full-height settings window takes a few milliseconds.
  */
-private class Baker(private val density: Float) {
+private class Baker(private val density: Float, private val shades: Shades) {
 
     private fun px(dp: Float) = dp * density
 
@@ -973,18 +982,20 @@ private class Baker(private val density: Float) {
      * bright frosted edge.
      */
     private fun focusedBody(c: Canvas, pad: Int, w: Int, h: Int, body: RectF, r: Float) {
-        fill(c, body, r, FOCUS_BAND)
-        stroke(c, body, r, px(FocusLook.RING_DP), FOCUS_RIM)
+        fill(c, body, r, shades.focusBand)
+        stroke(c, body, r, px(FocusLook.RING_DP), shades.focusRim)
         val mist = RectF()
         if (!FocusLook.mistBox(body, density, mist)) return
         val mr = min(FocusLook.mistRadius(r, density), min(mist.width(), mist.height()) / 2f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = css(160f, mist, FOCUS_BODY, FOCUS_BODY_STOPS)
+        // Near-white ice at the top to a deeper frost at the bottom. Opaque, as the reference photo's: the band under it
+        // never shows through.
+        paint.shader = css(160f, mist, intArrayOf(shades.mistTop, shades.focusFill, shades.mistFoot), FOCUS_BODY_STOPS)
         c.drawRoundRect(mist, mr, mr, paint)
         val lifted = RectF(mist).apply { offset(0f, -px(1.5f)) }
-        innerLayer(c, pad, w, h, mist, mr, intArrayOf(FOCUS_SHADE), lifted, mr, px(2f), reach = 0f)
+        innerLayer(c, pad, w, h, mist, mr, intArrayOf(shades.mistShade), lifted, mr, px(2f), reach = 0f)
         crescent(c, mist, mr, px(1f), FOCUS_HIGHLIGHT)
-        stroke(c, mist, mr, px(FocusLook.SHINE_DP), FOCUS_SHINE)
+        stroke(c, mist, mr, px(FocusLook.SHINE_DP), shades.focusShine)
     }
 
     /**
@@ -1092,7 +1103,7 @@ private class Baker(private val density: Float) {
         c.drawPath(line, paint)
     }
 
-    /** The settings switch: a blue track with a glow when on, a faint one when off; the knob on that side. */
+    /** The settings switch: a track in the accent with a glow when on, a faint one when off; the knob on that side. */
     fun toggle(on: Boolean, rowFocused: Boolean, w: Int, h: Int, pad: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(w + 2 * pad, h + 2 * pad, Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
@@ -1100,16 +1111,17 @@ private class Baker(private val density: Float) {
         val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
         val r = min(w, h) / 2f
         if (on) {
-            outside(c, pad, w, h, rect, r, TOGGLE_GLOW)
+            outside(c, pad, w, h, rect, r, Shadow(shades.glow, 0f, TOGGLE_GLOW_BLUR))
             val track = Paint(Paint.ANTI_ALIAS_FLAG)
-            track.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), TOGGLE_ON, TOGGLE_ON_STOPS, Shader.TileMode.CLAMP)
+            val colors = intArrayOf(shades.trackTop, shades.accent, shades.trackFoot)
+            track.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, TOGGLE_ON_STOPS, Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r, r, track)
             crescent(c, rect, r, px(1f), TOGGLE_ON_SHADE)
         } else {
-            // On the white selected row a white track would vanish: it turns dark navy there.
-            fill(c, rect, r, if (rowFocused) TOGGLE_OFF_ON_WHITE else TOGGLE_OFF)
+            // On the white selected row a white track would vanish: it turns dark navy there (another accent's own dark).
+            fill(c, rect, r, if (rowFocused) shades.offOnMist else TOGGLE_OFF)
             if (!rowFocused) crescent(c, rect, r, px(0.5f), TOGGLE_OFF_CRESCENT)
-            stroke(c, rect, r, px(0.5f), if (rowFocused) TOGGLE_OFF_ON_WHITE else TOGGLE_OFF_RIM)
+            stroke(c, rect, r, px(0.5f), if (rowFocused) shades.offOnMist else TOGGLE_OFF_RIM)
         }
         val inset = px(2f)
         val d = max(h - 2 * inset, 1f)
@@ -1120,7 +1132,7 @@ private class Baker(private val density: Float) {
         shadow.maskFilter = blurFilter(px(1f))
         c.drawOval(RectF(knob).apply { offset(0f, px(1f)) }, shadow)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = RadialGradient(knob.left + 0.35f * d, knob.top + 0.3f * d, 0.7f * d, KNOB_LIGHT, KNOB_EDGE, Shader.TileMode.CLAMP)
+        paint.shader = RadialGradient(knob.left + 0.35f * d, knob.top + 0.3f * d, 0.7f * d, KNOB_LIGHT, shades.knobEdge, Shader.TileMode.CLAMP)
         c.drawOval(knob, paint)
         return bitmap
     }
@@ -1196,9 +1208,10 @@ private val CALM_CHIP_SHADOW = Shadow(GlassStyle.CHIP_SHADOW, GlassStyle.CHIP_SH
 // Small and faint: the controls sit just under the time, which a big blue haze would cover. The glow's reach still sets
 // the room a selected control's drawing has round it ([GlassBakes.pad]), so nothing laid out moves; the rim is crisp
 // now (Icy Mist + Sky Rim's reference photo), so only the shadow is drawn there.
-private val FOCUS_GLOW = Shadow(0x6686B8EC, 0f, 5f)
+private val FOCUS_GLOW = Shadow(0, 0f, 5f)
 private val FOCUS_SHADOW = Shadow(0x59000000, 5f, 7f)
-private val TOGGLE_GLOW = Shadow(0x803D8BFF.toInt(), 0f, 3f)
+/** An on switch's glow, in the accent ([Shades.glow]): its blur, dp. */
+private const val TOGGLE_GLOW_BLUR = 3f
 
 /** A flat strip's glaze, evenly. */
 private const val FLAT_GLAZE = 0x17FFFFFF
@@ -1210,27 +1223,13 @@ private val RIM = intArrayOf(0xA6FFFFFF.toInt(), 0x40FFFFFF, 0x1AFFFFFF, 0x1AFFF
 private val RIM_STOPS = floatArrayOf(0f, 0.3f, 0.5f, 0.85f, 1f)
 private val RIM_CRESCENT = 0x73FFFFFF
 
-
-/**
- * Icy Mist (R.color.focus_fill at its middle): near-white ice at the top to a deeper frost at the bottom. Opaque, as the
- * reference photo's: the band under it never shows through.
- */
-private val FOCUS_BODY = intArrayOf(0xFFEEF5FF.toInt(), 0xFFDFEBFA.toInt(), 0xFFCCDDF4.toInt())
+// The selected look and an on switch: their colours are the accent's ([Shades]).
 private val FOCUS_BODY_STOPS = floatArrayOf(0f, 0.55f, 1f)
 private val FOCUS_HIGHLIGHT = 0xFFFFFFFF.toInt()
-private val FOCUS_SHADE = 0x3386B8EC
-/** Sky Rim, the navy band inside it and the mist's bright edge (R.color.focus_rim, focus_band, focus_shine). */
-private val FOCUS_RIM = 0xFF86B8EC.toInt()
-private val FOCUS_BAND = 0xFF1B2F4B.toInt()
-private val FOCUS_SHINE = 0xFFF4F9FF.toInt()
-
-private val TOGGLE_ON = intArrayOf(0xFF5C9DFF.toInt(), 0xFF3D8BFF.toInt(), 0xFF2F78EE.toInt())
 private val TOGGLE_ON_STOPS = floatArrayOf(0f, 0.5f, 1f)
 private val TOGGLE_ON_SHADE = 0x40000000
 private val TOGGLE_OFF = 0x29FFFFFF
 private val TOGGLE_OFF_CRESCENT = 0x33FFFFFF
 private val TOGGLE_OFF_RIM = 0x1FFFFFFF
-private val TOGGLE_OFF_ON_WHITE = 0x330D1630
 private val KNOB_SHADOW = 0x4D000000
 private val KNOB_LIGHT = 0xFFFFFFFF.toInt()
-private val KNOB_EDGE = 0xFFE8EEFC.toInt()

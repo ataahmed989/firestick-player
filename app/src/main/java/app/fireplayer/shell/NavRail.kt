@@ -33,6 +33,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import app.fireplayer.R
+import app.fireplayer.ui.Accent
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.GlassBackdrop
 import app.fireplayer.ui.GlassBakes
@@ -167,15 +168,17 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.whiteFill }
     private val whiteAlpha = Color.alpha(t.whiteFill)
     /**
-     * The widened rail's tab is Icy Mist + Sky Rim (dark words and icon); the collapsed rail's stays white with the blue
-     * icon. The fill and rim follow the widening; the words' colour turns at its middle ([focusDark]).
+     * The widened rail's tab is Icy Mist + Sky Rim (dark words and icon); the collapsed rail's stays white with the icon
+     * in the accent. The fill and rim follow the widening; the words' colour turns at its middle ([focusDark]).
      */
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(app.fireplayer.ui.FocusLook.RING_DP); color = t.focusRim }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = t.dpf(app.fireplayer.ui.FocusLook.RING_DP) }
     /** Icy Mist + Sky Rim's navy band inside the rim, under the mist ([app.fireplayer.ui.FocusLook]). */
-    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.focusBand }
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mistInset = app.fireplayer.ui.FocusLook.mistInset(t.density)
     private val rimBox = RectF()
     private var focusDark = false
+    /** The accent the tabs' words and icons have ([applyLook]). */
+    private var tintedIn = Accent.now
     private val whiteRadius = t.dpf(RailShape.TAB_RADIUS_DP)
     private val tabBox = RectF()
     private val surface = Surface()
@@ -231,18 +234,22 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         setSelected(Tab.LIVE)
     }
 
-    /** A tab's words and icon: blue while chosen; while focused blue on the collapsed rail, dark on the widened one. */
+    /** A tab's words and icon: the accent while chosen; while focused the accent on the collapsed rail, dark on the widened one. */
     private fun rowColors(dark: Boolean = focusDark) = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-        intArrayOf(if (dark) t.textDark else t.accent, t.accent, t.text),
+        intArrayOf(if (dark) t.textDark else t.accentOnLight, t.accentInk, t.text),
     )
 
-    /** The focused tab's words and icons dark from the widening's middle on, blue before it (only when that changes). */
+    /** The focused tab's words and icons dark from the widening's middle on, the accent before it (only when that changes). */
     private fun tintFocus(wide: Float) {
         val dark = wide >= 0.5f
         if (dark == focusDark) return
         focusDark = dark
-        val colors = rowColors(dark)
+        tint()
+    }
+
+    private fun tint() {
+        val colors = rowColors()
         for (row in rows) {
             when (row) {
                 is TabRow -> {
@@ -688,6 +695,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             tabBox.set(tabsLeft, row.top.toFloat(), tabsRight, row.bottom.toFloat())
             if (wide > 0f) {
                 // The navy band under the tab and the sky rim on its edge, both coming in with the widening.
+                bandPaint.color = t.focusBand
+                rimPaint.color = t.focusRim
                 bandPaint.alpha = (255 * share * wide).toInt()
                 canvas.drawRoundRect(tabBox, whiteRadius, whiteRadius, bandPaint)
                 val half = rimPaint.strokeWidth / 2f
@@ -715,10 +724,14 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     /**
      * The rail's surfaces in the look now on. Classic: the classic dark fill, solid, with the classic hairline (round
      * the window, or down the strip's edge). Glass: the shared dark glass, which never lets the page's words show
-     * through the labels: widened over the page it shows the page blurred under its tint.
+     * through the labels: widened over the page it shows the page blurred under its tint. The tabs are in the accent in use.
      */
     fun applyLook() {
         surface.look(Glass.on)
+        if (tintedIn != Accent.now) {
+            tintedIn = Accent.now
+            tint()
+        }
         invalidate()
     }
 

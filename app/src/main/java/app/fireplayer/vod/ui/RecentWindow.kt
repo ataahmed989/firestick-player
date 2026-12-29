@@ -56,6 +56,7 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
     private val lines = ArrayList<Line>()
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     private val body = FrameLayout(context)
+    private val headIcon = ImageView(context).apply { setImageResource(R.drawable.ic_history) }
     private val emptyText = t.label(context, VodSizes.RECENT_EMPTY).apply {
         text = "Channels you watch on Live TV appear here"
         maxLines = 3
@@ -167,10 +168,7 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        head.addView(ImageView(context).apply {
-            setImageResource(R.drawable.ic_history)
-            setColorFilter(t.headingIcon)
-        }, LayoutParams(t.dp(VodSizes.RECENT_ICON), t.dp(VodSizes.RECENT_ICON)))
+        head.addView(headIcon, LayoutParams(t.dp(VodSizes.RECENT_ICON), t.dp(VodSizes.RECENT_ICON)))
         head.addView(t.label(context, VodSizes.RECENT_HEAD).apply { text = "Recent channels"; setTextColor(t.heading) },
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = t.dp(VodSizes.RECENT_ICON_GAP) })
         addView(head, LayoutParams(LayoutParams.MATCH_PARENT, t.dp(VodSizes.RECENT_HEAD_H)).apply {
@@ -190,9 +188,10 @@ class RecentWindow(context: Context, private val t: Tokens) : LinearLayout(conte
 
     /**
      * Its window: in the glass look the rail's glass over the picture behind it, as the rail is (Rail, cards & header's
-     * settings), and in the classic look the rail's solid fill ([Glass.surface]).
+     * settings), and in the classic look the rail's solid fill ([Glass.surface]). Its heading's icon is in the accent in use.
      */
     fun applyLook() {
+        headIcon.setColorFilter(t.headingIcon)
         surface?.callback = null
         surface = Glass.surface(context, Glass.Kind.PANEL, R.drawable.bg_panel_matte).also { it.callback = this }
         invalidate()

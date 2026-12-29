@@ -308,7 +308,7 @@ class ProfileWindows(private val activity: Activity, private val prefs: Prefs) {
             intro = "Scan with your phone, or open:",
             introNoLink = null,
             note = "Pick a photo. It's made small and kept on this TV.",
-            page = PICTURE_PAGE,
+            page = picturePage(),
             maxBytes = PICTURE_MAX_BYTES,
             receiving = { "Receiving your picture…" },
             failed = UNREADABLE,
@@ -399,14 +399,14 @@ class ProfileWindows(private val activity: Activity, private val prefs: Prefs) {
         private const val PICTURE_MAX_BYTES = 15 * 1024 * 1024
 
         // accept: an iPhone then sends a JPEG rather than its own HEIC.
-        private val PICTURE_PAGE = """
+        private fun picturePage() = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FirePlayer picture</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0e12;color:#f4f2ee;font:16px -apple-system,system-ui,sans-serif}
 .card{width:min(88vw,380px);padding:28px 24px;border-radius:20px;background:#15191f;border:1px solid #ffffff1f;text-align:center}
 h1{font-size:20px;margin:0 0 8px}p{color:#c9cdd0;margin:0 0 22px;line-height:1.4}
-label{display:block;padding:14px;border-radius:12px;background:#3d8bff;color:#fff;font-weight:600}
+label{display:block;padding:14px;border-radius:12px;background:${Accent.shades.css};color:#fff;font-weight:600}
 input{display:none}#s{margin-top:16px;color:#c9cdd0;min-height:22px}
 </style></head><body><div class="card"><h1>Send a picture</h1>
 <p>Pick a photo. FirePlayer makes it small and keeps it only on your TV.</p>

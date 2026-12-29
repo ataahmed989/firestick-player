@@ -168,12 +168,12 @@ class CenterScrollView @JvmOverloads constructor(
 
 /**
  * A row in a settings window or picker. Its text and icons are coloured from the row's own state:
- * dark on the white selected row, blue for the current choice, light otherwise.
+ * dark on the white selected row, the accent for the current choice, light otherwise ([AccentLook.chosen]).
  *
  * The colours are set here rather than through duplicateParentState, which left the text of the
  * selected row light, and so invisible on its white background.
  */
-open class RowLayout(context: Context, private val colors: ColorStateList?) : LinearLayout(context) {
+open class RowLayout(context: Context) : LinearLayout(context) {
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
@@ -185,8 +185,9 @@ open class RowLayout(context: Context, private val colors: ColorStateList?) : Li
         recolor()
     }
 
-    private fun recolor() {
-        val list = colors ?: return
+    /** Its texts and icons in the colour its state has now: again for a row kept while the accent changes. */
+    fun recolor() {
+        val list = AccentLook.chosen(context)
         val color = list.getColorForState(drawableState, list.defaultColor)
         for (i in 0 until childCount) {
             when (val child = getChildAt(i)) {
@@ -213,7 +214,7 @@ class Rows(private val context: Context) {
     val density = context.resources.displayMetrics.density
     private val font600: Typeface? = ResourcesCompat.getFont(context, R.font.figtree_600)
     private val font700: Typeface? by lazy { ResourcesCompat.getFont(context, R.font.figtree_700) }
-    val textColors = ContextCompat.getColorStateList(context, R.color.sel_text_row)
+    val textColors: ColorStateList get() = AccentLook.chosen(context)
 
     fun dp(value: Int) = (value * density).toInt()
 
@@ -223,7 +224,7 @@ class Rows(private val context: Context) {
      */
     var valueMaxDp = VALUE_MAX_DP
 
-    fun base(): LinearLayout = RowLayout(context, textColors).apply {
+    fun base(): LinearLayout = RowLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         isFocusable = true
@@ -253,8 +254,8 @@ class Rows(private val context: Context) {
      * [labelLines] above 1 lets a long label (a subtitle file name) wrap instead of being cut short.
      * With the glass look an "On" / "Off" value is a switch, unless [asSwitch] is false (a picker's current value).
      */
-    /** A stepper's value and arrows: blue, a deeper blue on the white selected row. */
-    val stepColors: ColorStateList? = ContextCompat.getColorStateList(context, R.color.sel_step_value)
+    /** A stepper's value and arrows: the accent, deeper on the white selected row. */
+    val stepColors: ColorStateList get() = AccentLook.step(context)
 
     fun build(
         label: String,
@@ -307,13 +308,13 @@ class Rows(private val context: Context) {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(20)).apply { marginStart = dp(8) }
             })
         } else if (value != null && asSwitch && (value == "On" || value == "Off")) {
-            // Without the glass look: the word, On in blue and Off in a dull dark gray, each darker on the white
+            // Without the glass look: the word, On in the accent and Off in a dull dark gray, each darker on the white
             // selected row so it stays readable there.
             row.addView(text(value).apply {
                 tag = KEEP_COLORS
                 // Before it's added, so the row passes its state changes on.
                 isDuplicateParentStateEnabled = true
-                setTextColor(ContextCompat.getColorStateList(context, if (value == "On") R.color.sel_value_on else R.color.sel_value_off))
+                setTextColor(if (value == "On") AccentLook.on(context) else ContextCompat.getColorStateList(context, R.color.sel_value_off))
             })
         } else if (value != null && valueColors != null) {
             row.addView(text(value).apply {
@@ -330,27 +331,29 @@ class Rows(private val context: Context) {
         return labelView
     }
 
-    /** How a [badge] looks: set (blue), not set (faded gray), refused (soft red), or being checked (gray). */
-    /** [LIGHT]: on, but a step before [ACTIVE] (in use while it's confirmed, or checking again): a lighter blue. */
+    /** How a [badge] looks: set (the accent), not set (faded gray), refused (soft red), or being checked (gray). */
+    /** [LIGHT]: on, but a step before [ACTIVE] (in use while it's confirmed, or checking again): a lighter accent. */
     enum class Badge { ACTIVE, LIGHT, INACTIVE, PROBLEM, BUSY }
 
     /**
      * A small pill on the right of a row saying how a setting stands ("Active", "Inactive"). It follows the row's
-     * state: on the white selected row its colours turn darker, so the blue stays readable there.
+     * state: on the white selected row its words turn darker and its fill stronger, so it shows there as it does on a dark
+     * row, in the same colour and size.
      */
     fun badge(label: String, style: Badge): TextView {
         fun color(res: Int) = ContextCompat.getColor(context, res)
-        val (textRes, fillRes, rimRes) = when (style) {
-            Badge.ACTIVE -> Triple(R.color.badge_on_text, R.color.badge_on_fill, R.color.badge_on_rim)
-            Badge.LIGHT -> Triple(R.color.badge_light_text, R.color.badge_light_fill, R.color.badge_light_rim)
-            Badge.PROBLEM -> Triple(R.color.badge_problem, R.color.badge_problem_fill, R.color.badge_problem_rim)
-            Badge.INACTIVE, Badge.BUSY -> Triple(R.color.badge_off, R.color.badge_off_fill, R.color.badge_off_rim)
+        val s = Accent.shades
+        val (words, fill, rim) = when (style) {
+            Badge.ACTIVE -> Triple(s.onText, s.onFill, s.onRim)
+            Badge.LIGHT -> Triple(s.lightText, s.lightFill, s.lightRim)
+            Badge.PROBLEM -> Triple(color(R.color.badge_problem), color(R.color.badge_problem_fill), color(R.color.badge_problem_rim))
+            Badge.INACTIVE, Badge.BUSY -> Triple(color(R.color.badge_off), color(R.color.badge_off_fill), color(R.color.badge_off_rim))
         }
-        val (focusedTextRes, focusedFillRes) = when (style) {
-            Badge.ACTIVE -> R.color.badge_on_focused to R.color.badge_on_fill_focused
-            Badge.LIGHT -> R.color.badge_light_focused to R.color.badge_light_fill_focused
-            Badge.PROBLEM -> R.color.badge_problem_focused to R.color.badge_problem_fill_focused
-            Badge.INACTIVE, Badge.BUSY -> R.color.badge_off_focused to R.color.badge_off_fill_focused
+        val (wordsOnMist, fillOnMist) = when (style) {
+            Badge.ACTIVE -> s.onTextOnMist to s.onFillOnMist
+            Badge.LIGHT -> s.lightTextOnMist to s.lightFillOnMist
+            Badge.PROBLEM -> color(R.color.badge_problem_focused) to color(R.color.badge_problem_fill_focused)
+            Badge.INACTIVE, Badge.BUSY -> color(R.color.badge_off_focused) to color(R.color.badge_off_fill_focused)
         }
         fun pill(fillColor: Int, rimColor: Int?) = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
@@ -372,12 +375,12 @@ class Rows(private val context: Context) {
             gravity = Gravity.CENTER
             minWidth = dp(54)
             setPadding(dp(8), dp(3), dp(8), dp(3))
-            setTextColor(ColorStateList(arrayOf(focused, intArrayOf()), intArrayOf(color(focusedTextRes), color(textRes))))
+            setTextColor(ColorStateList(arrayOf(focused, intArrayOf()), intArrayOf(wordsOnMist, words)))
             background = StateListDrawable().apply {
                 setEnterFadeDuration(140)
                 setExitFadeDuration(140)
-                addState(focused, pill(color(focusedFillRes), null))
-                addState(intArrayOf(), pill(color(fillRes), if (Glass.on) color(rimRes) else null))
+                addState(focused, pill(fillOnMist, null))
+                addState(intArrayOf(), pill(fill, if (Glass.on) rim else null))
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { marginStart = dp(8) }
