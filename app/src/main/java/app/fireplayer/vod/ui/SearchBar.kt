@@ -3,6 +3,7 @@ package app.fireplayer.vod.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -15,10 +16,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.fireplayer.R
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Accent
 import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.PageRow
@@ -46,6 +47,8 @@ class SearchBar(context: Context, private val t: Tokens) : LinearLayout(context)
 
     private val main = Handler(Looper.getMainLooper())
     val input = EditText(context)
+    /** The accent its text cursor was put in ([applyLook]: it shows on the white selected bar); the blue's is the theme's own. */
+    private var cursorIn = Accent.BLUE
     val bar = PageRow(context, R.drawable.ic_search_rail, input, BAR_GLASS)
     val trash = Buttons.RoundButton(context, t, VodSizes.SEARCH_TRASH, VodSizes.SEARCH_TRASH_ICON, matte = true).apply {
         set(R.drawable.ic_trash, "Clear history")
@@ -73,14 +76,12 @@ class SearchBar(context: Context, private val t: Tokens) : LinearLayout(context)
             ellipsize = null
             hint = HINT
             // The row's words' colours (light, dark on the white focused row), fainter.
-            val words = ContextCompat.getColorStateList(context, R.color.sel_text_row)
-            val focused = words?.getColorForState(intArrayOf(android.R.attr.state_focused), t.text) ?: t.text
             setHintTextColor(
                 ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
                     intArrayOf(
-                        ColorUtils.setAlphaComponent(focused, VodSizes.SEARCH_HINT_ALPHA),
-                        ColorUtils.setAlphaComponent(words?.defaultColor ?: t.text, VodSizes.SEARCH_HINT_ALPHA),
+                        ColorUtils.setAlphaComponent(t.textDark, VodSizes.SEARCH_HINT_ALPHA),
+                        ColorUtils.setAlphaComponent(t.text, VodSizes.SEARCH_HINT_ALPHA),
                     ),
                 ),
             )
@@ -174,6 +175,11 @@ class SearchBar(context: Context, private val t: Tokens) : LinearLayout(context)
     fun applyLook() {
         bar.applyLook()
         trash.applyLook()
+        if (cursorIn != Accent.now) {
+            cursorIn = Accent.now
+            // Android 10 on lets it be told; before, it's the theme's.
+            if (Build.VERSION.SDK_INT >= 29) input.textCursorDrawable?.mutate()?.setTint(t.accentOnLight)
+        }
     }
 
     /** The hint for [kind] ("Search films and shows", "Search channels and programmes"). */
@@ -210,7 +216,7 @@ class SearchBar(context: Context, private val t: Tokens) : LinearLayout(context)
 
 /**
  * The Search page's kind switch, on a line above the bar: a pill for each [SearchKind] (the app's text pill,
- * [Buttons.textPill]), the current one's words blue ([Buttons.toggleColors], as an on button's). Left and Right move
+ * [Buttons.textPill]), the current one's words in the accent ([Buttons.toggleColors], as an on button's). Left and Right move
  * between them (Left from the first: [onLeft], the rail), Down goes to the bar ([onDown]), OK chooses a kind ([onPick]).
  */
 @SuppressLint("ViewConstructor")
@@ -222,7 +228,6 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
 
     private val pills = SearchKind.entries.map { kind ->
         Buttons.textPill(context, t, kind.label, VodSizes.SEARCH_KIND, VodSizes.SEARCH_KIND_PAD_X, 0f).apply {
-            setTextColor(Buttons.toggleColors(context))
             setOnKeyListener { _, keyCode, event -> onKey(kind, keyCode, event) }
         }
     }
@@ -259,9 +264,12 @@ class SearchKindPills(context: Context, t: Tokens) : LinearLayout(context) {
 
     fun owns(v: View?): Boolean = v != null && v in pills
 
-    /** The kinds' pills: the rail's matte at rest, as the bin ([Glass.matte]). */
+    /** The kinds' pills: the rail's matte at rest, as the bin ([Glass.matte]), the current one's words in the accent. */
     fun applyLook() {
-        for (pill in pills) Glass.matte(pill, Glass.Kind.PILL, app.fireplayer.R.drawable.bg_pill_matte_solid)
+        for (pill in pills) {
+            Glass.matte(pill, Glass.Kind.PILL, app.fireplayer.R.drawable.bg_pill_matte_solid)
+            pill.setTextColor(Buttons.toggleColors(context))
+        }
     }
 
     private fun onKey(kind: SearchKind, keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {

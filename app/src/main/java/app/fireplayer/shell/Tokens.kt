@@ -9,10 +9,12 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
+import app.fireplayer.ui.Accent
 
 /**
  * The shared look of the app's own screens (shell, guide, live controls, Films & Shows), taken from the original
- * player: Figtree, off-white text, blue #3D8BFF accent, dark panels #0B0E12 and rows #1A1E24 (res/values/colors.xml).
+ * player: Figtree, off-white text, one accent (blue unless another is picked), dark panels #0B0E12 and rows #1A1E24
+ * (res/values/colors.xml).
  * Classic and glass use these same sizes; only surface materials differ ([app.fireplayer.ui.Glass]). Films & Shows'
  * own sizes and text styles are in VodSizes, which reads its colours from here.
  *
@@ -25,14 +27,19 @@ class Tokens(context: Context) {
     fun dp(v: Int): Int = dp(v.toFloat())
     fun dpf(v: Float): Float = v * density
 
-    val accent = ContextCompat.getColor(context, R.color.accent)
+    // The accent's ([Accent]) are read as they're asked for, so what's drawn next has the one in use.
+    /** Behind white words; on dark (words, icons, lines); a bar's filled part; on white or the mist ([app.fireplayer.ui.Shades]). */
+    val accent: Int get() = Accent.shades.accent
+    val accentInk: Int get() = Accent.shades.ink
+    val accentBright: Int get() = Accent.shades.bright
+    val accentOnLight: Int get() = Accent.shades.onLight
     val text = ContextCompat.getColor(context, R.color.text)
     val textMuted = ContextCompat.getColor(context, R.color.text_muted)
-    val focusFill = ContextCompat.getColor(context, R.color.focus_fill)
+    val focusFill: Int get() = Accent.shades.focusFill
     /** Icy Mist + Sky Rim's ring, the navy band inside it and the mist's bright edge ([app.fireplayer.ui.FocusLook]). */
-    val focusRim = ContextCompat.getColor(context, R.color.focus_rim)
-    val focusBand = ContextCompat.getColor(context, R.color.focus_band)
-    val focusShine = ContextCompat.getColor(context, R.color.focus_shine)
+    val focusRim: Int get() = Accent.shades.focusRim
+    val focusBand: Int get() = Accent.shades.focusBand
+    val focusShine: Int get() = Accent.shades.focusShine
     val textDark = ContextCompat.getColor(context, R.color.text_dark)
     /** The collapsed rail's white tab (only the widened rail turns icy). */
     val whiteFill = ContextCompat.getColor(context, R.color.white_fill)
@@ -41,7 +48,7 @@ class Tokens(context: Context) {
     val progressTrack = ContextCompat.getColor(context, R.color.progress_track)
     /** Headings in windows (settings, Home's recent channels) and their line icons. */
     val heading = ContextCompat.getColor(context, R.color.heading)
-    val headingIcon = ContextCompat.getColor(context, R.color.heading_icon)
+    val headingIcon: Int get() = Accent.shades.headingIcon
     /** A flat surface in the glass look (grouped rows' card; chips and See all cards in a moving row) and its rim. */
     val groupFillGlass = ContextCompat.getColor(context, R.color.group_fill_glass)
     val groupRimGlass = ContextCompat.getColor(context, R.color.group_rim_glass)
@@ -76,7 +83,7 @@ class Tokens(context: Context) {
     fun colorOf(style: TextStyle): Int = when (style.ink) {
         TextStyle.Ink.TEXT -> text
         TextStyle.Ink.MUTED -> textMuted
-        TextStyle.Ink.ACCENT -> accent
+        TextStyle.Ink.ACCENT -> accentInk
         TextStyle.Ink.OWN -> style.color
     }
 

@@ -30,7 +30,7 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:layout_gravity="center"
-        android:indeterminateTint="@color/accent"
+        android:indeterminateTint="?attr/colorAccent"
         android:visibility="gone" />
 
     <!-- Under the spinner: how much of the wait is done, and why it's long when the connection is slower than the film. -->
@@ -720,11 +720,12 @@
         android:visibility="gone">
 
         <ImageView
+            android:id="@+id/skip_note_icon"
             android:layout_width="14dp"
             android:layout_height="14dp"
             android:layout_marginEnd="8dp"
             android:src="@drawable/ic_head_skip"
-            android:tint="@color/heading_icon"
+            android:tint="?attr/headingIcon"
             android:importantForAccessibility="no" />
 
         <LinearLayout

@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
 
@@ -25,7 +24,7 @@ class PageRow(
     val text: TextView = TextView(context),
     /** The row's glass: [Glass.Kind.ROW], or a cell-glass row for the Search tab ([Glass.Kind.CELL] pods, [Glass.Kind.CELL_BAR] its bar). */
     private val kind: Glass.Kind = Glass.Kind.ROW,
-) : RowLayout(context, ContextCompat.getColorStateList(context, R.color.sel_text_row)) {
+) : RowLayout(context) {
 
     val icon: ImageView? = iconRes?.let { res -> ImageView(context).apply { setImageResource(res) } }
 
@@ -49,8 +48,11 @@ class PageRow(
         addView(text, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    /** The look changed: the row's fill made again. */
-    fun applyLook() = Glass.background(this, kind)
+    /** The look changed: the row's fill made again, its words in the accent in use. */
+    fun applyLook() {
+        Glass.background(this, kind)
+        recolor()
+    }
 
     companion object {
         /** A row's height and the gap under it in a list, dp. */

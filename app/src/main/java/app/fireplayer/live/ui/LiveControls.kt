@@ -16,7 +16,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
-import androidx.core.content.ContextCompat
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import app.fireplayer.R
@@ -32,6 +31,7 @@ import app.fireplayer.player.MediaSpec
 import app.fireplayer.playback.PlayerHost
 import app.fireplayer.shell.HeaderClock
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Accent
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ModeRules
 import java.util.Date
@@ -638,8 +638,9 @@ class LiveControls(context: Context, private val t: Tokens) : FrameLayout(contex
 }
 
 /**
- * The thin blue programme progress line (VOD time line's 4dp track): drawn only, never focused or seekable. With no
- * programme to show the progress of it's [dulled]: the same blue the whole way, at [Tokens.NO_PROGRAMME_LINE_ALPHA].
+ * The thin programme progress line in the accent (VOD time line's 4dp track): drawn only, never focused or seekable.
+ * With no programme to show the progress of it's [dulled]: the same colour the whole way, at
+ * [Tokens.NO_PROGRAMME_LINE_ALPHA].
  */
 class ProgrammeLine @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     var fraction = 0f
@@ -649,7 +650,6 @@ class ProgrammeLine @JvmOverloads constructor(context: Context, attrs: Attribute
     private val density = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
-    private val accent = ContextCompat.getColor(context, R.color.accent)
 
     init {
         isFocusable = false
@@ -661,7 +661,7 @@ class ProgrammeLine @JvmOverloads constructor(context: Context, attrs: Attribute
         val cy = height / 2f
         r.set(0f, cy - h / 2, width.toFloat(), cy + h / 2)
         if (dulled) {
-            p.color = accent
+            p.color = Accent.shades.bright
             p.alpha = (255 * Tokens.NO_PROGRAMME_LINE_ALPHA).toInt()
             canvas.drawRoundRect(r, h, h, p)
             return
@@ -669,7 +669,7 @@ class ProgrammeLine @JvmOverloads constructor(context: Context, attrs: Attribute
         p.color = 0x4DFFFFFF
         canvas.drawRoundRect(r, h, h, p)
         r.right = width * fraction
-        p.color = accent
+        p.color = Accent.shades.bright
         canvas.drawRoundRect(r, h, h, p)
     }
 }

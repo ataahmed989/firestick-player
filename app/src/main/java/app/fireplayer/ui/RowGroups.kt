@@ -93,11 +93,11 @@ object RowGroups {
     /**
      * As [styleListRow], for a card whose place is set by what holds it (a hold window's options,
      * app.fireplayer.live.ui.HoldShape): the row's margins are left as they are. Again when its place or the look
-     * changes; a row already dressed in this look is only told where it is now.
+     * changes; a row already dressed in this look and accent is only told where it is now.
      */
     fun styleCardRow(view: View, pos: Pos, sub: Boolean, aboveFocused: () -> Boolean) {
         val current = view.background as? Segment
-        if (current != null && current.glass == Glass.on) current.place(pos, sub)
+        if (current != null && current.glass == Glass.on && current.accent == Accent.now) current.place(pos, sub)
         else dress(view, pos, sub, view.resources.displayMetrics.density, aboveFocused)
     }
 
@@ -180,6 +180,8 @@ object RowGroups {
         private val aboveFocused: () -> Boolean,
     ) : Drawable(), Drawable.Callback {
 
+        /** The accent [inner] was made in. */
+        val accent = Accent.now
         private val density = context.resources.displayMetrics.density
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ContextCompat.getColor(context, if (glass) R.color.group_fill_glass else R.color.row_fill)

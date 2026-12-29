@@ -11,8 +11,6 @@ import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import androidx.core.content.ContextCompat
-import app.fireplayer.R
 
 /**
  * The time bar. Seeking is done with the D-pad (when the bar is selected, or while the
@@ -33,7 +31,6 @@ class SeekBarView @JvmOverloads constructor(
     private val haloWidth = 5f * density
     /** Room the selected thumb and its halo need, so they're never cut off at the ends. */
     private val outerRadius = focusedThumbRadius + haloWidth
-    private val accent = ContextCompat.getColor(context, R.color.accent)
 
     /** 0 = resting, 1 = selected; animated so the bar brightens and the thumb grows smoothly. */
     private var focusAmount = 0f
@@ -152,7 +149,7 @@ class SeekBarView @JvmOverloads constructor(
 
         trackPaint.color = mix(TRACK, SELECTED_TRACK, f)
         bufferPaint.color = mix(BUFFER, SELECTED_BUFFER, f)
-        progressPaint.color = mix(PROGRESS, accent, f)
+        progressPaint.color = mix(Accent.shades.seekRest, Accent.shades.bright, f)
         thumbPaint.color = mix(THUMB, Color.WHITE, f)
 
         rect.set(left, top, left + w, bottom)
@@ -182,10 +179,9 @@ class SeekBarView @JvmOverloads constructor(
     }
 
     private companion object {
-        // Resting colours: the selected ones, dulled.
+        // Resting colours: the selected ones, dulled (the played part's are the accent's, [Shades.seekRest]).
         val TRACK = Color.rgb(0x34, 0x3A, 0x46)
         val BUFFER = Color.rgb(0x6E, 0x76, 0x84)
-        val PROGRESS = Color.rgb(0x4B, 0x87, 0xE0)
         val THUMB = Color.rgb(0xE3, 0xE4, 0xE6)
         val SELECTED_TRACK = Color.rgb(0x46, 0x4D, 0x5A)
         val SELECTED_BUFFER = Color.rgb(0x94, 0x99, 0xA3)

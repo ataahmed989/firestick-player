@@ -22,6 +22,7 @@ import android.widget.TextView
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.RowGroups
+import app.fireplayer.ui.RowLayout
 import app.fireplayer.ui.Rows
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -43,7 +44,7 @@ import kotlin.math.roundToInt
 class HoldPopup(context: Context, private val t: Tokens) : LinearLayout(context) {
 
     /**
-     * An option: its words, with an [icon] before them where it has one. [selected] shows it blue. [detail]: a quieter
+     * An option: its words, with an [icon] before them where it has one. [selected] shows it in the accent. [detail]: a quieter
      * second line under its words (a Home service's "Replace first shortcut" names what it replaces).
      */
     class Button(
@@ -328,7 +329,7 @@ class HoldPopup(context: Context, private val t: Tokens) : LinearLayout(context)
  * vertical list beside what was held, in the settings windows' look: one frosted pane. The name held is written on the
  * pane's glass across its top ([title]; not selectable); the options are a card of rows under it, as a settings
  * window's grouped rows ([card], [style]): one option per line, an icon before its words where it has one, thin lines
- * between them, only the selected one lit (the settings windows' white with its blue ring); an option of another kind
+ * between them, only the selected one lit (the settings windows' white with its ring); an option of another kind
  * is a card of its own under the first. The cards keep the same room of glass from the window's sides and foot and
  * from the title. As wide as its widest line ([width]). Its sizes are in [Tokens] (HOLD_*).
  */
@@ -363,8 +364,8 @@ object HoldShape {
     /**
      * Dresses the options shown in [card] as its slices ([RowGroups.styleCardRow]), by where each is now: the card's
      * fill and rim, thin lines between the options (hidden beside the selected one), the selected option the settings
-     * windows' white with its blue ring; classic, the solid row and white. Again whenever which options show, or the
-     * look, changes.
+     * windows' white with its ring; classic, the solid row and white. Again whenever which options show, or the look
+     * or the accent, changes.
      */
     fun style(card: ViewGroup) {
         var count = 0
@@ -374,6 +375,7 @@ object HoldShape {
             val option = card.getChildAt(i)
             if (option.visibility == View.GONE) continue
             RowGroups.styleCardRow(option, RowGroups.posOf(at++, count), sub = false) { shownBeside(option, -1)?.isFocused == true }
+            (option as? RowLayout)?.recolor()
         }
     }
 

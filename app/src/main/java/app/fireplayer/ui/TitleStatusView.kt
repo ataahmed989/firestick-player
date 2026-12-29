@@ -19,7 +19,7 @@ import app.fireplayer.titles.TitleBook
 import app.fireplayer.titles.TitleStatus
 
 /**
- * How far TiviMate's titles are, under their switch in Settings: a slim blue bar (renamed and kept as they are, of
+ * How far TiviMate's titles are, under their switch in Settings: a slim bar in the accent (renamed and kept as they are, of
  * everything listed). Each playlist's counts are in its own row under Playlists; a line here only says when there are
  * none yet. Not a row: the D-pad passes it by.
  */
@@ -62,14 +62,14 @@ class TitleStatusView(context: Context) : LinearLayout(context) {
         bar.set(if (progress == null) 0f else TitleStatus.fraction(progress), animate && isAttachedToWindow)
     }
 
-    /** A rounded track with a blue fill; the glass look gives the fill a lighter end, like its glowing switches. */
+    /** A rounded track with a fill in the accent; the glass look gives the fill a lighter end, like its glowing switches. */
     private class SlimBar(context: Context) : View(context) {
         private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ContextCompat.getColor(context, if (Glass.on) R.color.progress_track_glass else R.color.progress_track)
         }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.accent) }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Accent.shades.bright }
         private val glass = Glass.on
-        private val fillEnd = ContextCompat.getColor(context, R.color.progress_fill_end)
+        private val fillEnd = Accent.shades.barEnd
         private val rect = RectF()
         private var fraction = 0f
         private var target = -1f

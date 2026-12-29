@@ -22,6 +22,7 @@ import android.view.View
 import android.view.animation.AnimationUtils
 import app.fireplayer.shell.TextStyle
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Accent
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.ImageTarget
@@ -113,11 +114,12 @@ class CardView(
     private val holderTextPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(if (kind == Kind.LOGO) VodSizes.LOGO_NAME else VodSizes.CARD_HOLDER) }
     private val seeAllPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.SEE_ALL_STYLE).apply { textAlign = Paint.Align.CENTER } }
     private val badgePaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.BADGE) }
-    private val badgeFill by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent } }
-    private val trackPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = VodSizes.TRACK_COLOR } }
-    private val barPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent } }
-    // An episode's two lines: "E5 · Peacekeepers" (the number blue), "23m · Oct 5, 2013".
-    private val numberPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_TITLE).apply { color = VodSizes.EPISODE_NUMBER } }
+    // These four take the accent's shades as they're drawn.
+    private val badgeFill by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val trackPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val barPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    // An episode's two lines: "E5 · Peacekeepers" (the number in the accent), "23m · Oct 5, 2013".
+    private val numberPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_TITLE) }
     private val episodePaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_TITLE) }
     private val metaPaint by lazy(LazyThreadSafetyMode.NONE) { textPaint(VodSizes.EPISODE_META) }
 
@@ -465,7 +467,10 @@ class CardView(
         val top = box.bottom - bottom - barH
         val r = t.dpf(VodSizes.BAR_RADIUS)
         val right = width - side
-        trackPaint.alpha = alpha * (VodSizes.TRACK_COLOR ushr 24) / 255
+        val track = Accent.shades.track(VodSizes.TRACK_COLOR)
+        trackPaint.color = track
+        trackPaint.alpha = alpha * (track ushr 24) / 255
+        barPaint.color = t.accentBright
         barPaint.alpha = alpha
         canvas.drawRoundRect(side, top, right, top + barH, r, r, trackPaint)
         val p = progress.coerceIn(0f, 1f)
@@ -493,6 +498,7 @@ class CardView(
         // The captions under the still.
         val side = 0f
         val first = box.bottom + t.dpf(VodSizes.EPISODE_CAPTION_GAP) - episodePaint.ascent()
+        numberPaint.color = Accent.shades.number
         numberPaint.alpha = alpha
         episodePaint.alpha = alpha
         metaPaint.alpha = alpha
@@ -512,6 +518,7 @@ class CardView(
         val l = if (right) width - inset - tw - 2 * padX else inset
         val top = inset
         val r = t.dpf(VodSizes.BADGE_RADIUS)
+        badgeFill.color = t.accent
         badgeFill.alpha = alpha
         badgePaint.alpha = alpha
         canvas.drawRoundRect(l, top, l + tw + 2 * padX, top + th + 2 * padY, r, r, badgeFill)

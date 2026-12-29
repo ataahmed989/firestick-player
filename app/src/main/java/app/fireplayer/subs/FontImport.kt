@@ -22,7 +22,7 @@ class FontImport(private val activity: Activity, private val prefs: Prefs, priva
             intro = "On your phone, connected to the same Wi-Fi, scan the code with the camera or open this address, then choose the font file or zip.",
             introNoLink = "On your phone, connected to the same Wi-Fi, open this address and choose the font file or zip.",
             note = null,
-            page = PAGE,
+            page = page(),
             maxBytes = MAX_BYTES,
             receiving = { name -> "Receiving $name…" },
             failed = "That file isn't a font.",
@@ -118,14 +118,14 @@ class FontImport(private val activity: Activity, private val prefs: Prefs, priva
         /** Closes the upload page, e.g. when the player closes while its window is still up. */
         fun stopAll() = PhoneUpload.stopAll()
 
-        private val PAGE = """
+        private fun page() = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FirePlayer font</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0e12;color:#f4f2ee;font:16px -apple-system,system-ui,sans-serif}
 .card{width:min(88vw,380px);padding:28px 24px;border-radius:20px;background:#15191f;border:1px solid #ffffff1f;text-align:center}
 h1{font-size:20px;margin:0 0 8px}p{color:#c9cdd0;margin:0 0 22px;line-height:1.4}
-label{display:block;padding:14px;border-radius:12px;background:#3d8bff;color:#fff;font-weight:600}
+label{display:block;padding:14px;border-radius:12px;background:${app.fireplayer.ui.Accent.shades.css};color:#fff;font-weight:600}
 input{display:none}#s{margin-top:16px;color:#c9cdd0;min-height:22px}
 </style></head><body><div class="card"><h1>Send a subtitle font</h1>
 <p>Choose a .ttf, .otf or a .zip of fonts. FirePlayer keeps it only on your Fire TV.</p>

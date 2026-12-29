@@ -810,8 +810,7 @@ internal object VodSizes {
     const val EPISODE_CAPTION_GAP = 6f
     const val EPISODE_LINE_GAP = 2f
     val EPISODE_TITLE = TextStyle(11.5f, Weight.SEMIBOLD)
-    /** "E5" in the Episodes sheet's blue, the line under it in its grey. */
-    const val EPISODE_NUMBER = 0xFF8FB8FF.toInt()
+    /** The line under "E5 · Peacekeepers", in the Episodes sheet's grey ("E5" is in the accent, [app.fireplayer.ui.Shades.number]). */
     val EPISODE_META = TextStyle(11.5f, Weight.REGULAR, Ink.OWN, 0xFF9BA1A8.toInt())
     /** The ✓ watched badge. */
     const val WATCHED_MARK = "✓"

@@ -211,7 +211,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.regular; textSize = t.dpf(15.5f) * fontScale() }
     private val numberPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.regular; textSize = t.dpf(14.5f) * fontScale(); color = t.text; textAlign = Paint.Align.RIGHT }
     private val headerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.regular; textSize = t.dpf(14f) * fontScale(); color = t.text }
-    private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.semibold; textSize = t.dpf(14f) * fontScale(); color = t.accent }
+    private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = t.semibold; textSize = t.dpf(14f) * fontScale() }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     /** The focused programme's Icy Mist + Sky Rim. */
     private val focusLook = app.fireplayer.ui.FocusLook.Painter(context)
@@ -224,7 +224,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
     private val cellEmptyGlass = GlassPatch(t.density, PatchLook.CELL_EMPTY) { radiusGlass }
     /** Glass look: the header's rule and the lines between channel rows are the shared hairline, a pixel on the TV. */
     private val glassHairline = GlassStyle.hairlinePx(t.density)
-    private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent; strokeWidth = t.dpf(2f) }
+    private val nowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = t.dpf(2f) }
     /** Channel logos on their plates (paints made once). */
     private val plates = PlateDrawer(t.density)
     private val marker = Path()
@@ -832,7 +832,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         val cy = headerH + focusRow * rowH - scrollTarget + rowH / 2
         val half = namePaint.fontSpacing / 2
         val scrolls = m.start(
-            channels[focusRow].name, namePaint.textSize, t.regular, if (playing) t.accent else t.text,
+            channels[focusRow].name, namePaint.textSize, t.regular, if (playing) t.accentInk else t.text,
             left + nx, top + cy - half, nameRoom(nx, playing), half * 2,
         )
         if (!scrolls) return
@@ -880,7 +880,8 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
             }
             if (focusLevel > 0f) drawFocus(canvas)
         }
-        // The now line over the cells and the highlight, down to the last row.
+        // The now line, in the accent as the date is, over the cells and the highlight, down to the last row.
+        nowPaint.color = t.accentInk
         val nx = xOf(now)
         val showNow = nx >= channelW && nx <= w && rowsEnd > headerH
         if (showNow) canvas.drawLine(nx, headerH, nx, rowsEnd, nowPaint)
@@ -891,6 +892,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
 
     private fun drawHeader(canvas: Canvas, now: Long, wEnd: Long) {
         val base = headerH - t.dpf(9f)
+        datePaint.color = t.accentInk
         canvas.drawText(dateLabel(now), numberLead, base, datePaint)
         var slot = GuideCells.slotStart(drawWs)
         canvas.save()
@@ -945,7 +947,7 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         }
 
         val nx = nameLeft()
-        namePaint.color = if (playing) t.accent else t.text
+        namePaint.color = if (playing) t.accentInk else t.text
         val name = nameOf(r, nx, playing)
         // While the column widens, the names (ellipsized for its new width) show as far as it has got.
         val cut = channelW < channelTo
@@ -956,12 +958,12 @@ class GuideView(context: Context, private val t: Tokens) : View(context) {
         // The name scrolling over this row (the marquee line's copy) is left out here.
         if (r != marqueeRow) canvas.drawText(name, 0, name.length, nx, baseline(cy, namePaint), namePaint)
         if (playing) {
-            // The channel playing: a small blue ▶ just after its name.
+            // The channel playing: a small ▶ in the accent just after its name.
             val mx = nx + nameWidths[r] + markerGap
             val s = t.dpf(5f)
             marker.reset()
             marker.moveTo(mx, cy - s); marker.lineTo(mx + s * 1.6f, cy); marker.lineTo(mx, cy + s); marker.close()
-            fill.color = t.accent
+            fill.color = t.accentInk
             canvas.drawPath(marker, fill)
         }
         if (cut) canvas.restore()

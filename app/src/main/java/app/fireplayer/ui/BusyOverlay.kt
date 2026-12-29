@@ -21,13 +21,13 @@ class BusyOverlay(context: Context, t: Tokens) : FrameLayout(context) {
     private val spinnerHalf = t.dpf(Tokens.SPINNER_DP) / 2f
     /**
      * The same symbol the film player shows while it buffers (activity_player.xml's): Android's turning ring in the
-     * accent colour, [Tokens.SPINNER_DP] across. It only turns while this overlay shows.
+     * accent colour ([tintedIn]'s), [Tokens.SPINNER_DP] across. It only turns while this overlay shows.
      */
     private val spinner = ProgressBar(context).apply {
         isIndeterminate = true
-        indeterminateTintList = ColorStateList.valueOf(t.accent)
         isFocusable = false
     }
+    private var tintedIn: Accent? = null
     private val label = t.label(context, 13f, t.semibold).apply {
         maxLines = 2
         gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
@@ -97,6 +97,10 @@ class BusyOverlay(context: Context, t: Tokens) : FrameLayout(context) {
     private fun apply() {
         val on = placed && busy
         if (on) move()
+        if (on && tintedIn != Accent.now) {
+            tintedIn = Accent.now
+            spinner.indeterminateTintList = ColorStateList.valueOf(Accent.shades.ink)
+        }
         visibility = if (on) VISIBLE else GONE
     }
 

@@ -568,7 +568,10 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
             view.setOnKeyListener { _, keyCode, event -> key(keyCode, event) }
         }
 
-        fun applyLook() = view.applyLook()
+        fun applyLook() {
+            view.applyLook()
+            (mark.background as GradientDrawable).setColor(t.accent)
+        }
 
         fun bind(h: LiveSearch.ProgrammeHit?) {
             hit = h

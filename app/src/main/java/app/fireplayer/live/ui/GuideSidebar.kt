@@ -1,7 +1,6 @@
 package app.fireplayer.live.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Handler
@@ -23,13 +22,16 @@ import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.ui.GroupColumn.Item
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Accent
+import app.fireplayer.ui.AccentLook
+import app.fireplayer.ui.FocusLook
 import app.fireplayer.ui.ListMath
 
 /**
  * The playlist and group column (design-layout): "All playlists", which expands like a playlist to Favorites (every
  * playlist's favorites) and All channels; then each playlist, which expands to Favorites, All channels and its own
  * groups. Playlist scope stays visible: a group is always shown under its playlist, and the entry the guide shows and
- * the heading holding it (the playlist in use, or All playlists) are blue.
+ * the heading holding it (the playlist in use, or All playlists) are in the accent.
  * Moving over an entry shows its channels after a short pause; Center or Right goes into the grid. Down from the last
  * row goes round to the first, Up from the first to the last ([wrapTo]). Center held on a group opens its small window
  * ([Callbacks.onHold]: Move to top, Hide category), whose edits show here at once ([moveGroupToTop], [hideGroup]).
@@ -57,6 +59,8 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     /** Set while focus is put on a row for the viewer (back from a small window): that row isn't previewed. */
     private var quietFocus = false
     private val manager = Manager(context)
+    /** The accent its rows have ([applyLook]). */
+    private var dressedIn = Accent.now
     /** The row a wrap's jump puts focus on once it's laid out ([wrapTo]); -1 when none is on its way. */
     private var landing = -1
 
@@ -92,6 +96,13 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
             val i = items.indexOfFirst { keyOf(it) == focusedKey }
             if (i >= 0) findViewHolderForAdapterPosition(i)?.itemView?.requestFocus() else focusCurrent()
         }
+    }
+
+    /** Another accent is in use: its rows take it, bound again where they are (the focus stays on its row). */
+    fun applyLook() {
+        if (dressedIn == Accent.now) return
+        dressedIn = Accent.now
+        adapter?.notifyItemRangeChanged(0, items.size)
     }
 
     /** Focus on the current scope's entry (coming back from the grid). */
@@ -321,6 +332,21 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
     private inner class Holder(val row: LinearLayout, val label: TextView, val chevron: ImageView) : ViewHolder(row) {
         /** The heading this row last showed (its key; null: another kind of row): its arrow turns, others are set. */
         var head: String? = null
+        private var dressedIn: Accent? = null
+
+        /** Its words, arrow and selected pill in the accent in use: once, and again when that changed. */
+        fun dress() {
+            if (dressedIn == Accent.now) return
+            dressedIn = Accent.now
+            val colors = AccentLook.chosen(row.context)
+            label.setTextColor(colors)
+            chevron.imageTintList = colors
+            row.background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), FocusLook.drawable(t, t.dpf(11f)))
+                setEnterFadeDuration(Tokens.FADE_MS.toInt())
+                setExitFadeDuration(Tokens.FADE_MS.toInt())
+            }
+        }
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
@@ -332,19 +358,13 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val ctx = parent.context
-            val colors = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                intArrayOf(t.textDark, t.accent, t.text),
-            )
             val label = t.label(ctx, ENTRY_SP).apply {
-                setTextColor(colors)
                 isDuplicateParentStateEnabled = true
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             // A playlist's arrow sits before its name (the concepts): pointing right while folded, down while open.
             val chevron = ImageView(ctx).apply {
                 setImageResource(R.drawable.ic_chevron_down)
-                imageTintList = colors
                 isDuplicateParentStateEnabled = true
                 layoutParams = LinearLayout.LayoutParams(t.dp(CHEVRON_DP), t.dp(CHEVRON_DP)).apply { rightMargin = t.dp(CHEVRON_GAP_DP) }
             }
@@ -354,11 +374,6 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
                 // TiviMate's calm spacing: a row every 39 dp (38 and the 1 dp between), the white pill as tall.
                 minimumHeight = t.dp(ROW_DP)
                 isFocusable = true
-                background = StateListDrawable().apply {
-                    addState(intArrayOf(android.R.attr.state_focused), app.fireplayer.ui.FocusLook.drawable(t, t.dpf(11f)))
-                    setEnterFadeDuration(Tokens.FADE_MS.toInt())
-                    setExitFadeDuration(Tokens.FADE_MS.toInt())
-                }
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = t.dp(1) }
                 addView(chevron)
                 addView(label)
@@ -367,6 +382,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
         }
 
         override fun onBindViewHolder(h: Holder, position: Int) {
+            h.dress()
             val item = items[position]
             // Playlist names a little larger than their groups (user); groups line up under the playlist's name.
             val indent = when (item) {
@@ -388,8 +404,8 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
                 } else h.chevron.rotation = turn
                 h.head = item.key
             } else h.head = null
-            // Blue: the entry the guide shows, and the heading holding it (user): the playlist in use, or All playlists
-            // for every playlist's lists. Rebound whenever the current entry changes, so the blue follows it.
+            // In the accent: the entry the guide shows, and the heading holding it (user): the playlist in use, or All
+            // playlists for every playlist's lists. Rebound whenever the current entry changes, so the accent follows it.
             h.row.isSelected = when (item) {
                 is Item.Head -> GroupColumn.foldOf(current) == item.key
                 else -> scopeOf(item) == current

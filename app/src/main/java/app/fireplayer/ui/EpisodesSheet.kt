@@ -44,7 +44,6 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
     private val font500: Typeface? = ResourcesCompat.getFont(activity, R.font.figtree_500)
     private val font600: Typeface? = ResourcesCompat.getFont(activity, R.font.figtree_600)
     private val font700: Typeface? = ResourcesCompat.getFont(activity, R.font.figtree_700)
-    private val accent = color(R.color.accent)
 
     private val root = FrameLayout(activity).apply {
         setBackgroundColor(SHADE)
@@ -239,6 +238,15 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
         }
     }
 
+    /** Another accent was picked, in Settings opened over the sheet: its seasons and cards take it, the row where it is. */
+    fun accentChanged() {
+        if (!isOpen || guide == null) return
+        pills.forEach { stylePill(it, it.isFocused) }
+        val where = at.value
+        buildCards()
+        at.snap(where)
+    }
+
     fun close() {
         if (!isOpen) return
         root.animate().cancel()
@@ -318,13 +326,13 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
     private fun stylePill(pill: TextView, focused: Boolean) {
         val chosen = pill.tag == season
         val fill = when {
-            focused -> color(R.color.focus_fill)
-            chosen -> 0x663D8BFF
+            focused -> Accent.shades.focusFill
+            chosen -> Accent.shades.seasonFill
             else -> 0x12FFFFFF
         }
         val rim = when {
-            focused -> color(R.color.focus_rim)
-            chosen -> ACCENT_RIM
+            focused -> Accent.shades.focusRim
+            chosen -> Accent.shades.ink
             else -> 0x1FFFFFFF
         }
         // Glass look: a season neither selected nor the one shown is a clear glass pod, like the other buttons.
@@ -455,14 +463,14 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
         if (progress > 0.01f) {
             val bar = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setBackgroundColor(0x40FFFFFF)
-                addView(View(activity).apply { setBackgroundColor(accent) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, progress))
+                setBackgroundColor(Accent.shades.track(0x40FFFFFF))
+                addView(View(activity).apply { setBackgroundColor(Accent.shades.bright) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, progress))
                 addView(View(activity), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - progress))
             }
             thumb.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM))
         }
         val badge = when {
-            ep.id == playingId -> badge("Playing", Color.WHITE, accent)
+            ep.id == playingId -> badge("Playing", Color.WHITE, Accent.shades.accent)
             ep.match == ShowGuide.Match.UNSURE -> badge("Unsure", 0xFFC3C8CF.toInt(), 0xBF282C34.toInt())
             else -> null
         }
@@ -472,11 +480,11 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
                 marginEnd = dp(6)
             })
         }
-        // The blue ring of the chosen card, drawn over the picture.
+        // The chosen card's ring in the accent, drawn over the picture.
         val ring = View(activity).apply {
             background = GradientDrawable().apply {
                 cornerRadius = radius
-                setStroke(dp(3), accent)
+                setStroke(dp(3), Accent.shades.bright)
             }
             visibility = View.INVISIBLE
         }
@@ -488,7 +496,7 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
             ellipsize = TextUtils.TruncateAt.END
             val number = "E${ep.number}"
             text = SpannableStringBuilder(number).apply {
-                setSpan(ForegroundColorSpan(0xFF8FB8FF.toInt()), 0, number.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Accent.shades.number), 0, number.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (ep.name.isNotEmpty()) append("  ").append(ep.name)
             }
         }
@@ -545,7 +553,7 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
         background = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
             setColor(fill)
-            if (fill != accent) setStroke(dp(1).coerceAtLeast(1), 0xFF8A9099.toInt())
+            if (fill != Accent.shades.accent) setStroke(dp(1).coerceAtLeast(1), 0xFF8A9099.toInt())
         }
     }
 
@@ -573,8 +581,6 @@ class EpisodesSheet(private val activity: Activity, private val host: ViewGroup)
         val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
         /** The dark wash over the whole screen while the sheet is up. */
         const val SHADE = 0x66000000
-        /** The ring of the season shown: the accent blue, solid. */
-        const val ACCENT_RIM = 0xFF3D8BFF.toInt()
         /** The sheet's own gradient, from clear at its top to nearly black at the bottom. */
         val SHEET_SHADE = intArrayOf(0x00080A0E, 0xD6080A0E.toInt(), 0xF2080A0E.toInt())
     }

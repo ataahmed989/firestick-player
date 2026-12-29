@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
 import android.util.TypedValue
@@ -47,8 +48,10 @@ object FireDialog {
         options: List<String>,
         selected: Int,
         besidePanel: Boolean = false,
-        /** Another option ticked in blue as well: the one the chosen option stands for (Auto's pick). */
+        /** Another option ticked as well: the one the chosen option stands for (Auto's pick). */
         alsoChecked: Int? = null,
+        /** For options that are colours: each one's, in a dot before its name. */
+        dots: List<Int>? = null,
         onPick: (Int) -> Unit,
     ) {
         if (gone(activity)) return
@@ -69,6 +72,12 @@ object FireDialog {
             val ticked = i == selected || i == alsoChecked
             val row = rows.build(option, null, if (ticked) R.drawable.ic_check else null, labelLines = 2)
             row.isSelected = ticked
+            dots?.getOrNull(i)?.let { color ->
+                val dot = View(activity).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+                }
+                row.addView(dot, 0, LinearLayout.LayoutParams(rows.dp(DOT_DP), rows.dp(DOT_DP)).apply { marginEnd = rows.dp(DOT_GAP_DP) })
+            }
             row.setOnClickListener {
                 dialog.dismiss()
                 onPick(i)
@@ -127,7 +136,7 @@ object FireDialog {
         if (busy) {
             val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 isIndeterminate = true
-                indeterminateTintList = ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.accent))
+                indeterminateTintList = ColorStateList.valueOf(Accent.shades.ink)
             }
             box.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rows.dp(4)).apply {
                 bottomMargin = rows.dp(4)
@@ -509,4 +518,7 @@ object FireDialog {
 
     /** The shade over the screen while a small window is open (a quarter dark, as before). */
     private const val SHADE = 0x40000000
+    /** A colour's dot in a window of choices, and the gap after it, dp. */
+    private const val DOT_DP = 12
+    private const val DOT_GAP_DP = 10
 }

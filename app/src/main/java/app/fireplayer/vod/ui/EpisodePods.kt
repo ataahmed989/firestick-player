@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.fireplayer.shell.TextStyle
 import app.fireplayer.shell.Tokens
+import app.fireplayer.ui.Accent
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.GlassStyle
 import app.fireplayer.ui.ImageLoader
@@ -101,10 +102,11 @@ class EpisodePod(context: Context, private val t: Tokens) : View(context), Image
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = VodSizes.RING_COLOR }
     private val badgePaint = textPaint(VodSizes.BADGE)
-    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent }
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = VodSizes.TRACK_COLOR }
-    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = t.accent }
-    private val numberPaint = textPaint(VodSizes.POD_TITLE).apply { color = VodSizes.EPISODE_NUMBER }
+    // These four take the accent's shades as they're drawn.
+    private val badgeFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val numberPaint = textPaint(VodSizes.POD_TITLE)
     private val titlePaint = textPaint(VodSizes.POD_TITLE)
     private val metaPaint = textPaint(VodSizes.POD_META)
 
@@ -240,6 +242,7 @@ class EpisodePod(context: Context, private val t: Tokens) : View(context), Image
         // "E1 · A Shadow of the Past", then "1h 7m · Sep 1, 2022".
         val side = t.dpf(VodSizes.POD_TEXT_SIDE)
         val first = pictureH + t.dpf(VodSizes.POD_TEXT_TOP) - titlePaint.ascent()
+        numberPaint.color = Accent.shades.number
         numberPaint.alpha = alpha
         titlePaint.alpha = alpha
         metaPaint.alpha = alpha
@@ -279,7 +282,10 @@ class EpisodePod(context: Context, private val t: Tokens) : View(context), Image
         val top = pictureH - t.dpf(VodSizes.BAR_BOTTOM) - barH
         val r = t.dpf(VodSizes.BAR_RADIUS)
         val right = width - side
-        trackPaint.alpha = alpha * (VodSizes.TRACK_COLOR ushr 24) / 255
+        val track = Accent.shades.track(VodSizes.TRACK_COLOR)
+        trackPaint.color = track
+        trackPaint.alpha = alpha * (track ushr 24) / 255
+        barPaint.color = t.accentBright
         barPaint.alpha = alpha
         canvas.drawRoundRect(side, top, right, top + barH, r, r, trackPaint)
         val p = progress.coerceIn(0f, 1f)
@@ -294,6 +300,7 @@ class EpisodePod(context: Context, private val t: Tokens) : View(context), Image
         val inset = t.dpf(VodSizes.BADGE_INSET)
         val l = if (right) width - inset - tw - 2 * padX else inset
         val r = t.dpf(VodSizes.BADGE_RADIUS)
+        badgeFill.color = t.accent
         badgeFill.alpha = alpha
         badgePaint.alpha = alpha
         canvas.drawRoundRect(l, inset, l + tw + 2 * padX, inset + th + 2 * padY, r, r, badgeFill)
