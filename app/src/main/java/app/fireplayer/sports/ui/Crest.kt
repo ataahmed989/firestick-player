@@ -15,6 +15,8 @@ object Crests {
     private const val HOST = "https://a.espncdn.com"
     /** One size for all the pages, px: read and kept once however large it's shown. */
     const val PX = 96
+    /** What the keys of the pictures kept in memory say, for all of them to go at once ([ImageLoader.dropAll]). */
+    const val KEY = "|crest"
 
     /**
      * [logo], one of the feed's pictures, at the size it's shown at and, where there is one, the version made for dark
@@ -85,7 +87,7 @@ class Crest(private val owner: View) : ImageTarget {
     private fun ask() {
         val from = logo ?: return
         ImageLoader.load(
-            Crests.address(from, dark = !plain), this, Crests.PX, Crests.PX, Bitmap.Config.ARGB_8888, ::readable, "|crest", fit = ImageLoader.Fit.INSIDE,
+            Crests.address(from, dark = !plain), this, Crests.PX, Crests.PX, Bitmap.Config.ARGB_8888, ::readable, Crests.KEY, fit = ImageLoader.Fit.INSIDE,
         )
     }
 

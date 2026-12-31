@@ -52,6 +52,7 @@ import app.fireplayer.shell.Tokens
 import app.fireplayer.shell.WallpaperView
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.SportsHub
+import app.fireplayer.sports.ui.Crests
 import app.fireplayer.sports.ui.SportsPage
 import app.fireplayer.sports.ui.SportsTrail
 import app.fireplayer.sports.ui.SportsWindows
@@ -1499,6 +1500,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         sports = null
         SportsHub.letGo()
+        // Too small for Live TV's own clearing up ([LiveRoom]): they'd stay in memory beside whatever plays.
+        ImageLoader.dropAll(Crests.KEY)
     }
 
     /** Another profile's (or none, for a kids one): Sports opens anew. */

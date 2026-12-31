@@ -1857,6 +1857,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (player.playingKey == null || fullScreen) return
         popup.close(fade = false, focusBack = false)
         fullScreen = true
+        // The guide comes back without its group column ([toGuide]); a return to the app before that, in full screen,
+        // brings neither it nor the rail over the picture ([start]).
+        sidebarOpen = false
         revealKey = 0
         focusBeforeFull = guide.focusedChannel()?.key
         zappedInFull = false
