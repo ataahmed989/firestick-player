@@ -1332,7 +1332,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (list.isEmpty()) {
             when {
                 s.isFavorites -> showDetailsEmpty("No favorites yet", "Add one with the Favorite button in full screen.")
-                s is GuideScope.Saved -> showDetailsEmpty("No channels yet", "Hold OK on a channel and choose Add to Group.")
+                s is GuideScope.Saved -> showDetailsEmpty("No channels yet", "Hold OK on a channel to add it.")
                 sync.busy -> showDetailsEmpty("Updating the playlist…")
                 else -> showDetailsEmpty("No channels here.")
             }
