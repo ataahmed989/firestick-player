@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -110,6 +112,21 @@ class TvWatch private constructor(private val app: Context) {
         /** The default display, or null. */
         fun display(context: Context): Display? =
             (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+
+        /**
+         * Whether Fire OS has an HDMI sound output just now: none while the TV is off, asleep, unplugged or changing its
+         * refresh rate, when what's read of its sound says nothing of the TV. True where it can't be told (before
+         * Android 6).
+         */
+        fun soundThere(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+            val outputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return true
+            return outputs.any { it.type == AudioDeviceInfo.TYPE_HDMI || it.type == AudioDeviceInfo.TYPE_HDMI_ARC || it.type == HDMI_EARC }
+        }
+
+        /** AudioDeviceInfo.TYPE_HDMI_EARC (Android 12), by number. */
+        private const val HDMI_EARC = 29
 
         /**
          * The HDR types the TV reports now (Display.HdrCapabilities; Android 7 and later), or null when they can't be

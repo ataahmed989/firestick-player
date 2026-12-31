@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Point
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import android.view.Display
@@ -344,19 +342,8 @@ class ThisTvReader(
             maxWidth = size?.x ?: 0,
             maxHeight = size?.y ?: 0,
             sound = if (sound) runCatching { passthrough() }.getOrNull() else null,
-            connected = hdmiThere(),
+            connected = TvWatch.soundThere(app),
         )
-    }
-
-    /**
-     * Whether Fire OS has an HDMI sound output just now: none while the TV is off, asleep or unplugged, when what the
-     * display and sound read says nothing of the TV. True where it can't be told (before Android 6).
-     */
-    private fun hdmiThere(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
-        val outputs = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return true
-        return outputs.any { it.type == AudioDeviceInfo.TYPE_HDMI || it.type == AudioDeviceInfo.TYPE_HDMI_ARC || it.type == HDMI_EARC }
     }
 
     /**
@@ -422,7 +409,5 @@ class ThisTvReader(
         const val STARTUP_CHECK_MS = 8_000L
         /** Coming back to the front reads the TV once a minute at most. */
         const val FRONT_GAP_MS = 60_000L
-        /** AudioDeviceInfo.TYPE_HDMI_EARC (Android 12), by number. */
-        private const val HDMI_EARC = 29
     }
 }

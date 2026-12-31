@@ -276,6 +276,18 @@ object PlayerFactory {
         .build()
 
     /**
+     * Which sound the TV takes as it is (several calls into Fire OS: off the main thread), or null while it has no sound
+     * output, when it says nothing of the TV. For the sound chosen while the TV changes its rate ([DisplaySwitch.took]).
+     */
+    fun lookAtSound(context: Context): ((Format) -> Boolean)? {
+        if (!TvWatch.soundThere(context)) return null
+        val caps = AudioCapabilities.getCapabilities(context, MEDIA_AUDIO, null)
+        // Gone meanwhile: what was read may be of no TV.
+        if (!TvWatch.soundThere(context)) return null
+        return { f -> caps.isPassthroughPlaybackSupported(f, MEDIA_AUDIO) }
+    }
+
+    /**
      * A player for live channels (Live TV guide miniature and full screen share this one player). Same decoders and
      * sound handling as films (hardware first, FFmpeg for sound the TV can't decode, passthrough as set), but a short
      * live buffer so a channel starts in a second or two, and plain HTTP: live links are often tokenised, so a
