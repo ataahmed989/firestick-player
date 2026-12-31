@@ -198,7 +198,8 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
 
     /**
      * What stands between two crests, about [x], [y]: both scores, the loser's quieter, or [none] while there are none.
-     * [score], [between]: the words' paints; [gap]: from the middle to a score.
+     * [score], [between]: the words' paints; [gap]: from the dash to a score. The scores together are in the middle, not
+     * the dash: each crest has the same room beside it.
      */
     fun middle(canvas: Canvas, g: Game, none: String, x: Float, y: Float, gap: Float, score: TextPaint = this.score, between: TextPaint = this.between) {
         val one = g.first.score
@@ -208,15 +209,16 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
             return
         }
         val base = y - (score.ascent() + score.descent()) / 2f
+        val dash = x + (score.measureText(one) - score.measureText(two)) / 2f
         score.textAlign = Paint.Align.CENTER
         score.alpha = LOST
-        canvas.drawText(DASH, x, base, score)
+        canvas.drawText(DASH, dash, base, score)
         score.textAlign = Paint.Align.RIGHT
         score.alpha = if (lost(g, g.first)) LOST else 255
-        canvas.drawText(one, x - gap, base, score)
+        canvas.drawText(one, dash - gap, base, score)
         score.textAlign = Paint.Align.LEFT
         score.alpha = if (lost(g, g.second)) LOST else 255
-        canvas.drawText(two, x + gap, base, score)
+        canvas.drawText(two, dash + gap, base, score)
         score.alpha = 255
     }
 
