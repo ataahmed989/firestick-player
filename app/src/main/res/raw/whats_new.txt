@@ -1,3 +1,7 @@
+Disc subtitles
+- Subtitles from Blu-rays and DVDs, shown as text, have far fewer wrong letters and signs: "[wailing]" no longer turns into "[wailingI".
+- It works for English, French, German, Spanish, Italian, Portuguese, Dutch, Swedish, Norwegian, Danish, Finnish, Indonesian and Malay.
+---
 Accent color
 - Settings › Look has a new Accent color: Blue, Teal, Green, Orange, Red, Pink, Purple or Gray.
 - Badges, switches, progress bars and everything else that was blue follow it, and what's selected has a paler shade of it.

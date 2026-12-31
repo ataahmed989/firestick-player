@@ -38,7 +38,7 @@ class PictureTextTest {
         FakeReader(log, gate)
     }
 
-    private fun job(key: Long, track: String? = "3") = PictureText.Job(key, ByteArray(0), 0, 0, track, false)
+    private fun job(key: Long, track: String? = "3") = PictureText.Job(key, WordPicture.EMPTY, track)
 
     private fun waitFor(what: String, check: () -> Boolean) {
         val end = System.currentTimeMillis() + 5_000
@@ -143,5 +143,20 @@ class PictureTextTest {
         Thread.sleep(50)
         assertTrue(readingThreads().isEmpty())
         assertEquals(null, text.resultOf(1))
+    }
+
+    /** Letters are looked at by their shape in the languages whose letters are known; in others all is as before. */
+    @Test
+    fun `the language letters are read as`() {
+        assertEquals("en", PictureText.lettersOf("en-GB", guessed = false))
+        assertEquals("pt", PictureText.lettersOf("pt-BR", guessed = false))
+        assertEquals("no", PictureText.lettersOf("no-nob", guessed = false))
+        assertEquals("ms", PictureText.lettersOf("ms-ind", guessed = false))
+        assertEquals(null, PictureText.lettersOf("pl", guessed = false))
+        assertEquals(null, PictureText.lettersOf("tr", guessed = false))
+        // A track that names none: what the viewer wants, else English.
+        assertEquals("fr", PictureText.lettersOf("fr", guessed = true))
+        assertEquals("en", PictureText.lettersOf("ar", guessed = true))
+        assertEquals("en", PictureText.lettersOf("", guessed = true))
     }
 }

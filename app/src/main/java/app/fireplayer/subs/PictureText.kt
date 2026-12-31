@@ -13,16 +13,21 @@ import androidx.media3.common.util.Consumer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.SubtitleParser
+import app.fireplayer.BuildConfig
+import app.fireplayer.R
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.MlKit
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.WeakHashMap
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * Reads picture subtitles (Blu-ray PGS, DVD VobSub, DVB) as text, so they can be drawn in the chosen style like
@@ -32,6 +37,9 @@ import java.util.concurrent.TimeUnit
  * so a subtitle's text is usually ready before it's due. The picture that comes back at display time is a copy of
  * the one that was loaded, so the two are matched by their pixels. Only languages written in the Latin alphabet
  * are read; others stay pictures.
+ *
+ * Text recognition knows words, and guesses at signs: "[wailing]" comes back as "[wailingI". So in the languages whose
+ * letters are known by their shape ([LetterSense]), each letter is looked at once more ([PictureLetters]).
  *
  * Nothing of text recognition runs while no picture track is read as text: the reading thread starts, and loads the
  * reader ([Reader]: ML Kit, started then on that thread ([startMlKit]), not at every app start; its own start-up
@@ -58,16 +66,21 @@ class PictureText internal constructor(
 
     internal class Job(
         val key: Long,
-        val nv21: ByteArray,
-        val width: Int,
-        val height: Int,
+        val picture: WordPicture,
         // Read ahead from this track (format id); null when asked for at display time.
         val track: String?,
-        // The track's language is unknown, so a read only counts when it's confident (see [read]).
-        val strict: Boolean,
+        // What its letters are read as; null for a language whose letters aren't known by their shape.
+        val language: String? = null,
+        // Nobody says what the track's language is, so a read only counts when it's sure to be written in these letters.
+        val strict: Boolean = false,
+        // Which of the tracks shown so far it is of: each has letters of its own size.
+        val film: Int = 0,
     ) {
         // On screen now, so read first.
         var due = false
+
+        // How long looking at its letters took (for the log).
+        @Volatile var lettersMs = 0L
     }
 
     // Results by picture, the most recent few hundred. "" means the picture holds no text.
@@ -78,12 +91,16 @@ class PictureText internal constructor(
     private val jobs = LinkedBlockingDeque<Job>()
     // Not pictures: ask the reading thread to end ([stop]), or to load the reader now ([showTrack]). Due, so only [stop]
     // or the thread itself takes them out of the queue.
-    private val letGo = Job(Long.MIN_VALUE, ByteArray(0), 0, 0, "", false).apply { due = true }
-    private val warmUp = Job(Long.MIN_VALUE + 1, ByteArray(0), 0, 0, "", false).apply { due = true }
+    private val letGo = Job(Long.MIN_VALUE, WordPicture.EMPTY, "").apply { due = true }
+    private val warmUp = Job(Long.MIN_VALUE + 1, WordPicture.EMPTY, "").apply { due = true }
     private val keys = WeakHashMap<Bitmap, Long>()
     @Volatile private var broken = false
     // The picture track being shown as text: the only one read ahead. Null: none.
     @Volatile private var shownTrack: String? = null
+    @Volatile private var film = 0
+
+    /** The language the viewer wants subtitles in ("" for none chosen): the best guess for a track that names none. */
+    @Volatile var wanted: () -> String = { "" }
     @Volatile private var released = false
     // Reading waits till then (elapsedRealtime): see [holdFor].
     @Volatile private var heldUntil = 0L
@@ -134,7 +151,7 @@ class PictureText internal constructor(
                     continue
                 }
                 val text = guarded { r.read(job) }
-                Log.d(TAG, "Read a picture in ${SystemClock.elapsedRealtime() - started} ms, ${jobs.size} waiting")
+                Log.d(TAG, "Read a picture in ${SystemClock.elapsedRealtime() - started} ms (letters ${job.lettersMs} ms), ${jobs.size} waiting")
                 synchronized(this) {
                     pending.remove(job.key)
                     if (text != null) results[job.key] = text
@@ -193,6 +210,7 @@ class PictureText internal constructor(
      * ends ([stop]).
      */
     fun showTrack(id: String?) {
+        if (id != shownTrack) film++
         shownTrack = id
         if (id == null) {
             stop()
@@ -210,10 +228,10 @@ class PictureText internal constructor(
     fun discardAhead() = dropQueued { true }
 
     /**
-     * Starts reading [bitmap] (a subtitle in [language]) unless it has been read or is on its way. [soon]: it's due
-     * now, so it goes first.
+     * Starts reading [bitmap] (a subtitle in [language]) unless it has been read or is on its way. [share]: how much of
+     * the screen's height it takes ([androidx.media3.common.text.Cue.bitmapHeight]). [soon]: it's due now, so it goes first.
      */
-    fun prepare(bitmap: Bitmap, language: String?, soon: Boolean = false, track: String? = null) {
+    fun prepare(bitmap: Bitmap, language: String?, share: Float, soon: Boolean = false, track: String? = null) {
         if (broken || released) return
         val key = keyOf(bitmap)
         synchronized(this) {
@@ -244,7 +262,7 @@ class PictureText internal constructor(
                 return
             }
         }
-        enqueue(toJob(key, bitmap, track, unknown(language)), soon)
+        enqueue(toJob(key, bitmap, track, language, share), soon)
     }
 
     /** [job] waits to be read ([soon]: first, it's due now), and the reading thread starts if it isn't running. */
@@ -307,7 +325,7 @@ class PictureText internal constructor(
                     output: Consumer<CuesWithTiming>,
                 ) {
                     parser.parse(data, offset, length, outputOptions) { cues ->
-                        if (shows(track)) for (cue in cues.cues) cue.bitmap?.let { prepare(it, format.language, track = track) }
+                        if (shows(track)) for (cue in cues.cues) cue.bitmap?.let { prepare(it, format.language, cue.bitmapHeight, track = track) }
                         output.accept(cues)
                     }
                 }
@@ -368,52 +386,14 @@ class PictureText internal constructor(
         return hash
     }
 
-    /**
-     * Turns the picture into dark text on white, the way text recognition reads best: bright letters become dark,
-     * and their dark outline and the see-through background both become white. Two-line Blu-ray pictures are
-     * halved, which still leaves letters about 30 pixels tall and makes reading four times quicker; tiny ones are
-     * doubled.
-     */
-    private fun toJob(key: Long, bitmap: Bitmap, track: String?, strict: Boolean): Job {
+    private fun toJob(key: Long, bitmap: Bitmap, track: String?, language: String?, share: Float): Job {
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)
         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        // Dark on white, before resizing: 255 where nothing is drawn.
-        val grey = IntArray(w * h)
-        for (i in pixels.indices) {
-            val p = pixels[i]
-            val a = p ushr 24
-            grey[i] = if (a == 0) 255 else {
-                val lum = (((p shr 16) and 0xFF) * 77 + ((p shr 8) and 0xFF) * 150 + (p and 0xFF) * 29) shr 8
-                255 - lum * a / 255
-            }
-        }
-        val halve = h > LARGE_HEIGHT
-        val double = h < SMALL_HEIGHT
-        val sw = if (halve) w / 2 else if (double) w * 2 else w
-        val sh = if (halve) h / 2 else if (double) h * 2 else h
-        val outW = (sw + 2 * PAD + 1) and 1.inv()
-        val outH = (sh + 2 * PAD + 1) and 1.inv()
-        // NV21: a grey plane, then colour at half resolution (left neutral).
-        val nv21 = ByteArray(outW * outH * 3 / 2)
-        java.util.Arrays.fill(nv21, 0, outW * outH, 0xFF.toByte())
-        java.util.Arrays.fill(nv21, outW * outH, nv21.size, 0x80.toByte())
-        for (y in 0 until sh) {
-            val row = (PAD + y) * outW + PAD
-            for (x in 0 until sw) {
-                val value = when {
-                    halve -> {
-                        val i = 2 * y * w + 2 * x
-                        (grey[i] + grey[i + 1] + grey[i + w] + grey[i + w + 1]) / 4
-                    }
-                    double -> grey[(y / 2) * w + x / 2]
-                    else -> grey[y * w + x]
-                }
-                nv21[row + x] = value.toByte()
-            }
-        }
-        return Job(key, nv21, outW, outH, track, strict)
+        val screen = if (share > 0f && share <= 1f) (h / share).roundToInt() else USUAL_SCREEN
+        val strict = unknown(language)
+        return Job(key, WordPicture.of(pixels, w, h, screen), track, lettersOf(if (strict) wanted() else language, strict), strict, film)
     }
 
     /** Text recognition by ML Kit: its client, and the thread it reads on, made when the reading thread first needs them. */
@@ -439,21 +419,76 @@ class PictureText internal constructor(
             java.util.Arrays.fill(nv21, 0, w * h, 0xFF.toByte())
             java.util.Arrays.fill(nv21, w * h, nv21.size, 0x80.toByte())
             Tasks.await(client().process(InputImage.fromByteArray(nv21, w, h, 0, InputImage.IMAGE_FORMAT_NV21)), 30, TimeUnit.SECONDS)
+            recognition.execute {
+                runCatching {
+                    letters(0)
+                    PictureWords.mend("", "en")
+                }
+            }
         }
 
         override fun read(job: Job): String {
-            val image = InputImage.fromByteArray(job.nv21, job.width, job.height, 0, InputImage.IMAGE_FORMAT_NV21)
-            // Generous: a slow read still beats none, and it's kept for when the subtitle comes round again.
-            val result = Tasks.await(client().process(image), 30, TimeUnit.SECONDS)
-            val found = result.textBlocks.flatMap { it.lines }
-            // A track of unknown language may be Cyrillic or Chinese, which this recogniser turns into look-alike
-            // letters: only a confident read counts.
-            if (job.strict && found.any { it.confidence < MIN_CONFIDENCE }) return ""
-            val lines = found.mapNotNull { line ->
-                val box = line.boundingBox ?: return@mapNotNull null
-                box to line.text
+            // Bright letters with a dark edge are the usual thing; dark ones only show the other way round.
+            for (dark in BRIGHT_THEN_DARK) {
+                val ink = job.picture.ink(dark) ?: continue
+                val page = job.picture.page(dark)
+                val image = InputImage.fromByteArray(page.nv21, page.width, page.height, 0, InputImage.IMAGE_FORMAT_NV21)
+                // Generous: a slow read still beats none, and it's kept for when the subtitle comes round again.
+                val found = Tasks.await(client().process(image), 30, TimeUnit.SECONDS).textBlocks.flatMap { it.lines }
+                if (BuildConfig.DEBUG) Log.d(TAG, "Found: ${found.joinToString(" / ") { it.text }}")
+                val heard = heard(found, page.scale, job.picture)
+                // On the recognition's thread, like the rest of the reading: at a background priority it could come late.
+                val confident = found.all { it.confidence >= MIN_CONFIDENCE }
+                val words = recognition.submit(Callable { words(job, ink, heard, confident) }).get(30, TimeUnit.SECONDS)
+                // Nothing found in the dark part, and it's no larger than a note: a black patch.
+                if (dark && heard.isEmpty() && words == "♪") return ""
+                if (words.isNotEmpty() || found.isNotEmpty()) return words
             }
-            return assemble(lines)
+            return ""
+        }
+
+        /** The lines found and their words, where they stand in what is drawn of the picture. */
+        private fun heard(found: List<Text.Line>, scale: Double, picture: WordPicture): List<Heard> {
+            fun placed(text: String, box: Rect, words: List<Heard>) = Heard(
+                text,
+                (box.left - WordPicture.PAD) * scale - picture.left,
+                (box.top - WordPicture.PAD) * scale - picture.top,
+                (box.right - WordPicture.PAD) * scale - picture.left,
+                (box.bottom - WordPicture.PAD) * scale - picture.top,
+                words,
+            )
+            return found.mapNotNull { line ->
+                line.boundingBox?.let { box ->
+                    placed(line.text, box, line.elements.mapNotNull { word -> word.boundingBox?.let { placed(word.text, it, emptyList()) } })
+                }
+            }
+        }
+
+        private fun words(job: Job, ink: Ink, heard: List<Heard>, confident: Boolean): String {
+            val language = job.language ?: return PictureWords.assemble(heard)
+            val started = SystemClock.elapsedRealtime()
+            return try {
+                letters(job.film).read(ink, job.picture.screen, heard, language, sure = !job.strict, confident = confident)
+            } catch (e: Exception) {
+                // Then as before there were shapes.
+                Log.w(TAG, "Letters not looked at", e)
+                if (job.strict) "" else PictureWords.assemble(heard)
+            } finally {
+                job.lettersMs = SystemClock.elapsedRealtime() - started
+            }
+        }
+
+        // The letters' shapes, loaded when first needed, and what is remembered of the size of one track's. Only used on
+        // the recognition's thread.
+        private var sense: LetterSense? = null
+        private var letters: PictureLetters? = null
+        private var lettersFilm = 0
+
+        private fun letters(film: Int): PictureLetters {
+            letters?.let { if (lettersFilm == film) return it }
+            val known = sense ?: app.resources.openRawResource(R.raw.letters).use { LetterSense(it) }.also { sense = it }
+            lettersFilm = film
+            return PictureLetters(known).also { letters = it }
         }
 
         override fun close() {
@@ -467,38 +502,13 @@ class PictureText internal constructor(
         private const val TAG = "FirePlayerOcr"
         private const val MAX_QUEUED = 30
         private const val HOLD_STEP_MS = 100L
-        // Blu-ray pictures of two lines are about 140 pixels tall, DVD ones about 80.
-        private const val LARGE_HEIGHT = 120
-        private const val SMALL_HEIGHT = 50
-        private const val PAD = 16
         private const val MIN_CONFIDENCE = 0.7f
+        // Where a cue doesn't say how much of the screen its picture takes: as on a Blu-ray.
+        private const val USUAL_SCREEN = 1080
+        private val BRIGHT_THEN_DARK = booleanArrayOf(false, true)
 
         private val mlKitLock = Any()
         @Volatile private var mlKitStarted = false
-
-        /** Puts the recognised lines back in reading order: top to bottom, and pieces of one row left to right. */
-        private fun assemble(lines: List<Pair<Rect, String>>): String {
-            if (lines.isEmpty()) return ""
-            val rows = mutableListOf<MutableList<Pair<Rect, String>>>()
-            for (line in lines.sortedBy { it.first.centerY() }) {
-                val row = rows.lastOrNull()
-                val previous = row?.last()?.first
-                if (row != null && previous != null && kotlin.math.abs(line.first.centerY() - previous.centerY()) < previous.height() / 2) {
-                    row.add(line)
-                } else {
-                    rows.add(mutableListOf(line))
-                }
-            }
-            return rows.joinToString("\n") { row ->
-                row.sortedBy { it.first.left }.joinToString(" ") { clean(it.second) }
-            }.trim()
-        }
-
-        private fun clean(text: String): String = text
-            // A capital I in subtitle fonts often comes back as a bar.
-            .replace('|', 'I')
-            .replace(Regex("\\s+"), " ")
-            .trim()
 
         /**
          * Starts ML Kit (once per process), the first time a picture is read, on the reading thread: ML Kit's own
@@ -530,6 +540,12 @@ class PictureText internal constructor(
 
         private fun unknown(language: String?): Boolean =
             language == null || language.lowercase() in setOf("und", "mul", "mis", "zxx")
+
+        /** The language letters are read as by their shape ("en" for "en-GB"); null where they aren't known. [guessed]: nobody named it, so then it's English. */
+        internal fun lettersOf(language: String?, guessed: Boolean): String? {
+            val plain = language?.lowercase()?.substringBefore('-')?.substringBefore('_')
+            return if (plain != null && LetterSense.knows(plain)) plain else if (guessed) "en" else null
+        }
 
         fun readable(language: String?): Boolean {
             val code = language?.lowercase()?.substringBefore('-')?.substringBefore('_') ?: return true
