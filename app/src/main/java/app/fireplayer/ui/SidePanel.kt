@@ -1386,6 +1386,8 @@ class SidePanel(private val activity: Activity) {
             // Settings › Rows: Home's services' order, and the rail's shortcuts to them.
             "Streaming Services" to R.drawable.ic_head_services,
             "Service shortcuts" to R.drawable.ic_head_pin,
+            // Under Home's rows: its games.
+            "Live & Upcoming" to R.drawable.ic_sports,
             "Playlist" to R.drawable.ic_head_list,
             "Account" to R.drawable.ic_key,
             "Xtream Codes parameters" to R.drawable.ic_head_tv,

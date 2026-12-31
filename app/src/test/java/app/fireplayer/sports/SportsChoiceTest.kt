@@ -87,6 +87,19 @@ class SportsChoiceTest {
     }
 
     @Test
+    fun whatHomesRowNeeds() {
+        val c = SportsChoice().show(League.NBA, true).show(League.CHAMPIONS_LEAGUE, true).show(League.NHL, true)
+            .follow(arsenal, true).follow(Entry(League.MENS_TENNIS), true)
+        assertEquals(c.needed, c.homeNeeds)
+        // Only the viewer's own: a club can play in any soccer competition shown.
+        val mine = c.copy(homeMine = true)
+        assertEquals(setOf(League.MENS_TENNIS, League.PREMIER_LEAGUE, League.CHAMPIONS_LEAGUE), mine.homeNeeds)
+        assertEquals(emptySet<League>(), SportsChoice().show(League.NBA, true).copy(homeMine = true).homeNeeds)
+        assertEquals(mine.copy(homeLive = true), SportsChoice.read(mine.copy(homeLive = true).text()))
+        assertFalse("home" in c.text())
+    }
+
+    @Test
     fun lookedAtLast() {
         var c = SportsChoice()
         for (i in 1..15) c = c.saw(Entry(League.NBA, Team("nba:$i", "Team $i")))

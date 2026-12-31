@@ -32,6 +32,9 @@ data class SportsChoice(
     val seen: List<Entry> = emptyList(),
     /** The saved channel group Recent Sports Channels is of. */
     val group: String = SavedGroup.SPORTS,
+    /** Home's row of games ([SportsRows.home]): only the viewer's own; only those on now. */
+    val homeMine: Boolean = false,
+    val homeLive: Boolean = false,
 ) {
 
     /** The keys followed ([Team.key]). */
@@ -42,6 +45,17 @@ data class SportsChoice(
         addAll(leagues)
         addAll(whole)
         follows.mapTo(this) { it.league }
+    }
+
+    /**
+     * The competitions Home's row needs: all of [needed], or, with only the viewer's own games in it, those someone
+     * followed is known to play in: a club in every soccer competition shown.
+     */
+    val homeNeeds: Set<League> get() = if (!homeMine) needed else LinkedHashSet<League>().apply {
+        addAll(whole)
+        follows.mapTo(this) { it.league }
+        val spaces = follows.mapTo(HashSet()) { it.league.space }
+        leagues.filterTo(this) { it.space in spaces }
     }
 
     /** The college competitions that need every team's games, not only the ranked ones': a team in one is followed. */
@@ -79,6 +93,8 @@ data class SportsChoice(
         entries("follows", follows)
         entries("seen", seen)
         if (group != SavedGroup.SPORTS) put("group", group)
+        if (homeMine) put("homeMine", true)
+        if (homeLive) put("homeLive", true)
     }.toString()
 
     private fun JSONObject.list(name: String, items: List<String>) {
@@ -115,6 +131,7 @@ data class SportsChoice(
                     leagues("leagues"), leagues("whole"), entries("follows").filter { it.team != null },
                     words("order"), words("hidden").toSet(), entries("seen").take(MOST_SEEN),
                     o.optString("group").ifEmpty { SavedGroup.SPORTS },
+                    o.optBoolean("homeMine"), o.optBoolean("homeLive"),
                 )
             } catch (e: JSONException) {
                 SportsChoice()

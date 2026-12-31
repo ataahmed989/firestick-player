@@ -18,6 +18,7 @@ import app.fireplayer.profiles.Profiles
 import app.fireplayer.vod.data.HttpStatus
 import app.fireplayer.vod.data.JsonCache
 import app.fireplayer.vod.data.VodRepositories
+import org.json.JSONObject
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -31,12 +32,23 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+/** What Home's row of games has of Sports ([app.fireplayer.sports.ui.HomeGames]). */
+interface HomeSports {
+    val choice: SportsChoice
+    val feed: SportsFeed
+    /** A picture plays beside the page. */
+    fun calm(on: Boolean)
+    /** The games [keep] had last for this profile, for the row to begin with; told on the main thread. */
+    fun kept(told: (List<Game>) -> Unit)
+    fun keep(games: List<Game>)
+}
+
 /**
  * What the app's screens share of Sports: the games ([feed]), what the profile in use chose ([choice]) and the channels
  * a game may be on ([find]). Made when the Sports page or a search first asks for it. Nothing in it runs by itself: its
  * two threads end when there's nothing to read, and the feed asks for games only while a screen wants them. Main thread.
  */
-class SportsHub private constructor(private val app: Context) {
+class SportsHub private constructor(private val app: Context) : HomeSports {
 
     private val main = Handler(Looper.getMainLooper())
     private val prefs = Prefs(app)
@@ -46,14 +58,14 @@ class SportsHub private constructor(private val app: Context) {
     ).apply { allowCoreThreadTimeOut(true) }
     private val cache = JsonCache(File(app.cacheDir, "sports"), System::currentTimeMillis)
 
-    val feed = SportsFeed(Net(), cache, pool, { main.post(it) }, Wait(main), System::currentTimeMillis, { TimeZone.getDefault() })
+    override val feed = SportsFeed(Net(), cache, pool, { main.post(it) }, Wait(main), System::currentTimeMillis, { TimeZone.getDefault() })
 
     init {
         pool.execute { cache.trim(CACHE_MOST, CACHE_KEEP) }
     }
 
     /** A picture plays beside the page ([on]): games are read one at a time. */
-    fun calm(on: Boolean) {
+    override fun calm(on: Boolean) {
         pool.corePoolSize = if (on) 1 else THREADS
     }
 
@@ -63,7 +75,7 @@ class SportsHub private constructor(private val app: Context) {
     private var chosen = SportsChoice()
 
     /** The current profile's; read again once another is in use. */
-    val choice: SportsChoice
+    override val choice: SportsChoice
         get() {
             val id = Profiles.of(app).current().id
             if (id != chosenBy) {
@@ -79,6 +91,23 @@ class SportsHub private constructor(private val app: Context) {
         if (now == chosen) return
         chosen = now
         prefs.sports = now.text()
+    }
+
+    // ---- Home's row -------------------------------------------------------------------------------------------------------
+
+    private val homeKey: String get() = "2/home/" + Profiles.of(app).current().id
+
+    override fun kept(told: (List<Game>) -> Unit) {
+        val key = homeKey
+        pool.execute {
+            val games = GameJson.games(cache.read(key)?.data?.optJSONArray("list"))
+            main.post { told(games) }
+        }
+    }
+
+    override fun keep(games: List<Game>) {
+        val key = homeKey
+        pool.execute { cache.write(key, JSONObject().put("list", GameJson.ofGames(games)), 0) }
     }
 
     // ---- Channels, from what's stored on the TV ---------------------------------------------------------------------------
@@ -141,6 +170,10 @@ class SportsHub private constructor(private val app: Context) {
         private var hub: SportsHub? = null
 
         fun get(context: Context): SportsHub = hub ?: SportsHub(context.applicationContext).also { hub = it }
+
+        /** For Home's row: null while the profile in use has nothing chosen that would be in it, and nothing is made for it then. */
+        fun forHome(context: Context): SportsHub? =
+            if (Prefs(context).sports.isEmpty()) null else get(context).takeIf { it.choice.homeNeeds.isNotEmpty() }
 
         /** What's read is let go of (kept on the TV's storage): no screen that shows it is left. */
         fun letGo() {

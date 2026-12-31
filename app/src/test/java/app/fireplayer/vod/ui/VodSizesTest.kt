@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.sports.ui.GameCard
 import app.fireplayer.vod.RowStyle
 import app.fireplayer.vod.data.Services
 import app.fireplayer.vod.data.Service
@@ -36,6 +37,18 @@ class VodSizesTest {
         // An episode card keeps its size whatever the row's.
         assertEquals(VodSizes.WIDE_W, VodSizes.cardW(RowStyle.EPISODE, large = true))
         assertEquals(VodSizes.WIDE_H, VodSizes.pictureH(RowStyle.EPISODE, large = true))
+    }
+
+    @Test
+    fun homesGamesAreAsLargeAsItsContinueCards() {
+        val a = RowStyle.WIDE
+        val b = RowStyle.GAMES
+        assertEquals(VodSizes.cardW(a, large = true) to VodSizes.cardH(a, large = true), VodSizes.cardW(b, large = true) to VodSizes.cardH(b, large = true))
+        // As their cards draw them, word for word at that size.
+        assertEquals(GameCard.LARGE.w to GameCard.LARGE.h, VodSizes.cardW(b, large = true) to VodSizes.cardH(b, large = true))
+        assertEquals(VodSizes.bandH(a, header = true, gapBelow = VodSizes.ROW_GAP, large = true), VodSizes.bandH(b, header = true, gapBelow = VodSizes.ROW_GAP, large = true), 0f)
+        assertEquals(VodSizes.grow(a), VodSizes.grow(b), 0f)
+        assertEquals(false, VodSizes.labelled(b) || VodSizes.isChips(b) || VodSizes.still(b))
     }
 
     @Test

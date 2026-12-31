@@ -36,7 +36,7 @@ class RowSettingsTest {
         s.setOn(Page.HOME, "home.my_list", false)
         s.setOrder(Page.HOME, listOf("home.popular_shows", "home.continue"))
         assertTrue(s.add(Page.HOME, key(Page.HOME, "top10.both")))
-        val expected = listOf("home.popular_shows", "home.continue", "home.services", "home.next_episodes", "home.popular_movies", "home.add.top10.both")
+        val expected = listOf("home.popular_shows", "home.continue", "home.services", "home.games", "home.next_episodes", "home.popular_movies", "home.add.top10.both")
         assertEquals(expected, s.rows(Page.HOME).map { it.key })
         assertFalse(s.isDefault(Page.HOME))
         // Read again from what was stored: the same, and the other pages untouched.
@@ -45,6 +45,22 @@ class RowSettingsTest {
         assertEquals(listOf(false), again.entries(Page.HOME).filter { it.spec.key == "home.my_list" }.map { it.on })
         assertEquals(PageRows.rows(Page.MOVIES, 2026), again.rows(Page.MOVIES))
         assertEquals(setOf(Page.HOME), store.saved.keys)
+    }
+
+    @Test
+    fun homesGamesComeUnderTheServicesWhereverTheViewerPutThose() {
+        store.write(Page.HOME, "+home.continue\n+home.my_list\n+home.popular_movies\n+home.services\n-home.next_episodes\n+home.popular_shows")
+        val s = settings()
+        assertEquals(
+            listOf("home.continue", "home.my_list", "home.popular_movies", "home.services", "home.games", "home.popular_shows"),
+            s.rows(Page.HOME).map { it.key },
+        )
+        // Switched off it stays off, where it was.
+        s.setOn(Page.HOME, "home.games", false)
+        assertFalse(settings().rows(Page.HOME).any { it.key == "home.games" })
+        assertEquals(4, settings().entries(Page.HOME).indexOfFirst { it.spec.key == "home.games" })
+        // It isn't one of the rows to add, there or on another page.
+        for (page in Page.entries) assertFalse(s.choices(page, hasTmdbKey = true).any { "games" in it.key })
     }
 
     @Test

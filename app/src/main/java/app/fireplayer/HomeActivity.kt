@@ -1456,8 +1456,12 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         focusPage()
     }
 
-    /** A game Live TV search found: its page, which Back leaves for the search as it was ([leaveSports]). */
+    /** The tab a game's page was opened from: Home's row, or Live TV search. */
+    private var gameFrom = NavRail.Tab.SEARCH
+
+    /** A game in Home's row, or one Live TV search found: its page, which Back leaves for that one as it was ([leaveSports]). */
     override fun openGame(game: Game) {
+        gameFrom = rail.selected
         vodPages.current?.keepSearch()
         serviceFrom = null
         sportsTrail.visit(SportsTrail.OfGame(game))
@@ -1468,7 +1472,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     override fun leaveSports() {
-        showTab(NavRail.Tab.SEARCH)
+        showTab(gameFrom)
         rail.focusSelected()
         focusPage()
     }

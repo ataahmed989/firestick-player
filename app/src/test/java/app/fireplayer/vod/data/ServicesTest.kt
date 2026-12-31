@@ -56,7 +56,7 @@ class ServicesTest {
         store.write(Page.HOME, "+home.popular_movies\n+home.continue\n-home.my_list\n+home.next_episodes\n+home.popular_shows")
         val rows = RowSettings(store) { 2026 }
         assertEquals(
-            listOf("home.popular_movies", "home.continue", "home.services", "home.next_episodes", "home.popular_shows"),
+            listOf("home.popular_movies", "home.continue", "home.services", "home.games", "home.next_episodes", "home.popular_shows"),
             rows.rows(Page.HOME).map { it.key },
         )
         // And it moves like any other row.

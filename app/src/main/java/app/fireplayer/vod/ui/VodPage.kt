@@ -25,6 +25,7 @@ import app.fireplayer.live.LiveSearch
 import app.fireplayer.live.ui.GroupWindows
 import app.fireplayer.live.ui.LaunchList
 import app.fireplayer.live.ui.LiveSearchView
+import app.fireplayer.live.ui.LogoCache
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.PressHold
@@ -34,6 +35,13 @@ import app.fireplayer.shell.HeaderClock
 import app.fireplayer.shell.RailMotion
 import app.fireplayer.shell.Tokens
 import app.fireplayer.sports.Game
+import app.fireplayer.sports.ui.HomeGames
+import app.fireplayer.sports.ui.Item
+import app.fireplayer.sports.ui.RowModel
+import app.fireplayer.sports.ui.SportsCard
+import app.fireplayer.sports.ui.SportsHero
+import app.fireplayer.sports.ui.SportsLook
+import app.fireplayer.sports.ui.SportsPaints
 import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.Glass
@@ -143,7 +151,7 @@ class VodPage(
         fun openSports() {}
         /** Sports' card's small window: Sports has the rail's first shortcut ([on]) or leaves it. */
         fun pinSports(on: Boolean) {}
-        /** OK on a game Live TV search found: its page opens, and Back on it comes back here ([keepSearch]). */
+        /** OK on a game in Home's row, or one Live TV search found: its page opens, and Back on it comes back here ([keepSearch]). */
         fun openGame(game: Game) {}
         /** The live picture waits for its stream: what can wait does. */
         fun liveBusy(): Boolean = false
@@ -281,6 +289,11 @@ class VodPage(
     private var headerId: String? = null
     private val rows = ArrayList<TitleRow>()
     private var rowsBuilt = false
+    /** What Home's row of games shows, and when it's read; made as that row first loads. */
+    private var games: HomeGames? = null
+    private var gamesLook: SportsLook? = null
+    /** Games (and when they were gone through) for a row that isn't shown yet: it would push away the one the viewer is on ([showGames]). */
+    private var gamesWaiting: Pair<RowModel, Long>? = null
     private var seeAll: SeeAllPage? = null
     /** The row and item See all was opened from. */
     private var seeAllFrom: Pair<TitleRow, Int>? = null
@@ -672,6 +685,7 @@ class VodPage(
         if (search && !searchKept) clearSearch()
         liveResults?.pause()
         pause()
+        showWaitingGames()
         root.visibility = View.GONE
     }
 
@@ -698,6 +712,8 @@ class VodPage(
             row.cancel?.cancel()
             row.moreCancel?.cancel()
         }
+        games?.release()
+        gamesLook?.logos?.clear()
         headerCancel?.cancel()
         resolveCancel?.cancel()
         window?.release()
@@ -750,6 +766,7 @@ class VodPage(
         stopAhead()
         if (!resumed) return
         resumed = false
+        syncGames()
         repo?.removeLibraryListener(libraryListener)
         main.removeCallbacks(clockTick)
         header.release()
@@ -1019,6 +1036,8 @@ class VodPage(
         updateHeaderPause()
         updateImages()
         if (RowRules.nearEnd(index, row.cards.size)) loadMore(row)
+        showWaitingGames()
+        games?.moved()
     }
 
     override fun onRowLeft(row: TitleRow): Boolean {
@@ -1033,6 +1052,7 @@ class VodPage(
         press.cancel()
         // New cards held back while the viewer was in the row.
         row.pending?.let { (cards, seeAll) -> showCards(row, cards, seeAll) }
+        if (row.style == RowStyle.GAMES) games?.left()
         // Anywhere but another Continue card (the banner's buttons too): the banner goes back to its feed.
         // Up to the banner's own buttons keeps the card's title, so Watch now and Details act on the title the viewer
         // came from; the banner idles on from it after the usual wait. Anywhere else, it goes back to its feed at once.
@@ -1094,6 +1114,8 @@ class VodPage(
             anchorTop = -1
             if (!myList) pageSpring.glideTo(0f)
             readAhead(header.shownCard)
+            showWaitingGames()
+            games?.moved()
             return
         }
         headerPress.cancel()
@@ -1172,6 +1194,7 @@ class VodPage(
     private fun onPick(row: TitleRow, index: Int) {
         when {
             row.style == RowStyle.GENRES -> row.genres.getOrNull(index)?.let { openSeeAll(row, index, genreSpec(row.spec, it)) }
+            row.style == RowStyle.GAMES -> ((row.items.getOrNull(index) as? SportsCard)?.item as? Item.OfGame)?.let { host.openGame(it.game) }
             // A service's card opens its page; a Disney+ studio's, its page of rows (one without rows, its
             // collection in See all's grid).
             VodSizes.isLogo(row.style) -> row.cards.getOrNull(index)?.title?.id?.let { id ->
@@ -1188,7 +1211,7 @@ class VodPage(
 
     private fun onHold(row: TitleRow, index: Int) {
         if (row.style == RowStyle.SERVICES) return openServiceHold(row, index)
-        if (row.style == RowStyle.GENRES || VodSizes.isLogo(row.style) || row.isSeeAll(index)) return
+        if (row.style == RowStyle.GENRES || row.style == RowStyle.GAMES || VodSizes.isLogo(row.style) || row.isSeeAll(index)) return
         val card = row.cards.getOrNull(index)?.takeIf { it.title.hasImdbId } ?: return
         val anchor = row.cardViewAt(index) ?: return
         // A Continue card's window also opens its title page (its sources looked up after 0.5 s).
@@ -1651,6 +1674,7 @@ class VodPage(
         if (focused != null && !focused.hasFocus()) focused.focusChosen()
         checkEmpty()
         updateImages()
+        syncGames()
     }
 
     private fun retry() {
@@ -1705,6 +1729,7 @@ class VodPage(
     }
 
     private fun load(row: TitleRow) {
+        if (row.style == RowStyle.GAMES) return homeGames().load()
         val r = repo ?: return
         row.cancel?.cancel()
         row.moreCancel?.cancel()
@@ -1961,6 +1986,66 @@ class VodPage(
         takePendingFocus()
     }
 
+    // ---- Home's games ([HomeGames]) --------------------------------------------------------------------------------------
+
+    private fun gamesRow(): TitleRow? = rows.firstOrNull { it.style == RowStyle.GAMES }
+
+    private fun homeGames(): HomeGames = games ?: HomeGames.of(ctx, object : HomeGames.Host {
+        override fun busy(): Boolean = host.liveBusy()
+
+        override fun inside(first: Boolean): Boolean {
+            val at = gamesRow()?.focusedIndex() ?: -1
+            return at > 0 || at == 0 && (!first || press.pressed)
+        }
+
+        override fun show(row: RowModel, now: Long) = showGames(row, now)
+    }).also { games = it }
+
+    /** They're read and kept as they are only while the page is in front, with nothing over it. */
+    private fun syncGames() {
+        if (resumed && !released && seeAll?.isOpen != true && !titles.isOpen && gamesRow() != null) homeGames().start(pipOn) else games?.stop()
+    }
+
+    /**
+     * [model]'s games into Home's row, as they stand at [now]; without any the row isn't there. One that comes in above
+     * the page's first row while the viewer is on that waits until they move, or the page is out of sight: the banner
+     * would slide away under them.
+     */
+    private fun showGames(model: RowModel, now: Long) {
+        val row = gamesRow()
+        gamesWaiting = null
+        if (released || row == null) return
+        row.answered = true
+        if (model.items.isEmpty()) {
+            hideRow(row)
+            checkEmpty()
+            takePendingFocus()
+            return
+        }
+        val coming = row.visibility != View.VISIBLE
+        val on = anchorRow?.takeIf { shown && it.visibility == View.VISIBLE }
+        if (coming && on != null && on === visibleRows().firstOrNull() && rows.indexOf(row) < rows.indexOf(on)) {
+            gamesWaiting = model to now
+            return
+        }
+        val look = gamesLook ?: SportsLook(ctx, SportsPaints(t, ctx.resources.displayMetrics.scaledDensity), LogoCache(t.dp(SportsHero.PLATE_W))).also { gamesLook = it }
+        look.at(now, emptyMap())
+        row.bindGames(model.title, model.items, look)
+        if (coming) {
+            row.chosen = placeBefore.takeChosen(row.spec.key, row.items.size)
+            row.motion.snap(row.chosen, isGrown = false)
+            row.visibility = View.VISIBLE
+            placeShown(row)
+        }
+        checkEmpty()
+        updateImages()
+        takePendingFocus()
+    }
+
+    private fun showWaitingGames() {
+        gamesWaiting?.let { (model, now) -> showGames(model, now) }
+    }
+
     /**
      * [row] has just shown on a page made again ([PagePlace]): when it's the row chosen last before, it's the chosen one
      * again (where focus comes back to) and the page stands at it as the rows come in ([onRowsMoved]), as it stood.
@@ -2030,9 +2115,10 @@ class VodPage(
         val inPage = viewport.hasFocus() || empty.hasFocus() || seeAll?.root?.hasFocus() == true
         // Genre chips alone are no page (offline, each would open an empty grid): they don't count, and hide with the
         // rest until the next load brings them back with the titles.
-        // Nor do logo cards beside rows of titles that didn't come (each would open a page with nothing on it).
-        val titleRows = rows.any { !VodSizes.isLogo(it.style) }
-        val filler = { r: TitleRow -> r.style == RowStyle.GENRES || (VodSizes.isLogo(r.style) && titleRows) }
+        // Nor do logo cards beside rows of titles that didn't come (each would open a page with nothing on it), nor games.
+        val beside = { r: TitleRow -> VodSizes.isLogo(r.style) || r.style == RowStyle.GAMES }
+        val titleRows = rows.any { !beside(it) }
+        val filler = { r: TitleRow -> r.style == RowStyle.GENRES || (beside(r) && titleRows) }
         val nothing = repo == null || (rows.all { it.answered } && rows.none { it.visibility == View.VISIBLE && !filler(it) })
         if (nothing) for (r in rows) if (filler(r)) hideRow(r)
         // Every row switched off in Settings › Rows: say so (there's nothing to try again). Nor is there for a kids
@@ -2043,6 +2129,7 @@ class VodPage(
             emptyText.text = when {
                 none -> NO_ROWS
                 noKey -> KIDS_NO_KEY
+                rows.all { it.style == RowStyle.GAMES } -> NO_GAMES
                 else -> LOAD_FAILED
             }
             emptyButton.visibility = if (none || noKey) View.GONE else View.VISIBLE
@@ -2115,6 +2202,7 @@ class VodPage(
         val shows = headerShows()
         val active = resumed && !released && shows && !hold.isOpen && seeAll?.isOpen != true && !titles.isOpen
         if (active) header.resume() else header.pause()
+        syncGames()
     }
 
     /**
@@ -2136,6 +2224,8 @@ class VodPage(
         val tops = FloatArray(vis.size) { column.topOf(vis[it]).toFloat() }
         val heights = FloatArray(vis.size) { vis[it].bandHeight.toFloat() }
         val bound = RowMath.boundRows(k, offset, rowsViewH(), tops, heights)
+        // (One not laid out yet isn't anywhere.)
+        vis.indexOfFirst { it.style == RowStyle.GAMES }.let { if (it < 0 || tops[it] >= 0f) games?.near(it in bound) }
         vis.forEachIndexed { j, row ->
             when {
                 // Not laid out yet: bound once the column's layout has placed it.
@@ -2602,6 +2692,7 @@ class VodPage(
         if (!on) return pipOff(closed = false)
         if (pipOn) return syncPip()
         pipOn = true
+        games?.beside(true)
         for (r in rows) r.besidePip = true
         // Recent channels makes way (focus in it first goes to the banner's Details: a hidden row can't keep it).
         window?.let { w ->
@@ -2626,6 +2717,7 @@ class VodPage(
         val box = pipBox ?: return
         if (!pipOn) return
         pipOn = false
+        games?.beside(false)
         for (r in rows) r.besidePip = false
         pipBackDown = false
         val inStrip = box.hasFocus()
@@ -2969,6 +3061,9 @@ class VodPage(
         const val LOAD_FAILED = "Couldn't load titles. Check the connection."
         /** Home, Movies or TV Shows with every row switched off. */
         const val NO_ROWS = "Every row on this page is off. Switch some on in Settings › Rows."
+
+        /** Home with no row on but its games. */
+        const val NO_GAMES = "No games to show. Choose your sports in Settings › Rows."
         /** A kids profile with no TMDB key: its titles are all checked on TMDB, so none can show. */
         const val KIDS_NO_KEY = "A kids profile needs a TMDB key. Add one in Settings › Accounts & services."
         /** Rows are asked again when the page comes back after this long (the repository answers from its cache). */

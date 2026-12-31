@@ -118,6 +118,9 @@ class SportsFeed(
         return Status(loading = h.reads.isEmpty() && h.failures == 0 && league in wanted, asOf = if (h.failures > 0) readAt(h.reads.values) else null)
     }
 
+    /** When [league]'s games were read: the scores of those that are on, else the oldest of its pages; 0: never. */
+    fun heardAt(league: League): Long = readAt(held[league]?.reads?.values.orEmpty())
+
     private fun readAt(pages: Collection<Read>): Long {
         val on = pages.filter { p -> p.board.games.any { it.live } }
         return on.ifEmpty { pages }.minOfOrNull { it.at } ?: 0L

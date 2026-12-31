@@ -1017,13 +1017,13 @@ internal object VodSizes {
     fun cardW(style: RowStyle, large: Boolean = false): Float = when {
         isLogo(style) -> logoW(logoAcross(style))
         style == RowStyle.EPISODE -> WIDE_W
-        style == RowStyle.WIDE -> if (large) BROWSE_WIDE_W else WIDE_W
+        style == RowStyle.WIDE || style == RowStyle.GAMES -> if (large) BROWSE_WIDE_W else WIDE_W
         else -> posterW(large)
     }
 
     /** An item's height: an episode's is its still and its two caption lines. */
     fun cardH(style: RowStyle, large: Boolean = false): Float = when (style) {
-        RowStyle.WIDE -> if (large) BROWSE_WIDE_H else WIDE_H
+        RowStyle.WIDE, RowStyle.GAMES -> if (large) BROWSE_WIDE_H else WIDE_H
         RowStyle.EPISODE -> EPISODE_ITEM_H
         RowStyle.GENRES, RowStyle.SEASONS -> CHIP_H
         RowStyle.LOGO, RowStyle.SERVICES -> cardW(style) * LOGO_SHAPE

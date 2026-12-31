@@ -127,6 +127,14 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
             invalidate()
         }
 
+    /** Out of sight in a film page's row ([app.fireplayer.vod.ui.CardStrip]): the screen's drawing of it is empty. */
+    var offWindow = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!v) invalidate()
+        }
+
     private val p = look.paints
     private val t = p.t
     private val pad = t.dpf(SportsSizes.PAD)
@@ -246,7 +254,11 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
 
     private fun setsRoom(s: Side): Float = if (s.sets.isEmpty()) 0f else p.at(SET_W * s.sets.size + SCORE_GAP + BALL_ROOM)
 
-    override fun onDraw(canvas: Canvas) = Perf.trace("sports card") {
+    override fun onDraw(canvas: Canvas) {
+        if (!offWindow || !canvas.isHardwareAccelerated) Perf.trace("sports card") { drawCard(canvas) }
+    }
+
+    private fun drawCard(canvas: Canvas) {
         p.card(canvas, cardW, height.toFloat(), focus, if (scaleX > 0f) scaleX else 1f, ground.takeIf { item is Item.OfGame })
         when (val it = item) {
             is Item.OfGame -> drawGame(canvas, it.game)

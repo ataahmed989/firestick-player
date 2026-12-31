@@ -76,6 +76,38 @@ object SportsRows {
     fun toCome(games: Collection<Game>, now: Long): List<Game> =
         games.filter { !it.over && !it.live && now - it.start < Boards.LONGEST }.distinctBy { it.id }.sortedWith(Boards.BY_START).take(MOST)
 
+    /** The most games in Home's row. */
+    const val MOST_HOME = 15
+
+    /**
+     * Home's row, as [choice] has it: the games on now, the viewer's own first, then those to come, the next first. When
+     * there are more than fit, the viewer's own are in, and each competition has its share of the rest: a day of sixty
+     * tennis matches isn't all there is. Of a college sport only the ranked teams' and the viewer's own.
+     */
+    fun home(games: Collection<Game>, choice: SportsChoice, now: Long, zone: TimeZone): List<Game> {
+        val shown = Boards.Shown(now, zone)
+        fun wanted(g: Game) = choice.mine(g) ||
+            !choice.homeMine && g.league in choice.leagues && (g.league !in choice.wide || g.away.rank > 0 || g.home.rank > 0)
+        val all = games.filter { !it.over && it.first.known && it.second.known && shown.has(it) && wanted(it) }.distinctBy { it.id }
+        val (on, next) = all.partition { it.live }
+        val live = live(share(on, choice, MOST_HOME), choice)
+        return if (choice.homeLive) live else live + share(next, choice, MOST_HOME - live.size).sortedWith(Boards.BY_START)
+    }
+
+    /** [most] of [games]: the viewer's own first, and among those as among the others one of each competition in turn, the next first. */
+    private fun share(games: List<Game>, choice: SportsChoice, most: Int): List<Game> {
+        if (games.size <= most) return games
+        val turns = HashMap<Pair<League, Boolean>, Int>()
+        return games.sortedWith(Boards.BY_START)
+            .map { g ->
+                val mine = choice.mine(g)
+                val turn = turns[g.league to mine] ?: 0
+                turns[g.league to mine] = turn + 1
+                Triple(!mine, turn, g)
+            }
+            .sortedWith(compareBy({ it.first }, { it.second })).take(most).map { it.third }
+    }
+
     /** Results among [games], the last first; none of a game called off. */
     fun results(games: Collection<Game>): List<Game> = games.filter { it.over && !it.off }.distinctBy { it.id }.sortedWith(ORDER).take(MOST)
 
