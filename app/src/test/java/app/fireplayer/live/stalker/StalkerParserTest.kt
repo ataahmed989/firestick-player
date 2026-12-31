@@ -116,6 +116,69 @@ class StalkerParserTest {
         assertEquals(2, p.channels.list.size)
     }
 
+    private fun rows(ids: IntRange, total: Int) = StalkerParser.page(
+        JSONObject("""{"js":{"total_items":$total,"data":[${ids.joinToString(",") { """{"id":"$it","name":"C$it","number":"$it","cmd":"ffrt http://localhost/ch/${it}_"}""" }}]}}"""),
+    )
+
+    @Test fun `an empty page long before the portal's count is a list cut short`() {
+        val p = StalkerParser.Paging(rules)
+        assertTrue(p.accept(rows(1..14, 100)))
+        assertFalse("the end isn't known while pages come", p.emptyEarly)
+        assertTrue(p.accept(rows(15..28, 100)))
+        assertFalse(p.accept(rows(IntRange.EMPTY, 0)))
+        assertTrue(p.cutShort)
+        assertTrue("worth asking for again", p.emptyEarly)
+        // The page came after all: on it goes, to the end.
+        for (from in 29..85 step 14) assertTrue(p.accept(rows(from until from + 14, 100)))
+        assertFalse(p.accept(rows(99..100, 100)))
+        assertFalse(p.cutShort)
+        assertFalse(p.emptyEarly)
+        assertEquals(100, p.channels.list.size)
+    }
+
+    @Test fun `a last page that isn't full ends the list, whatever the portal counts`() {
+        val p = StalkerParser.Paging(rules)
+        assertTrue(p.accept(rows(1..14, 100)))
+        assertTrue(p.accept(rows(15..20, 100)))
+        assertFalse(p.accept(rows(IntRange.EMPTY, 100)))
+        assertFalse(p.cutShort)
+        assertFalse(p.emptyEarly)
+    }
+
+    @Test fun `a portal that doesn't count is taken at its word`() {
+        val p = StalkerParser.Paging(rules)
+        assertTrue(p.accept(rows(1..14, 0)))
+        assertFalse(p.accept(null))
+        assertFalse(p.cutShort)
+        assertFalse(p.emptyEarly)
+    }
+
+    @Test fun `a portal that sends one page over and over has more than it gave`() {
+        val p = StalkerParser.Paging(rules)
+        assertTrue(p.accept(rows(1..14, 100)))
+        assertFalse(p.accept(rows(1..14, 100)))
+        assertTrue(p.cutShort)
+        assertFalse("asking again brings nothing new", p.emptyEarly)
+    }
+
+    @Test fun `as many pages are read as the portal's count needs`() {
+        fun read(p: StalkerParser.Paging, total: Int): Int {
+            var n = 1
+            while (p.accept(rows((n - 1) * 2 + 1..minOf(n * 2, 9), total))) n++
+            return p.channels.list.size
+        }
+        val counted = StalkerParser.Paging(rules, atLeast = 3)
+        assertEquals("nine channels, two a page", 9, read(counted, 9))
+        assertFalse(counted.cutShort)
+        val uncounted = StalkerParser.Paging(rules, atLeast = 3)
+        assertEquals("three pages where the portal doesn't say", 6, read(uncounted, 0))
+        // A wild count doesn't make it read for ever: never more pages than the most channels kept would fill.
+        assertEquals(StalkerParser.MAX_CHANNELS / 14 + 1, StalkerParser.pagesFor(Int.MAX_VALUE, 14))
+        assertEquals(1_848, StalkerParser.pagesFor(25_866, 14))
+        assertEquals(0, StalkerParser.pagesFor(0, 14))
+        assertEquals(0, StalkerParser.pagesFor(100, 0))
+    }
+
     // ---- Guide ----
 
     private val from = 1_767_225_600_000L // 2026-01-01 00:00 UTC

@@ -249,18 +249,47 @@ object StalkerParser {
         return Page(rows, str(js.opt("total_items"))?.trim()?.toIntOrNull() ?: 0)
     }
 
+    /** How many pages [total] channels fill at [perPage] a page (as many as are kept at most); 0 when either isn't known. */
+    fun pagesFor(total: Int, perPage: Int): Int =
+        if (total <= 0 || perPage <= 0) 0 else (minOf(total, MAX_CHANNELS) + perPage - 1) / perPage
+
     /**
      * Collects pages into channels. [accept] says whether to ask for the next page: not after an empty or missing
-     * page, one that brings no new id (a portal that ignores `p`), the portal's total, the row cap or [MAX_PAGES].
+     * page, one that brings no new id (a portal that ignores `p`), the portal's total, the row cap or the page cap
+     * ([atLeast] pages, or as many as the portal's total fills).
      */
-    class Paging(rules: ChannelRules) {
+    class Paging(rules: ChannelRules, private val atLeast: Int = MAX_PAGES) {
         val channels = Channels(rules)
         var pages = 0
             private set
 
+        /** The portal's own count of channels, the largest a page gave; 0 when it doesn't say. */
+        var total = 0
+            private set
+        private var rowsSeen = 0
+        private var perPage = 0
+        private var lastRows = 0
+
+        /**
+         * The pages broke off: the portal counts more channels than came, and the last page with any was a full one.
+         * After one that wasn't full the list was at its end, and the count is what's off (it may count channels this
+         * account doesn't have).
+         */
+        val cutShort: Boolean get() = !channels.full && rowsSeen < total && lastRows >= perPage
+
+        /** The page just taken was empty though the portal counts more ([cutShort]): worth asking for again. */
+        var emptyEarly = false
+            private set
+
         fun accept(page: Page?): Boolean {
             pages++
-            if (page == null || page.rows.isEmpty()) return false
+            if (page != null) total = maxOf(total, page.totalItems)
+            val empty = page == null || page.rows.isEmpty()
+            emptyEarly = empty && perPage > 0 && cutShort
+            if (page == null || empty) return false
+            rowsSeen += page.rows.size
+            lastRows = page.rows.size
+            perPage = maxOf(perPage, lastRows)
             val before = channels.seenCount
             for (r in page.rows) {
                 channels.add(r)
@@ -268,7 +297,7 @@ object StalkerParser {
             }
             if (channels.seenCount == before) return false
             if (page.totalItems > 0 && channels.seenCount >= page.totalItems) return false
-            return pages < MAX_PAGES
+            return pages < maxOf(atLeast, pagesFor(total, perPage))
         }
     }
 

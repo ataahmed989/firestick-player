@@ -253,9 +253,15 @@ object SyncPlan {
 
     /**
      * Whether a freshly read channel list may replace the stored one. An empty list never replaces channels the
-     * playlist had: an empty or garbled answer is a failed update, never "no channels".
+     * playlist had: an empty or garbled answer is a failed update, never "no channels". Nor does one that broke off
+     * (not [whole]) replace a clearly fuller one: it fills an empty playlist, or stands in for one about as long (a
+     * portal whose own count is always too high still updates).
      */
-    fun mayReplaceChannels(newCount: Int, storedCount: Int): Boolean = newCount > 0 || storedCount == 0
+    fun mayReplaceChannels(newCount: Int, storedCount: Int, whole: Boolean = true): Boolean = when {
+        newCount == 0 -> storedCount == 0
+        whole -> true
+        else -> newCount >= storedCount - storedCount / 10
+    }
 
     /**
      * Whether an EPG download with [count] programmes may replace what the same address gave before ([sameAddress]);
