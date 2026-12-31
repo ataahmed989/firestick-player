@@ -160,8 +160,8 @@ class VodPage(
          * [from]: the guide's list it was started from, if one.
          */
         fun openLiveResult(key: ChannelKey, at: Long?, launch: LaunchList? = null, from: GuideScope? = null) {}
-        /** Back from Live TV search's starting view: the Live TV tab. */
-        fun backToLive() {}
+        /** Back from Live TV search's starting view: the Live TV tab, or the game whose page opened the search. */
+        fun leaveSearch() {}
         /** Assign favorites on a channel's group, the channel selected (a channel's small window in Live TV search). */
         fun openAssignFavorites(playlistId: String, groupId: String?, channel: ChannelKey?) {}
         /** A window of the viewer's own groups of channels ([GroupWindows]; the same small window). */
@@ -947,14 +947,14 @@ class VodPage(
         // Search: Back from the results (or words in the bar) goes back to the history, an empty bar; from there, to
         // the rail (the shell's).
         // Live TV search's starting view: back to Live TV.
-        val back = if (!search) SearchRules.Back.RAIL else if (searchBackDown) searchBack else SearchRules.back(kind, showsSearch())
+        val back = if (!search) SearchRules.Back.RAIL else if (searchBackDown) searchBack else SearchRules.back(kind, showsSearch(), asked = askedWords.isNotEmpty() && searchBar?.text == askedWords)
         if (back != SearchRules.Back.RAIL) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 searchBackDown = true
                 searchBack = back
             } else if (event.action == KeyEvent.ACTION_UP && searchBackDown) {
                 searchBackDown = false
-                if (back == SearchRules.Back.CLEAR) resetSearch(focus = true) else host.backToLive()
+                if (back == SearchRules.Back.CLEAR) resetSearch(focus = true) else host.leaveSearch()
             }
             return true
         }
@@ -2375,10 +2375,14 @@ class VodPage(
         if (!search) return
         switchKind(to)
         searchBar?.focusBar()
+        askedWords = words
         if (words.isEmpty()) return
         searchBar?.setText(words)
         searchKind(words)
     }
+
+    /** Search: the words a game's page opened it with: while they're the ones in the bar, Back goes back there at once. */
+    private var askedWords = ""
 
     /** Search: a game found here was opened: its words and results wait as they are for Back ([takeFocus]). */
     private var searchKept = false
@@ -2396,6 +2400,7 @@ class VodPage(
 
     private fun clearSearch() {
         resetSearch(focus = false)
+        askedWords = ""
         lastWords.clear()
         if (kind != SearchKind.VOD) switchKind(SearchKind.VOD)
     }

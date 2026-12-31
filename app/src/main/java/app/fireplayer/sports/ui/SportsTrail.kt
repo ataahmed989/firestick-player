@@ -35,6 +35,9 @@ class SportsTrail {
 
     val here: Screen get() = visit?.last() ?: own.lastOrNull() ?: tabs[tab.ordinal]
 
+    /** A game opened from elsewhere is what's open ([visit]). */
+    val visiting: Boolean get() = visit != null
+
     fun pick(t: Tab) {
         visit = null
         own.clear()

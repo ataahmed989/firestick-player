@@ -90,6 +90,12 @@ class SearchKindRulesTest {
         assertEquals(SearchRules.Back.LIVE_TV, SearchRules.back(SearchKind.LIVE, showsSomething = false))
     }
 
+    @Test fun backFromTheWordsAGameAskedForLeavesAtOnce() {
+        assertEquals(SearchRules.Back.LIVE_TV, SearchRules.back(SearchKind.LIVE, showsSomething = true, asked = true))
+        // Films and shows are the viewer's own turn: their results are cleared first.
+        assertEquals(SearchRules.Back.CLEAR, SearchRules.back(SearchKind.VOD, showsSomething = true, asked = true))
+    }
+
     // ---- Live TV search: matching and order ----
 
     @Test fun nameMatchRanks() {

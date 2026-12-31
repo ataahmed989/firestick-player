@@ -100,10 +100,10 @@ class GameMatch(private val game: Game, others: Collection<Side> = emptyList(), 
         if (elsewhere) return null
         // A soccer club's own channel shows other things than its league games, unless it's one of the league's.
         if (own(said, ofSport)) return if (game.league.soccer && !sport.named(said.words)) Evidence(Why.TRY, 2) else Evidence(Why.TEAM, if (ofSport) 1 else 0)
-        val bare = said.words.filter { it !in SportWords.FILL }
-        if (networks.any { net -> bare == net || said.words == net }) return Evidence(Why.TRY, 3)
+        val words = SportWords.name(name)
+        if (networks.any { SportWords.only(words, it) }) return Evidence(Why.TRY, 3)
         if (tournament.isNotEmpty() && SportsText.find(said.words, tournament) >= 0) return Evidence(Why.TRY, 4)
-        return if (game.networks.isEmpty() && bare in sport.homes) Evidence(Why.TRY, 1) else null
+        return if (game.networks.isEmpty() && sport.homes.any { SportWords.only(words, it) }) Evidence(Why.TRY, 1) else null
     }
 
     /**
@@ -372,8 +372,30 @@ internal class SportWords private constructor(
         /** Teams of the same name that aren't the one that plays. */
         val OTHER_TEAMS = set("women womens ladies wnba ncaaw femenino femenina feminine frauen feminin girls u23 u21 u20 u19 u18 u17 youth academy reserves reserve esports efootball simulated virtual 2k25 2k26 2k27")
 
+        /** The picture's words in a channel's name; after them "+" and a rate ("60") are the picture's too. */
+        private val PICTURE = set("hd fhd uhd qhd sd 4k 8k hevc h265 h264 1080p 1080 720p 720 2160p")
+        private val RATES = set("60 50 30 25")
+
         /** What channel names have besides the channel's: countries, picture, copies. */
-        val FILL = set("us usa uk ca can au nz ie en eng english america american hd fhd uhd qhd sd 4k 8k hevc h265 h264 1080p 1080 720p 720 2160p 60fps 50fps 30fps fps 60 50 raw vip hq lq hdr sdr hdr10 dolby atmos east west eastern pacific et pt e w backup alt feed main live channel ppv event only")
+        private val FILL = PICTURE + set("us usa uk ca can au nz ie en eng english america american 60fps 50fps 30fps fps raw vip hq lq hdr sdr hdr10 dolby atmos east west eastern pacific et pt e w backup alt feed main live channel ppv event only")
+
+        /** A channel's [name] in words, its "+" one of them ("ESPN+" isn't "ESPN"), without what only tells the picture's rate. */
+        fun name(name: String): List<String> {
+            val out = ArrayList<String>()
+            var picture = false
+            for (w in SportsText.words(name.replace("+", " plus "))) {
+                if (picture && (w == "plus" || w in RATES)) continue
+                picture = w in PICTURE
+                out += w
+            }
+            return out
+        }
+
+        /** Whether [words] ([name]) are [net] and nothing besides but what any channel's name has: "USA | USA Network HD" is "USA Network". */
+        fun only(words: List<String>, net: List<String>): Boolean {
+            val at = SportsText.find(words, net)
+            return at >= 0 && words.indices.all { it in at until at + net.size || words[it] in FILL }
+        }
 
         /** The names a network the feed gives goes by among channels; none for one that's only an app. */
         fun network(name: String): List<List<String>> {

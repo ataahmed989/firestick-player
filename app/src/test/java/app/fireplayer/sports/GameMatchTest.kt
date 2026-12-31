@@ -85,6 +85,21 @@ class GameMatchTest {
     }
 
     @Test
+    fun aNumberedSlotOrAnotherServiceIsNotTheNetwork() {
+        // "50" and "60" are a picture's rate only after the picture's size; "+" is part of a name, but not of the picture's.
+        for (text in listOf("USA┃ ESPN+ 50:", "USA┃ ESPN+ 60:", "ESPN+", "US: ESPN+ HD", "ESPN 60:", "ESPN 50")) assertNull(text, name(text))
+        for (text in listOf("ESPN FHD 60", "ESPN 1080p 50", "US: ESPN 60FPS", "ESPN HD 60FPS", "ESPN HD+", "ESPN UHD+ 60")) assertEquals(text, Why.TRY, name(text))
+        assertEquals(Why.TRY, name("US: MSG+", game = nba.copy(networks = listOf("MSGSN"))))
+    }
+
+    @Test
+    fun aNetworkNamedAsItsCountry() {
+        val game = soccer("Leeds United", "Leeds", "Everton", "Everton").copy(networks = listOf("USA Net", "Universo"))
+        for (text in listOf("USA Network", "USA┃ USA NETWORK HD", "US: USA Network (East)", "USA | USA NETWORK FHD 60", "USA┃ UNIVERSO HD")) assertEquals(text, Why.TRY, name(text, game = game, others = emptyList()))
+        for (text in listOf("USA┃ ABC NETWORK HD", "USA┃ NETWORK 10", "USA┃ HBO HD", "US: NEWS NETWORK")) assertNull(text, name(text, game = game, others = emptyList()))
+    }
+
+    @Test
     fun theStrongestEvidenceComesFirst() {
         val m = match()
         val channel = m.channel("NBA 03: Cavaliers @ Lakers")!!
