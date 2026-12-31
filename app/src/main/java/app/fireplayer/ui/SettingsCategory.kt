@@ -70,12 +70,12 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
             "Check the keys now",
         ),
     ),
-    // Films & Shows' pages: which rows Home, Movies and TV Shows show, in what order (Settings › Rows); the order of
-    // Home's streaming services, and the rail's service shortcuts.
+    // Films & Shows' pages: which rows Home, Movies and TV Shows show, in what order (Settings › Rows); the Sports
+    // page's own window; the order of Home's streaming services, and the rail's service shortcuts.
     ROWS(
         "Rows",
         R.drawable.ic_head_list,
-        listOf("Home", "Movies", "TV Shows", "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut"),
+        listOf("Home", "Movies", "TV Shows", app.fireplayer.sports.ui.SportsWindows.TITLE, "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut"),
     ),
     // Home's banner: whether it shows the focused Continue Watching title or always goes through its own; and how long
     // every tab's banner shows each title while idle.

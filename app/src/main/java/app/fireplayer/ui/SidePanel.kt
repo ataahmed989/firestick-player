@@ -302,8 +302,15 @@ class SidePanel(private val activity: Activity) {
     /** Whether Back returns to a window under this one rather than closing. */
     val hasParent: Boolean get() = isOpen && parents.isNotEmpty()
 
+    /**
+     * Asked before Back leaves this window (one with choices not stored yet): true when it has seen to it itself. Set by
+     * the window being drawn; every window starts without one.
+     */
+    var onBack: (() -> Boolean)? = null
+
     /** Back: to the window this one was opened from ([openSub]), else closes. */
     fun back() {
+        if (onBack?.invoke() == true) return
         val parent = parents.removeLastOrNull() ?: return close()
         renderer = parent.render
         onClose = parent.onClose
@@ -327,6 +334,7 @@ class SidePanel(private val activity: Activity) {
         lastEntry = null
         lastEntryIndex = -1
         renderer = null
+        onBack = null
         val callback = onClose
         onClose = null
         callback?.invoke()
@@ -383,6 +391,7 @@ class SidePanel(private val activity: Activity) {
         liveValues.clear()
         pendingLong = null
         arrowScroll = false
+        onBack = null
         clearPinned()
         renderer?.invoke(this)
         val entries = pendingLong
@@ -1427,8 +1436,10 @@ class SidePanel(private val activity: Activity) {
             hint: String? = null,
             /** A secret typed in the open (an add-on link with a key): the keyboard neither suggests nor learns it. */
             unlearned: Boolean = false,
+            /** What the button that takes the words says. */
+            done: String = "Save",
             onDone: (String) -> Unit,
-        ) = FireDialog.prompt(activity, title, initial, password, inputType, hint, unlearned, onDone)
+        ) = FireDialog.prompt(activity, title, initial, password, inputType, hint, unlearned, done, onDone)
     }
 }
 

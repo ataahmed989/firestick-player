@@ -34,6 +34,9 @@ class RowMotion(private val host: Host) {
 
     val moving: Boolean get() = at.moving || grown.moving
 
+    /** The card it stands at or is heading for. */
+    val card: Int get() = at.target.toInt()
+
     /** Glides to card [i], grown. */
     fun choose(i: Int) {
         at.glideTo(i.toFloat())

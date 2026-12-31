@@ -191,6 +191,64 @@ class ServicesTest {
     }
 
     @Test
+    fun sportsTakesTheFirstShortcutAndTheSecondStaysAsItWas() {
+        val netflix = Service.NETFLIX
+        val hulu = Service.HULU
+        fun rail(pins: List<Service>, recent: List<Service> = listOf(Service.DISNEY, Service.HBO_MAX), on: Boolean = true) = Services.railSlots(on, pins, recent, sports = true)
+        assertEquals(listOf(null, Service.DISNEY), rail(emptyList()))
+        assertEquals(listOf<Service?>(null, null), rail(emptyList(), emptyList()))
+        assertEquals("the one pinned moves down", listOf(null, netflix), rail(listOf(netflix)))
+        assertEquals("the second stays, the first waits", listOf(null, hulu), rail(listOf(netflix, hulu)))
+        assertEquals("the services switched off: Sports alone", listOf<Service?>(null), rail(listOf(netflix), on = false))
+
+        // Chosen for the second shortcut: in place of the one shown there.
+        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(emptyList(), 1, Service.DISNEY))
+        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(listOf(netflix), 1, Service.DISNEY))
+        assertEquals(listOf(netflix, Service.DISNEY), Services.pinBesideSports(listOf(netflix, hulu), 1, Service.DISNEY))
+        assertEquals(emptyList<Service>(), Services.pinBesideSports(listOf(netflix), 1, null))
+        assertEquals(listOf(netflix), Services.pinBesideSports(listOf(netflix, hulu), 1, null))
+        // Chosen for the first, in Sports' place: the second stays.
+        assertEquals(listOf(Service.DISNEY, netflix), Services.pinBesideSports(listOf(netflix), 0, Service.DISNEY))
+        assertEquals(listOf(netflix), Services.pinBesideSports(listOf(netflix), 0, netflix))
+        assertEquals(listOf(Service.DISNEY, hulu), Services.pinBesideSports(listOf(netflix, hulu), 0, Service.DISNEY))
+        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(emptyList(), 0, Service.DISNEY))
+    }
+
+    @Test
+    fun sportsHasACardAmongTheServices() {
+        val store = RowLayoutStore.Memory()
+        var told = 0
+        val rows = RowSettings(store) { 2026 }.apply { addListener { told++ } }
+        fun names() = rows.serviceCards().map { it.title.name }
+        // After them all until it's moved: none of theirs changes place for it.
+        assertEquals(listOf("Disney+", "Hulu", "Netflix", "HBO Max", "Apple TV", "Prime Video", "Sports"), names())
+        assertEquals(Services.SPORTS_ID, rows.serviceCards().last().title.id)
+        assertNull("none of the services", Services.serviceOf(Services.SPORTS_ID))
+        // Moved third, and a service moved: both are kept.
+        val ids = rows.serviceCards().map { it.title.id }
+        rows.setServiceCards(listOf(ids[5], ids[0], ids[6]) + ids.subList(1, 5))
+        assertEquals(listOf("Prime Video", "Disney+", "Sports", "Hulu", "Netflix", "HBO Max", "Apple TV"), names())
+        assertEquals(1, told)
+        assertEquals(names(), RowSettings(store) { 2026 }.serviceCards().map { it.title.name })
+        // Only Sports moved: Home hears of it too.
+        val now = rows.serviceCards().map { it.title.id }
+        rows.setServiceCards(listOf(now[2], now[0], now[1]) + now.drop(3))
+        assertEquals("Sports", names().first())
+        assertEquals(2, told)
+        rows.setServiceCards(rows.serviceCards().map { it.title.id })
+        assertEquals(2, told)
+        // Taken off, the services stay in the viewer's order, and moving them doesn't bring it back; put on again it's the last.
+        rows.showSportsCard(false)
+        assertEquals(listOf("Prime Video", "Disney+", "Hulu", "Netflix", "HBO Max", "Apple TV"), names())
+        assertEquals(3, told)
+        rows.setServiceCards(rows.serviceCards().map { it.title.id }.reversed())
+        assertEquals(listOf("Apple TV", "HBO Max", "Netflix", "Hulu", "Disney+", "Prime Video"), names())
+        assertNull(rows.sportsCard)
+        rows.showSportsCard(true)
+        assertEquals(listOf("Apple TV", "HBO Max", "Netflix", "Hulu", "Disney+", "Prime Video", "Sports"), names())
+    }
+
+    @Test
     fun upToTwoDistinctServicesArePinned() {
         var pins = Services.pin(emptyList(), 0, Service.NETFLIX)
         assertEquals(listOf(Service.NETFLIX), pins)

@@ -83,6 +83,8 @@ class SettingsCategoryTest {
             // ...and whether Home, Movies and TV Shows have Recent channels at their top right, on by default ("Live TV
             // on Home" until 2026-12-11, when the picture went to every page).
             "Recent channels on Home, Movies and TV Shows",
+            // Settings › Rows: the Sports page's own window.
+            "Sports",
             // Settings › Rows: the order of Home's streaming services, and the rail's service shortcuts.
             "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut",
             // Look: the app's accent colour (blue, or another), and the three glasses, each a dropdown of its Tint and

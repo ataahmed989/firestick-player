@@ -3,10 +3,12 @@ package app.fireplayer.live.ui
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
+import app.fireplayer.live.SavedGroup
 
 /**
  * The playlists-and-groups list, as a model (pure, unit-tested): "All playlists", a heading like a playlist's that
- * opens to Favorites (every playlist's favorites) and All channels (every playlist's channels); then each playlist in
+ * opens to Favorites (every playlist's favorites), the viewer's own groups (Sports among them, [SavedGroup]) and All
+ * channels (every playlist's channels); then each playlist in
  * the viewer's order as a heading that opens to Favorites, All channels and its groups (the shown ones, in their
  * order). One list for both places it shows: the guide's groups column ([GuideSidebar]) and the groups column of the
  * channel list over full screen and Multiview ([LiveOverlay]), so the two never differ.
@@ -57,13 +59,17 @@ object GroupColumn {
         }
     }
 
-    /** The rows: [groups] by playlist, as the guide lists them (hidden ones left out by whoever read them). */
-    fun items(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, folds: Folds): List<Item> =
+    /**
+     * The rows: [groups] by playlist, as the guide lists them (hidden ones left out by whoever read them); [saved], the
+     * viewer's own groups in their order.
+     */
+    fun items(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, folds: Folds, saved: List<SavedGroup> = emptyList()): List<Item> =
         buildList {
             val all = folds.isOpen(ALL_KEY)
             add(Item.Head(ALL_KEY, ALL_PLAYLISTS, all))
             if (all) {
                 add(Item.Entry(GuideScope.AllFavorites, FAVORITES))
+                for (g in saved) add(Item.Entry(GuideScope.Saved(g.id), g.name))
                 add(Item.Entry(GuideScope.AllPlaylists, ALL_CHANNELS))
             }
             for (p in playlists) {
@@ -91,7 +97,7 @@ object GroupColumn {
 
     /** The playlist holding [scope]; none for All playlists' lists. */
     fun playlistOf(scope: GuideScope): String? = when (scope) {
-        GuideScope.AllPlaylists, GuideScope.AllFavorites -> null
+        GuideScope.AllPlaylists, GuideScope.AllFavorites, is GuideScope.Saved -> null
         is GuideScope.AllChannels -> scope.playlistId
         is GuideScope.Favorites -> scope.playlistId
         is GuideScope.Group -> scope.playlistId
@@ -103,16 +109,17 @@ object GroupColumn {
     /**
      * What [scope] is called over its channels: "playlist · group" (Favorites and All channels as groups; a group not
      * listed, the playlist alone); "All playlists · Favorites" and "All playlists · All channels" for every
-     * playlist's.
+     * playlist's, and "All playlists · group" for one of the viewer's own ([saved]).
      */
-    fun header(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, scope: GuideScope): String {
+    fun header(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, scope: GuideScope, saved: List<SavedGroup> = emptyList()): String {
+        if (scope is GuideScope.Saved) return saved.firstOrNull { it.id == scope.id }?.let { "$ALL_PLAYLISTS · ${it.name}" } ?: ALL_PLAYLISTS
         val id = playlistOf(scope) ?: return "$ALL_PLAYLISTS · ${if (scope == GuideScope.AllFavorites) FAVORITES else ALL_CHANNELS}"
         val pl = playlists.firstOrNull { it.id == id }?.name.orEmpty()
         val label = when (scope) {
             is GuideScope.Favorites -> FAVORITES
             is GuideScope.AllChannels -> ALL_CHANNELS
             is GuideScope.Group -> groups[id]?.firstOrNull { it.id == scope.groupId }?.name
-            GuideScope.AllPlaylists, GuideScope.AllFavorites -> null
+            GuideScope.AllPlaylists, GuideScope.AllFavorites, is GuideScope.Saved -> null
         } ?: return pl
         return if (pl.isEmpty()) label else "$pl · $label"
     }

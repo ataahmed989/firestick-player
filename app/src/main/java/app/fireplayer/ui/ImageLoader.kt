@@ -176,6 +176,11 @@ object ImageLoader {
         spareKept.remove(key)
     }
 
+    /** [drop]s every picture whose key has [mark] ([load]'s keySuffix): a page's own small ones, once it's gone. Main thread. */
+    fun dropAll(mark: String) {
+        for (key in cache.snapshot().keys) if (mark in key) drop(key)
+    }
+
     /**
      * How much the decoded pictures may hold, bytes: [BASE_BYTES] as always, more while nothing plays. Made smaller,
      * the least recently used go first, so what's left is what a cache of that size would hold for the same uses.

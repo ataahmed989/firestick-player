@@ -107,6 +107,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     private val words = ArrayList<TextView>()
     var selected: Tab = Tab.LIVE
         private set
+    /** The page shown has no shortcut and Home's row stands in for it: Right on that row goes back into the page, OK opens Home. */
+    var standsIn = false
     var expanded = false
         private set
     /** Attached to the screen's edge as a full-height strip (Live TV); otherwise the floating window. */
@@ -254,7 +256,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             when (row) {
                 is TabRow -> {
                     row.label.setTextColor(colors)
-                    if (row.service == null && row.tinted) row.icon.imageTintList = colors
+                    // One with an icon of its own (Sports') has the accent on the white, narrow or widened.
+                    if (row.tinted) row.icon.imageTintList = if (row.service == null) colors else rowColors(dark = false)
                 }
                 is ProfileRow -> row.name.setTextColor(colors)
             }
@@ -291,7 +294,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener isRailKey(keyCode)
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { open(tab); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> { if (standsIn && tab == Tab.HOME) onEnterPage?.invoke() else open(tab); true }
                     KeyEvent.KEYCODE_DPAD_DOWN -> { step(tab, down = true, held = event.repeatCount > 0); true }
                     KeyEvent.KEYCODE_DPAD_UP -> { step(tab, down = false, held = event.repeatCount > 0); true }
                     KeyEvent.KEYCODE_DPAD_LEFT -> true // nothing to the left of the rail
@@ -311,7 +314,7 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
         lateinit var label: TextView
         /** A service's tab: its resting icon, and its dark one for the light highlight while the tab holds focus. */
         var service: ServiceTab? = null
-        /** Its icon takes the tabs' colours (a service's keeps its own). */
+        /** Its icon takes the tabs' colours (a service's keeps its own, unless it says so: [ServiceTab.tinted]). */
         var tinted = false
         private var shownIcon = 0
 
@@ -475,6 +478,8 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
             }
             if (row.service != s) {
                 row.service = s
+                row.tinted = s.tinted
+                row.icon.imageTintList = if (s.tinted) rowColors(dark = false) else null
                 row.contentDescription = s.name
                 row.label.text = s.name
                 row.showIcon()
@@ -1205,8 +1210,9 @@ class NavRail(context: Context, private val t: Tokens) : LinearLayout(context) {
     /**
      * A streaming service's tab: its name, its icon at rest (a drawable, in its own colours) and the dark one shown on
      * the light highlight while the tab holds focus ([focusedIcon]; null: the same icon always). Both the same size.
+     * [tinted]: the icon has no colours of its own and is white, or the accent while the tab is chosen or focused (Sports').
      */
-    data class ServiceTab(val name: String, val icon: Int, val focusedIcon: Int?)
+    data class ServiceTab(val name: String, val icon: Int, val focusedIcon: Int?, val tinted: Boolean = false)
 
     companion object {
         /** What [frames] calls a motion of the tabs' white alone (focus moving along the open rail). */

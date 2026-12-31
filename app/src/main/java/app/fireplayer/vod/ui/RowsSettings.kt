@@ -6,11 +6,13 @@ import app.fireplayer.R
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.ui.Reorder
 import app.fireplayer.live.ui.reorderList
+import app.fireplayer.profiles.Profiles
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.ListEntry
 import app.fireplayer.ui.LongList
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
+import app.fireplayer.vod.Card
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.data.DefaultVodRepository
@@ -25,13 +27,18 @@ import app.fireplayer.vod.data.VodRepositories
  * Settings › Rows: for Home, Movies and TV Shows, which rows show and in what order. Each page's window is laid out
  * like Manage groups: Order (Reorder rows, the same list as Reorder playlists; Add a row; Reset to default), then
  * Hide or show (a switch per row; rows the viewer added have a button to remove them). Every change is stored and the
- * page rebuilds its rows at once ([RowSettings]). Then Streaming Services (the order of Home's service cards, put in
- * order the same way) and Service shortcuts (whether the rail shows them, and the services pinned there).
+ * page rebuilds its rows at once ([RowSettings]). The Sports page has a window of its own
+ * ([app.fireplayer.sports.ui.SportsWindows]). Then Streaming Services (the order of Home's service cards, put in order
+ * the same way) and Service shortcuts (whether the rail shows them, and the services pinned there, or Sports).
  */
 object RowsSettings {
 
-    /** The Rows window: a row per page, Home's services' order and the rail's service shortcuts ([onRailChanged]). */
-    fun render(panel: SidePanel, activity: Activity, prefs: Prefs, onRailChanged: () -> Unit): Unit = with(panel) {
+    /**
+     * The Rows window: a row per page, Sports' window ([onSports]; not a kids profile's, which has no Sports), Home's
+     * services' order and the rail's service shortcuts ([onRailChanged]).
+     */
+    fun render(panel: SidePanel, activity: Activity, prefs: Prefs, onSports: (() -> Unit)?, onRailChanged: () -> Unit): Unit = with(panel) {
+        val sports = onSports?.takeIf { !Profiles.of(activity).current().kids }
         header("Rows")
         val repo = repository(activity)
         if (repo == null) {
@@ -43,14 +50,15 @@ object RowsSettings {
                     openSub(nameOf(page), wide = true) { renderPage(this, activity, repo, page) }
                 }
             }
+            sports?.let { row(Services.SPORTS, onClick = it) }
             message("Choose the rows each page shows and their order. A row with nothing in it yet stays hidden on the page; Top 10 This Week needs a TMDB key.")
             header(STREAMING_SERVICES)
-            val count = repo.rowSettings.serviceOrder().size
+            val count = repo.rowSettings.serviceCards().size
             row(REORDER_SERVICES, "$count services") {
                 openSub(REORDER_SERVICES, wide = true) { renderServiceOrder(this, repo.rowSettings) }
             }
         }
-        shortcuts(panel, activity, prefs, onRailChanged)
+        shortcuts(panel, activity, prefs, sports != null, onRailChanged)
     }
 
     // ---- Streaming Services and Service shortcuts --------------------------------------------------------------------
@@ -62,25 +70,27 @@ object RowsSettings {
     private val SHORTCUT_NAMES = listOf("First shortcut", "Second shortcut")
     private const val MOST_RECENT = "Most recent"
 
-    // Home's services being put in order live while their window is open (by its session), as Reorder rows' do.
-    private var serviceReorder: Reorder<Service>? = null
+    // Home's services (and Sports' card) being put in order live while their window is open (by its session), as Reorder
+    // rows' do.
+    private var serviceReorder: Reorder<Card>? = null
     private var serviceSession = -1
 
     private fun renderServiceOrder(p: SidePanel, rs: RowSettings) {
-        val r = serviceReorder?.takeIf { serviceSession == p.session } ?: Reorder(rs.serviceOrder()).also {
+        val r = serviceReorder?.takeIf { serviceSession == p.session } ?: Reorder(rs.serviceCards()).also {
             serviceReorder = it
             serviceSession = p.session
         }
-        reorderList(p, r, SERVICES_NOTE, "There are no services.", name = { it.label }, key = { it.key }) { order ->
-            rs.setServiceOrder(order)
+        reorderList(p, r, SERVICES_NOTE, "There are no services.", name = { it.title.name }, key = { it.title.id }) { order ->
+            rs.setServiceCards(order.map { it.title.id })
         }
     }
 
     /**
      * Service shortcuts: the rail's switch, then a row per shortcut picking the service pinned there (or the most
-     * recent). The second is pinned only after the first ([Services.pin]); a service is pinned once.
+     * recent). The second is pinned only after the first ([Services.pin]); a service is pinned once. The first can be
+     * [sports], on the rail whether the services are or not.
      */
-    private fun shortcuts(p: SidePanel, activity: Activity, prefs: Prefs, onRailChanged: () -> Unit) = with(p) {
+    private fun shortcuts(p: SidePanel, activity: Activity, prefs: Prefs, sports: Boolean, onRailChanged: () -> Unit) = with(p) {
         header(SERVICE_SHORTCUTS)
         val on = prefs.serviceShortcuts
         row(SHOW_ON_RAIL, SettingsPanels.onOff(on), twoLines = true) {
@@ -89,14 +99,22 @@ object RowsSettings {
             refresh()
         }
         val pins = Services.decode(prefs.pinnedServices)
-        val options = listOf(MOST_RECENT) + Service.entries.map { it.label }
+        val first = sports && prefs.sportsPinned
+        val shown = Services.railSlots(true, pins, emptyList(), first)
         for ((slot, label) in SHORTCUT_NAMES.withIndex()) {
-            val pinned = pins.getOrNull(slot)
-            val selected = pinned?.let { it.ordinal + 1 } ?: 0
-            row(label, pinned?.label ?: MOST_RECENT, enabled = on && slot <= pins.size) {
+            // Sports, where it can be, comes after the services.
+            val options = listOf(MOST_RECENT) + Service.entries.map { it.label } + if (sports && slot == 0) listOf(Services.SPORTS) else emptyList()
+            val here = first && slot == 0
+            val pinned = shown.getOrNull(slot)
+            val selected = if (here) options.size - 1 else pinned?.let { it.ordinal + 1 } ?: 0
+            row(label, options[selected], enabled = on && (first || slot <= pins.size)) {
                 FireDialog.choose(activity, label, options, selected, besidePanel = true) { i ->
                     if (i != selected) {
-                        prefs.pinnedServices = Services.encode(Services.pin(pins, slot, Service.entries.getOrNull(i - 1)))
+                        val service = Service.entries.getOrNull(i - 1)
+                        if (i > Service.entries.size) prefs.sportsPinned = true else {
+                            prefs.pinnedServices = Services.encode(if (first) Services.pinBesideSports(pins, slot, service) else Services.pin(pins, slot, service))
+                            if (here) prefs.sportsPinned = false
+                        }
                         onRailChanged()
                     }
                     refresh()

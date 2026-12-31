@@ -133,6 +133,8 @@ class ProfileLibrariesTest {
             override fun write(page: app.fireplayer.vod.Page, text: String?) = Unit
             override fun readServices(): String? = orders[made?.profile ?: "1"]
             override fun writeServices(text: String?) { orders[made?.profile ?: "1"] = text }
+            override fun readSports(): Int? = null
+            override fun writeSports(at: Int) = Unit
         }
         val repo = repo(rowStore = store).also { made = it }
         val reversed = Service.entries.reversed()

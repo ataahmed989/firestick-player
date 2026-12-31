@@ -20,6 +20,7 @@ import app.fireplayer.R
 import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
+import app.fireplayer.live.SavedGroup
 import app.fireplayer.live.ui.GroupColumn.Item
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Accent
@@ -35,20 +36,25 @@ import app.fireplayer.ui.ListMath
  * Moving over an entry shows its channels after a short pause; Center or Right goes into the grid. Down from the last
  * row goes round to the first, Up from the first to the last ([wrapTo]). Center held on a group opens its small window
  * ([Callbacks.onHold]: Move to top, Hide category), whose edits show here at once ([moveGroupToTop], [hideGroup]).
+ * The viewer's own groups ([SavedGroup]) stand under All playlists' Favorites.
  */
 class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(context) {
 
     interface Callbacks {
         /** [scope] should be shown; [enter] when the viewer pressed Center/Right to go into the grid. */
         fun onScope(scope: GuideScope, enter: Boolean)
-        /** Center held on a group's [row] ([name] in full): its small window. Nothing is picked or previewed. */
-        fun onHold(scope: GuideScope.Group, name: String, row: View)
+        /**
+         * Center held on a group's [row] ([name] in full; a playlist's group or one of the viewer's own): its small
+         * window. Nothing is picked or previewed.
+         */
+        fun onHold(scope: GuideScope, name: String, row: View)
     }
 
     var callbacks: Callbacks? = null
     private var items: List<Item> = emptyList()
     private var playlists: List<Playlist> = emptyList()
     private var groups: Map<String, List<ChannelGroup>> = emptyMap()
+    private var saved: List<SavedGroup> = emptyList()
     /** Which headings are open: the list over the picture's groups column shows the same ([GroupColumn.Folds]). */
     val folds = GroupColumn.Folds()
     var current: GuideScope = GuideScope.AllPlaylists
@@ -76,9 +82,10 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
         overScrollMode = OVER_SCROLL_NEVER
     }
 
-    fun setData(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, scope: GuideScope) {
+    fun setData(playlists: List<Playlist>, groups: Map<String, List<ChannelGroup>>, scope: GuideScope, saved: List<SavedGroup>) {
         this.playlists = playlists
         this.groups = groups
+        this.saved = saved
         current = scope
         // The heading holding the current scope starts open.
         folds.starting(playlists, scope)
@@ -160,18 +167,31 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
         val list = groups[playlistId] ?: return false
         val moved = GroupEdits.toTop(list, groupId) { it.id }
         if (moved === list) return false
-        val key = entryKey(GuideScope.Group(playlistId, groupId))
+        moveRow(GuideScope.Group(playlistId, groupId)) { groups = groups + (playlistId to moved) }
+        return true
+    }
+
+    /** The same for one of the viewer's own groups: the first of them, under Favorites. */
+    fun moveSavedToTop(id: String): Boolean {
+        val moved = GroupEdits.toTop(saved, id) { it.id }
+        if (moved === saved) return false
+        moveRow(GuideScope.Saved(id)) { saved = moved }
+        return true
+    }
+
+    /** [scope]'s row to where [change] puts it. */
+    private fun moveRow(scope: GuideScope, change: () -> Unit) {
+        val key = entryKey(scope)
         val lm = layoutManager as LinearLayoutManager
         val from = items.indexOfFirst { keyOf(it) == key }
         val firstShown = lm.findFirstVisibleItemPosition()
         val rowTop = findViewHolderForAdapterPosition(from)?.itemView?.top
-        groups = groups + (playlistId to moved)
+        change()
         items = buildItems()
         val to = items.indexOfFirst { keyOf(it) == key }
-        if (from < 0 || to < 0) { rebuild(); return true }
+        if (from < 0 || to < 0) { rebuild(); return }
         adapter?.notifyItemMoved(from, to)
         if (to < firstShown && rowTop != null) lm.scrollToPositionWithOffset(to, rowTop - paddingTop)
-        return true
     }
 
     /**
@@ -204,7 +224,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
         adapter?.notifyDataSetChanged()
     }
 
-    private fun buildItems(): List<Item> = GroupColumn.items(playlists, groups, folds)
+    private fun buildItems(): List<Item> = GroupColumn.items(playlists, groups, folds, saved)
 
     /** A row's identity across updates (RecyclerView keeps the focused row by it). */
     private fun keyOf(item: Item): String = when (item) {
@@ -434,7 +454,7 @@ class GuideSidebar(context: Context, private val t: Tokens) : RecyclerView(conte
             // read here, as the guide reads it ([PressHold]: the remote's repeats while held), not by Android's
             // long-click timer, which the guide doesn't use and which a quick hold could miss.
             val entry = item as? Item.Entry
-            val group = entry?.scope as? GuideScope.Group
+            val group = entry?.scope?.takeIf { it is GuideScope.Group || it is GuideScope.Saved }
             h.row.setOnLongClickListener(null)
             h.row.isLongClickable = false
             h.row.setOnKeyListener { row, keyCode, event ->

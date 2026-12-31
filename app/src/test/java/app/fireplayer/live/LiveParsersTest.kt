@@ -374,6 +374,9 @@ class LiveParsersTest {
         for (s in listOf(GuideScope.AllPlaylists, GuideScope.AllFavorites, GuideScope.AllChannels("p"), GuideScope.Favorites("p"), GuideScope.Group("p", "g|1"))) {
             assertEquals(s, GuideScope.decode(s.encode()))
         }
+        assertEquals(GuideScope.Saved("sports"), GuideScope.decode("s|sports"))
+        assertEquals("s|sports", GuideScope.Saved("sports").encode())
+        assertFalse(GuideScope.Saved("sports").isFavorites)
         assertNull(GuideScope.decode("x|y"))
     }
 

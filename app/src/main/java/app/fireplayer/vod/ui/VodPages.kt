@@ -245,6 +245,11 @@ class VodPages(private val context: Context, private val host: VodPage.Host, pri
         for (page in all) page.applyLook()
     }
 
+    /** Search opens anew, on its history: what it kept for Back from a game ([VodPage.keepSearch]) goes. */
+    fun freshSearch() {
+        pages[VodTab.SEARCH]?.freshSearch()
+    }
+
     /** Home's recent channels read again on the page shown (the others read theirs as they show). */
     fun refreshRecent() {
         current?.refreshRecent()

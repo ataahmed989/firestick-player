@@ -21,6 +21,7 @@ import app.fireplayer.live.ChannelKey
 import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.Programme
+import app.fireplayer.live.SavedGroup
 import app.fireplayer.live.ui.OverlayRules.Level
 import app.fireplayer.shell.Tokens
 import app.fireplayer.ui.Glass
@@ -40,7 +41,8 @@ import java.util.Date
  *   list, [GroupColumn]: All playlists, with every playlist's Favorites and All channels, then each playlist; a
  *   heading opens and folds), the channels beside them (the programmes go). Right steps back towards the picture,
  *   Back closes it all. OK on a channel plays it, whichever playlist it's in (the list stays, for browsing on); OK on
- *   the one playing closes the list. OK on a group: its channels.
+ *   the one playing closes the list. OK on a group: its channels. A channel launched from Search's or a game's list
+ *   opens on that list instead ([LaunchList]), the groups one step to the left as always.
  * - Picking for Multiview: the groups and the channels beside them, "Search" at the groups' top ([Listener.onSearch]).
  *
  * The rules are [OverlayRules]. Columns move by translation and alpha only, laid out once. A long group or channel name
@@ -54,14 +56,17 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
     /** Reads for the list, each answered on the main thread. */
     interface Io {
         fun logo(url: String): Logo?
-        /** [channel]'s group: the list it plays in (Channel ▲ / ▼'s), else its own group, else its playlist's channels. */
-        fun groupOf(channel: Channel, then: (GuideScope, List<Channel>) -> Unit)
+        /**
+         * [channel]'s group: the list it plays in (Channel ▲ / ▼'s), else its own group, else its playlist's channels.
+         * The list it was launched from ([LaunchList]) is no group: no scope, and its header; never while [picking].
+         */
+        fun groupOf(channel: Channel, picking: Boolean, then: (GuideScope?, List<Channel>, String?) -> Unit)
         fun channels(scope: GuideScope, then: (List<Channel>) -> Unit)
         /**
          * The guide's groups column: every playlist in the viewer's order, and each one's groups as the guide lists
-         * them (the shown ones, in their order).
+         * them (the shown ones, in their order); then the viewer's own groups.
          */
-        fun column(then: (List<Playlist>, Map<String, List<ChannelGroup>>) -> Unit)
+        fun column(then: (List<Playlist>, Map<String, List<ChannelGroup>>, List<SavedGroup>) -> Unit)
         /** Which playlists are open: the guide's column's own, so the two show the same. */
         fun folds(): GroupColumn.Folds
         /** A playlist was opened or folded here. */
@@ -106,10 +111,15 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
     /** The guide's list the groups column shows ([GroupColumn]): the playlists, their groups, which are open. */
     private var colPlaylists: List<Playlist> = emptyList()
     private var colGroups: Map<String, List<ChannelGroup>> = emptyMap()
+    private var colSaved: List<SavedGroup> = emptyList()
     private var folds = GroupColumn.Folds()
     private var entries: List<OverlayRules.Entry> = emptyList()
-    /** The list the channels column shows (null: none yet). */
+    /** The list the channels column shows (null: none yet, or the one the channel was launched from, [launched]). */
     private var shownScope: GuideScope? = null
+    /** The header of the launch's list while the channels column shows it. */
+    private var launched: String? = null
+    /** Where the groups' selection starts beside a launch's list: the playing channel's own group. */
+    private var home: GuideScope? = null
     /** The search page is over the list: it waits, hidden. */
     private var searching = false
     private var serial = 0
@@ -238,6 +248,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         this.picking = picking
         level = OverlayRules.opening(picking)
         shownScope = null
+        launched = null
         nowMap.clear()
         nowAsked.clear()
         playingKey = channel.key
@@ -245,8 +256,10 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         // group shown opens it, [selectGroup]).
         colPlaylists = listOf(playlist)
         colGroups = emptyMap()
+        colSaved = emptyList()
         folds = io.folds()
         val start = GuideScope.AllChannels(playlist.id)
+        home = channel.groupId?.let { GuideScope.Group(playlist.id, it) } ?: start
         listGroups(start)
         channelsCol.setHeader(playlist.name)
         channelsCol.setEmptyText(LOADING)
@@ -255,23 +268,24 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         programmesCol.setEmptyText("")
         programmesCol.setProgrammes(emptyList(), -1)
         showDetails()
-        io.column { playlists, groups ->
+        io.column { playlists, groups, own ->
             if (s != serial) return@column
             colPlaylists = playlists
             colGroups = groups
+            colSaved = own
             // As the guide's column starts: the playlist holding the group shown is open.
             if (folds.starting(playlists, shownScope)) io.foldsChanged()
-            listGroups(shownScope ?: start)
+            listGroups(shownScope ?: launched?.let { home } ?: start)
             shownScope?.let { channelsCol.setHeader(headerOf(it)) }
         }
         val ls = listSerial
-        io.groupOf(channel) { scope, list ->
+        io.groupOf(channel, picking) { scope, list, header ->
             // A group picked meanwhile wins.
             if (s != serial || ls != listSerial || shownScope != null) return@groupOf
             // The groups' selection moves to it below: a group's name scrolling goes (showList asks again).
             if (marqueeCol === groupsCol) stopMarquee()
-            showList(scope, list, channel.key)
-            selectGroup(scope)
+            showList(scope, list, channel.key, header)
+            if (scope != null) selectGroup(scope)
         }
         visibility = VISIBLE
         layoutLevel(animate = false)
@@ -331,8 +345,10 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         nowAsked.clear()
         kept.clear()
         shownScope = null
+        launched = null
         colPlaylists = emptyList()
         colGroups = emptyMap()
+        colSaved = emptyList()
         entries = emptyList()
         groupsCol.setGroups(emptyList(), emptyList(), -1)
     }
@@ -433,16 +449,21 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
             if (level == Level.GROUPS && OverlayRules.leftFolds(e)) fold(e)
             return
         }
-        selectGroup(shownScope)
+        selectGroup(shownScope ?: home)
+        leftAt = groupsCol.focus
         setLevel(next)
     }
+
+    /** The groups' row Left came to from a launch's list: Right from it goes back to that list, not into the group. */
+    private var leftAt = -1
 
     private fun right() {
         when (OverlayRules.right(level, picking)) {
             Level.CLOSED -> closeByKey()
             Level.CHANNELS -> if (level == Level.GROUPS) {
                 val e = entries.getOrNull(groupsCol.focus)
-                if (OverlayRules.rightFolds(e)) fold(e) else enter(e?.scope ?: shownScope)
+                if (launched != null && groupsCol.focus == leftAt) enter(null)
+                else if (OverlayRules.rightFolds(e)) fold(e) else enter(e?.scope ?: shownScope)
             }
             Level.GROUPS -> Unit
         }
@@ -470,7 +491,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         // The rows are made again: a name scrolling over one of them goes (it starts again on the new row).
         val scrolling = marqueeCol === groupsCol
         if (scrolling) stopMarquee()
-        entries = OverlayRules.entries(picking, GroupColumn.items(colPlaylists, colGroups, folds))
+        entries = OverlayRules.entries(picking, GroupColumn.items(colPlaylists, colGroups, folds, colSaved))
         groupsCol.setHeader(OverlayRules.groupsHeader(colPlaylists.map { it.name }))
         groupsCol.setGroups(entries.map { it.label }, entries.map { it.row }, if (row >= 0) row else OverlayRules.rowOf(entries, select), first)
         markGroups(shownScope)
@@ -591,14 +612,16 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
         }
     }
 
-    private fun showList(scope: GuideScope, list: List<Channel>, focus: ChannelKey?) {
+    /** [list] in the channels column: [scope]'s, or (none) the one the channel was launched from, called [header]. */
+    private fun showList(scope: GuideScope?, list: List<Channel>, focus: ChannelKey?, header: String? = null) {
         // The channel rows are made again: a name scrolling over the old one goes (scheduled again below). A group's
         // name scrolling beside them carries on undisturbed.
         val restart = marqueeCol !== groupsCol
         if (marqueeCol === channelsCol) stopMarquee()
         shownScope = scope
-        channelsCol.setHeader(headerOf(scope))
-        channelsCol.setEmptyText(OverlayRules.emptyText(scope))
+        launched = header.takeIf { scope == null }
+        channelsCol.setHeader(if (scope != null) headerOf(scope) else header.orEmpty())
+        channelsCol.setEmptyText(if (scope != null) OverlayRules.emptyText(scope) else OverlayRules.NO_CHANNELS)
         channelsCol.setChannels(list, OverlayRules.focusIn(list, focus) { it.key })
         markGroups(scope)
         askNow()
@@ -607,7 +630,7 @@ class LiveOverlay(context: Context, private val t: Tokens, private val io: Io) :
     }
 
     /** "Playlist · group", as the column's header: the playlist the group shown is in. */
-    private fun headerOf(scope: GuideScope): String = GroupColumn.header(colPlaylists, colGroups, scope)
+    private fun headerOf(scope: GuideScope): String = GroupColumn.header(colPlaylists, colGroups, scope, colSaved)
 
     /** The programme on now for the rows on screen and those round them, read once per channel (and when it ends). */
     private fun askNow() {

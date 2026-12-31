@@ -930,6 +930,9 @@ internal object VodSizes {
         Service.PRIME_VIDEO -> 0.906f
     }
 
+    /** Sports' card: its picture is the whole mark with the same clear room round it. */
+    const val SPORTS_SHARE = 0.96f
+
     fun logoShare(brand: Brand): Float = when (brand) {
         Brand.DISNEY -> 0.786f
         Brand.PIXAR -> 0.862f
@@ -995,9 +998,13 @@ internal object VodSizes {
     /** How far past a logo card's edges the chosen one reaches, grown about its middle with its ring round it, dp. */
     fun logoReach(style: RowStyle): Float = cardW(style) * LOGO_GROW / 2f + RING
 
+    /** How many cards of a row of logo cards stand clear of the live picture, left of it, the chosen one too. */
+    fun logoClear(style: RowStyle): Int = ((windowX(pip = true) - PAGE_X - logoReach(style) - cardW(style)) / pitch(style)).toInt() + 1
+
     /**
      * A row whose cards stay where they are: all of them show at once, Left and Right only move focus, and the chosen
-     * one grows about its middle with nothing moving along for it.
+     * one grows about its middle with nothing moving along for it. A card more than fit (Sports, after Home's six
+     * services) shows its edge, and the row moves by one for it ([RowMath.pastFit]).
      */
     fun still(style: RowStyle): Boolean = isLogo(style)
 

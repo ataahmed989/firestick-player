@@ -49,6 +49,7 @@ import java.util.concurrent.Executors
  * - Manage groups (hide or show each group, all, new ones; reorder the shown ones; Assign favorites) and Reorder
  *   playlists: wide windows, long lists ([SidePanel.longList]) so 350 groups open at once.
  * - Assign favorites (a playlist's groups, then a group's channels: OK stars one), also opened from the guide.
+ * - The viewer's own groups' windows ([GroupWindows]).
  * - The Settings tab's Playlists & EPG and Live TV windows, built from the same pieces.
  * Saved passwords are never shown, nor an M3U link (it often carries the sign-in) or a portal's identity values: only
  * that one is saved. A portal's MAC address is shown masked.
@@ -113,6 +114,20 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         main.postDelayed(tell, TELL_MS)
     }
 
+    /** The viewer's own groups were changed elsewhere (the Sports group brought back). */
+    fun groupsChanged() = tellGuide("")
+
+    /** The viewer's own groups: their windows, in this panel. The guide hears of their changes as of the others here. */
+    private val groupWindows = GroupWindows(activity, panel) { count ->
+        ownGroups = count
+        tellGuide("")
+    }
+    /** How many there are, for the row that opens them. */
+    private var ownGroups = 0
+
+    /** Opens one of the viewer's own groups' windows over the page; [onClose] when it closes. */
+    fun openGroups(ask: GroupWindows.Ask, onClose: () -> Unit) = groupWindows.open(ask, onClose)
+
     init {
         sync.addListener(listener)
     }
@@ -120,6 +135,7 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
     fun release() {
         sync.removeListener(listener)
         released = true
+        groupWindows.release()
         // Changes still waiting to be told go now.
         main.removeCallbacks(tell)
         tell.run()
@@ -136,10 +152,12 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             val list = db.playlists()
             val statuses = db.epgStatuses().associateBy { it.source }
             val g = ids.associateWith { db.allGroups(it) }
+            val own = db.savedGroups().size
             // Nothing is read for other kinds (and nothing at all while no portal has saved a value: no table).
             val x = list.filter { it.kind == PlaylistKind.STALKER && it.id in ids }.associate { it.id to db.stalkerExtra(it.id) }
             main.post {
                 playlists = list
+                ownGroups = own
                 epg = statuses
                 groups.putAll(g)
                 extras.putAll(x)
@@ -216,6 +234,8 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
             managePlaylistsRow(this).asSubRow()
             updateRow(this, "Update playlists", playlists.maxOf { it.lastSync }) { sync.updateAll() }.asSubRow()
         }
+        // The viewer's own groups, of any playlist's channels.
+        row(GroupWindows.TITLE, if (ownGroups == 1) "1 group" else "$ownGroups groups") { groupWindows.openOver() }
     }
 
     private fun managePlaylistsRow(p: SidePanel): View =
@@ -755,25 +775,27 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         override fun entry(index: Int): ListEntry = when (index) {
             0 -> ListEntry("favHeading", "Favorites", kind = ListEntry.Kind.HEADING)
             1 -> ListEntry("favorites", "Assign favorites")
-            2 -> ListEntry("orderHeading", "Order", kind = ListEntry.Kind.HEADING)
+            2 -> ListEntry("ownGroups", GroupWindows.ASSIGN)
+            3 -> ListEntry("orderHeading", "Order", kind = ListEntry.Kind.HEADING)
             REORDER -> ListEntry(
                 "reorder", "Reorder groups",
                 if (canReorder) "${all.count { !it.hidden }} shown" else "Needs 2 shown groups",
                 dimmed = !canReorder,
             )
-            4 -> ListEntry("hideOrShow", "Hide or show", kind = ListEntry.Kind.HEADING)
-            5 -> ListEntry("hideNew", "Hide new groups", SettingsPanels.onOff(playlists.firstOrNull { it.id == playlistId }?.hideNewGroups == true))
-            6 -> ListEntry("showAll", "Show all")
-            7 -> ListEntry("hideAll", "Hide all")
+            5 -> ListEntry("hideOrShow", "Hide or show", kind = ListEntry.Kind.HEADING)
+            6 -> ListEntry("hideNew", "Hide new groups", SettingsPanels.onOff(playlists.firstOrNull { it.id == playlistId }?.hideNewGroups == true))
+            7 -> ListEntry("showAll", "Show all")
+            8 -> ListEntry("hideAll", "Hide all")
             else -> all[index - FIRST_GROUP].let { g -> ListEntry(GROUP + g.id, g.name, SettingsPanels.onOff(!g.hidden), sub = true) }
         }
 
         override fun onClick(index: Int) {
             when (index) {
                 1 -> openFavoriteGroups(playlistId)
+                2 -> groupWindows.assignOver(playlistId)
                 // Dimmed with fewer than two shown: it does nothing.
                 REORDER -> if (canReorder) p.openSub("Reorder groups", wide = true) { reorderGroups(this, playlistId) }
-                5 -> {
+                6 -> {
                     val pl = playlists.firstOrNull { it.id == playlistId } ?: return
                     val updated = pl.copy(hideNewGroups = !pl.hideNewGroups)
                     // Shown at once; stored behind it.
@@ -781,8 +803,8 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
                     p.changed(index)
                     io.execute { db.savePlaylist(updated) }
                 }
-                6 -> setAllGroups(p, playlistId, hidden = false)
-                7 -> setAllGroups(p, playlistId, hidden = true)
+                7 -> setAllGroups(p, playlistId, hidden = false)
+                8 -> setAllGroups(p, playlistId, hidden = true)
                 in FIRST_GROUP until size -> {
                     // The group as it is now (this row may have been flipped since it was drawn).
                     val g = all.getOrNull(index - FIRST_GROUP) ?: return
@@ -1087,31 +1109,31 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         }
     }
 
-    private companion object {
-        const val TAG = "FirePlayerLive"
+    companion object {
+        private const val TAG = "FirePlayerLive"
         /** How long after the last change here the guide is told about it. */
-        const val TELL_MS = 400L
-        const val REORDER_NOTE = "Press OK on one to pick it up, move it with Up and Down, and press OK again to put it down. " +
+        private const val TELL_MS = 400L
+        internal const val REORDER_NOTE = "Press OK on one to pick it up, move it with Up and Down, and press OK again to put it down. " +
             "The button beside each moves it to the top."
         /** A group's entry key in Manage groups and Assign favorites (focus comes back to it by this). */
-        const val GROUP = "g|"
+        private const val GROUP = "g|"
         /** Manage groups' Reorder groups row. */
-        const val REORDER = 3
+        private const val REORDER = 4
         /**
-         * Manage groups: the group switches start after Favorites and Assign favorites, Order and Reorder groups, then
-         * Hide or show and its three rows.
+         * Manage groups: the group switches start after Favorites with Assign favorites and Assign channels to group,
+         * Order and Reorder groups, then Hide or show and its three rows.
          */
-        const val FIRST_GROUP = 8
-        const val CHECKING = "Checking…"
-        const val NEVER_UPDATED = "Never updated"
-        const val NOT_LOADED = "Not loaded"
-        const val NOT_SET = "Not set"
+        private const val FIRST_GROUP = 9
+        private const val CHECKING = "Checking…"
+        private const val NEVER_UPDATED = "Never updated"
+        private const val NOT_LOADED = "Not loaded"
+        private const val NOT_SET = "Not set"
         /** A box for a saved secret (a link, an identity value): it starts empty, and what's typed replaces it. */
-        const val SAVED_HINT = "Saved · type a new one to replace it"
-        const val MAC_HINT = "For example 00:1A:79:12:34:56"
-        const val NOT_A_MAC = "That isn't a MAC address: 12 letters and digits, like 00:1A:79:12:34:56"
+        private const val SAVED_HINT = "Saved · type a new one to replace it"
+        private const val MAC_HINT = "For example 00:1A:79:12:34:56"
+        private const val NOT_A_MAC = "That isn't a MAC address: 12 letters and digits, like 00:1A:79:12:34:56"
         /** Where a playlist's listings come from: said the same way in its window and in Manage EPG sources. */
-        const val FALLBACK_NOTE = "Each playlist's guide comes from its own EPG. A playlist without listings of its own " +
+        private const val FALLBACK_NOTE = "Each playlist's guide comes from its own EPG. A playlist without listings of its own " +
             "borrows other playlists' listings, only for channels with exactly the same EPG id."
     }
 }

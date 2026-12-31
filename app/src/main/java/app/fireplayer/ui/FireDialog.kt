@@ -238,6 +238,7 @@ object FireDialog {
         hint: String? = null,
         /** The keyboard neither suggests nor learns what is typed (a link carrying a key, kept only encrypted). */
         unlearned: Boolean = false,
+        done: String = "Save",
         onDone: (String) -> Unit,
     ) {
         if (gone(activity)) return
@@ -271,7 +272,7 @@ object FireDialog {
             addView(rows.text(label))
             setOnClickListener { onClick() }
         }
-        val save = button("Save") {
+        val save = button(done) {
             dialog.dismiss()
             onDone(input.text.toString())
         }

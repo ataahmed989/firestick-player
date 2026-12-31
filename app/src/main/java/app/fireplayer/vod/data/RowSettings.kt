@@ -1,5 +1,6 @@
 package app.fireplayer.vod.data
 
+import app.fireplayer.vod.Card
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.RowSpec
@@ -20,6 +21,10 @@ interface RowLayoutStore {
 
     fun writeServices(text: String?)
 
+    /** Where Sports' card is among them ([RowSettings.sportsCard]): -1 when it isn't shown; null: never said. */
+    fun readSports(): Int?
+    fun writeSports(at: Int)
+
     class Memory : RowLayoutStore {
         val saved = EnumMap<Page, String>(Page::class.java)
         var services: String? = null
@@ -28,6 +33,11 @@ interface RowLayoutStore {
             if (text == null) saved.remove(page) else saved[page] = text
         }
         override fun readServices(): String? = services
+        private var sports: Int? = null
+        override fun readSports(): Int? = sports
+        override fun writeSports(at: Int) {
+            sports = at
+        }
         override fun writeServices(text: String?) {
             services = text
         }
@@ -294,13 +304,32 @@ class RowSettings(private val store: RowLayoutStore, private val newYear: (Kind)
     /** Home's streaming services in the viewer's order (Settings › Rows › Streaming Services), every one once. */
     fun serviceOrder(): List<Service> = services ?: Services.order(store.readServices()).also { services = it }
 
-    /** Stores the services' order; Home's row of them follows at once. */
-    fun setServiceOrder(order: List<Service>) {
+    /**
+     * Sports' card among the services' on Home: how many of them come before it (after them all until it's moved, so
+     * none of theirs moves for it); null: it isn't shown.
+     */
+    val sportsCard: Int? get() = (store.readSports() ?: Service.entries.size).takeIf { it >= 0 }
+
+    /** Home's row of services as it is: a card each, and Sports'. */
+    fun serviceCards(): List<Card> = Services.cards(serviceOrder(), sportsCard)
+
+    /** Stores the services' order, and where Sports' card is among them; Home's row of them follows at once. */
+    fun setServiceOrder(order: List<Service>, sports: Int? = sportsCard) {
         val next = Services.order(Services.encode(order))
-        if (next == serviceOrder()) return
+        if (next == serviceOrder() && sports == sportsCard) return
         services = next
         store.writeServices(if (next == Service.entries) null else Services.encode(next))
+        if (sports != sportsCard) store.writeSports(sports ?: -1)
         changed()
+    }
+
+    /** The cards of [serviceCards] put in the order of [ids]. */
+    fun setServiceCards(ids: List<String>) =
+        setServiceOrder(ids.mapNotNull(Services::serviceOf), ids.indexOf(Services.SPORTS_ID).takeIf { it >= 0 } ?: sportsCard)
+
+    /** Sports' card is shown on Home ([on]) or not. */
+    fun showSportsCard(on: Boolean) {
+        if (on != (sportsCard != null)) setServiceOrder(serviceOrder(), if (on) Service.entries.size else null)
     }
 
     /** The services' order is read again (another profile's, [app.fireplayer.profiles.Profiles]); Home's row follows. */

@@ -1,5 +1,6 @@
 package app.fireplayer.vod.ui
 
+import app.fireplayer.vod.RowStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,6 +19,24 @@ class RowMathTest {
         assertEquals(0f, RowMath.offset(-0.3f, 16, lefts), 0f)
         assertEquals(15 * 270f, RowMath.offset(15.4f, 16, lefts), 0f)
         assertEquals(0f, RowMath.offset(3f, 0, lefts), 0f)
+    }
+
+    /** Home's services: six side by side hold still, and a seventh (Sports) moves the row by one card, no more. */
+    @Test
+    fun aStillRowMovesOnlyForACardPastThoseThatFit() {
+        fun at(f: Float, n: Int, room: Int = 6) = RowMath.pastFit(RowMath.offset(f, n) { it * 100f }, n, 6, room, 100f)
+        for (i in 0..5) {
+            assertEquals(0f, at(i.toFloat(), 6), 0f)
+            assertEquals(0f, at(i.toFloat(), 7), 0f)
+            assertEquals("the live picture over the last three", 0f, at(i.toFloat(), 7, room = 3), 0f)
+        }
+        assertEquals(100f, at(6f, 7), 0.001f)
+        assertEquals("gliding there", 50f, at(5.5f, 7), 0.001f)
+        assertEquals(0f, at(0f, 1), 0f)
+        // With the live picture over the last three it comes to stand third, clear of it.
+        assertEquals(6 * 100f - 2 * 100f, at(6f, 7, room = 3), 0.001f)
+        assertEquals(200f, at(5.5f, 7, room = 3), 0.001f)
+        assertEquals(3, VodSizes.logoClear(RowStyle.SERVICES))
     }
 
     @Test

@@ -24,6 +24,17 @@ internal object RowMath {
         return l0 + (l1 - l0) * frac
     }
 
+    /**
+     * The same for a row that holds still, [fit] of its [n] cards side by side, each [pitch] from the last
+     * ([VodSizes.still]): it moves only once a card past those is chosen, which comes to stand where the last of them
+     * stood; the last of the first [room], while the live picture stands over the others.
+     */
+    fun pastFit(offset: Float, n: Int, fit: Int, room: Int, pitch: Float): Float {
+        val past = offset - (fit - 1) * pitch
+        if (n <= fit || past <= 0f) return 0f
+        return past + (fit - room) * minOf(past, pitch)
+    }
+
     /** How much of the growth item [i] has: all of it at f = i, none a card away. */
     fun share(i: Int, f: Float, g: Float): Float = (1f - abs(i - f)).coerceIn(0f, 1f) * g.coerceIn(0f, 1f)
 

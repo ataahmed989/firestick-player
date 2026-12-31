@@ -20,15 +20,16 @@ object SearchRules {
     enum class Back {
         /** Results or words in the bar: back to the empty bar and the history (focus on the bar). */
         CLEAR,
-        /** The starting view of Live TV search: back to the Live TV tab. */
+        /** The starting view of Live TV search: back to the Live TV tab, or to the game whose page opened it. */
         LIVE_TV,
         /** The starting view of films and shows: the rail (the shell's own Back). */
         RAIL,
     }
 
-    fun back(kind: SearchKind, showsSomething: Boolean): Back = when {
+    /** [asked]: the words in the bar are still those a game's page opened the search with. */
+    fun back(kind: SearchKind, showsSomething: Boolean, asked: Boolean = false): Back = when {
+        kind == SearchKind.LIVE && (asked || !showsSomething) -> Back.LIVE_TV
         showsSomething -> Back.CLEAR
-        kind == SearchKind.LIVE -> Back.LIVE_TV
         else -> Back.RAIL
     }
 

@@ -211,7 +211,7 @@ class DefaultVodRepository(
 
     override fun removeRowsListener(listener: () -> Unit) = rowSettings.removeListener(listener)
 
-    override fun setServiceOrder(order: List<Service>) = rowSettings.setServiceOrder(order)
+    override fun setServiceCards(ids: List<String>) = rowSettings.setServiceCards(ids)
 
     override fun load(row: RowSpec, skip: Int, limit: Int, onCards: (cards: List<Card>, fresh: Boolean) -> Unit): Cancel =
         load(row, skip, limit, Req(), onCards)
@@ -242,7 +242,7 @@ class DefaultVodRepository(
             is Source.Discover -> discoverCards(s, skip, limit, req, sink)
             is Source.Curated -> curatedCards(s, skip, limit, req, sink)
             // In the viewer's order, read here (main thread) for the disk thread.
-            Source.Services -> rowSettings.serviceOrder().let { order -> local(req, skip, limit, sink) { Services.cards(order) } }
+            Source.Services -> rowSettings.serviceCards().let { cards -> local(req, skip, limit, sink) { cards } }
             Source.Brands -> local(req, skip, limit, sink) { Services.brandCards() }
         }
         return req

@@ -88,4 +88,15 @@ class LivePrefsWritesTest {
         live.pruneZapGroups(mapOf("p" to setOf("news")))
         assertEquals(1, edits)
     }
+
+    @Test fun aDeletedOwnGroupIsForgottenToo() {
+        val saved = MemoryPrefs("zap_group:p/1" to "s|sports", "zap_group:p/2" to "s|family")
+        val context = object : ContextWrapper(null) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = saved
+        }
+        val live = LivePrefs(context)
+        live.pruneZapGroups(mapOf("p" to emptySet()), setOf("sports"))
+        assertEquals(GuideScope.Saved("sports"), live.zapGroupOf(ChannelKey("p", "1")))
+        assertNull(live.zapGroupOf(ChannelKey("p", "2")))
+    }
 }

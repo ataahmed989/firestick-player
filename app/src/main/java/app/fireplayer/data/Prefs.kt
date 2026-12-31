@@ -63,6 +63,16 @@ class Prefs(context: Context) {
         get() = sp.getString(profiles.key("pinned_services"), "") ?: ""
         set(v) = sp.edit().putString(profiles.key("pinned_services"), v).apply()
 
+    /** What the profile chose for Sports ([app.fireplayer.sports.SportsChoice]'s text). */
+    var sports: String
+        get() = sp.getString(profiles.key("sports"), "") ?: ""
+        set(v) = sp.edit().putString(profiles.key("sports"), v).apply()
+
+    /** Sports in the rail's first shortcut, until it's taken out. */
+    var sportsPinned: Boolean
+        get() = sp.getBoolean(profiles.key("sports_pinned"), false)
+        set(v) = sp.edit().putBoolean(profiles.key("sports_pinned"), v).apply()
+
     var dpadStepSec: Int
         get() = sp.getInt("dpad_step", 10)
         set(v) = sp.edit().putInt("dpad_step", v).apply()
