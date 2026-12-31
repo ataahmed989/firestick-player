@@ -14,7 +14,7 @@ class ServicesTest {
 
     @Test
     fun theRailKeepsTheTwoServicesVisitedLastNewestFirst() {
-        var recent = emptyList<Service>()
+        var recent = emptyList<Shortcut>()
         recent = Services.visited(recent, Service.NETFLIX)
         assertEquals(listOf(Service.NETFLIX), recent)
         recent = Services.visited(recent, Service.DISNEY)
@@ -191,27 +191,60 @@ class ServicesTest {
     }
 
     @Test
-    fun sportsTakesTheFirstShortcutAndTheSecondStaysAsItWas() {
+    fun sportsWithItsCardIsAShortcutAsTheServicesAre() {
+        // Opened lately, it's one of the most recent, newest first.
+        var recent = Services.visited(listOf(Service.HULU, Service.NETFLIX), Sports)
+        assertEquals(listOf(Sports, Service.HULU), recent)
+        assertEquals(listOf(Sports, Service.HULU), Services.railSlots(true, emptyList(), recent))
+        recent = Services.visited(recent, Service.DISNEY)
+        assertEquals(listOf(Service.DISNEY, Sports), Services.railSlots(true, emptyList(), recent))
+        assertEquals("beside a pinned service", listOf(Service.NETFLIX, Sports), Services.railSlots(true, listOf(Service.NETFLIX), listOf(Sports, Service.HULU)))
+        assertEquals("sports", Services.encode(listOf(Sports)))
+        assertEquals(recent, Services.shortcuts(Services.encode(recent)))
+
+        // Pinned to either, there once, and it changes places as they do.
+        var pins = Services.pin(emptyList(), 0, Sports)
+        assertEquals(listOf(Sports, Service.HULU), Services.railSlots(true, pins, listOf(Sports, Service.HULU)))
+        pins = Services.pin(listOf(Service.NETFLIX), 1, Sports)
+        assertEquals(listOf(Service.NETFLIX, Sports), Services.railSlots(true, pins, listOf(Service.HULU)))
+        assertEquals(listOf(Sports, Service.NETFLIX), Services.pin(pins, 0, Sports))
+        assertEquals("another in its place", listOf(Service.NETFLIX, Service.HULU), Services.pin(pins, 1, Service.HULU))
+        assertEquals("back to the most recent", listOf(Service.NETFLIX), Services.pin(pins, 1, null))
+        assertEquals("switched off, it goes with them", emptyList<Shortcut?>(), Services.railSlots(false, pins, recent))
+        // Read back; a name no longer known is left out, and never more than there are shortcuts.
+        assertEquals(listOf(Service.HULU, Sports), Services.shortcuts("hulu,gone,hulu,sports,netflix"))
+        assertEquals(emptyList<Shortcut>(), Services.shortcuts(null))
+        assertEquals("the services' own order doesn't have it", listOf(Service.HULU), Services.decode("sports,hulu"))
+    }
+
+    @Test
+    fun withoutItsCardSportsKeepsTheFirstShortcut() {
         val netflix = Service.NETFLIX
         val hulu = Service.HULU
-        fun rail(pins: List<Service>, recent: List<Service> = listOf(Service.DISNEY, Service.HBO_MAX), on: Boolean = true) = Services.railSlots(on, pins, recent, sports = true)
-        assertEquals(listOf(null, Service.DISNEY), rail(emptyList()))
-        assertEquals(listOf<Service?>(null, null), rail(emptyList(), emptyList()))
-        assertEquals("the one pinned moves down", listOf(null, netflix), rail(listOf(netflix)))
-        assertEquals("the second stays, the first waits", listOf(null, hulu), rail(listOf(netflix, hulu)))
-        assertEquals("the services switched off: Sports alone", listOf<Service?>(null), rail(listOf(netflix), on = false))
+        fun rail(vararg pins: Shortcut, recent: List<Shortcut> = listOf(Service.DISNEY, Sports), on: Boolean = true) =
+            Services.railSlots(on, pins.toList(), recent, locked = true)
+        assertEquals("the other is the most recent", listOf(Sports, Service.DISNEY), rail())
+        assertEquals(listOf(Sports, null), rail(recent = emptyList()))
+        assertEquals("in place of the one pinned there", listOf(Sports, Service.DISNEY), rail(netflix))
+        assertEquals("the second stays", listOf(Sports, hulu), rail(netflix, hulu))
+        assertEquals("there already", listOf(Sports, hulu), rail(Sports, hulu))
+        assertEquals("from the second it changes places", listOf(Sports, netflix), rail(netflix, Sports))
+        assertEquals("the others switched off: alone", listOf(Sports), rail(netflix, hulu, on = false))
+        // With the card again what waited has its slot back.
+        assertEquals(listOf(netflix, hulu), Services.railSlots(true, listOf(netflix, hulu), listOf(Sports)))
 
-        // Chosen for the second shortcut: in place of the one shown there.
-        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(emptyList(), 1, Service.DISNEY))
-        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(listOf(netflix), 1, Service.DISNEY))
-        assertEquals(listOf(netflix, Service.DISNEY), Services.pinBesideSports(listOf(netflix, hulu), 1, Service.DISNEY))
-        assertEquals(emptyList<Service>(), Services.pinBesideSports(listOf(netflix), 1, null))
-        assertEquals(listOf(netflix), Services.pinBesideSports(listOf(netflix, hulu), 1, null))
-        // Chosen for the first, in Sports' place: the second stays.
-        assertEquals(listOf(Service.DISNEY, netflix), Services.pinBesideSports(listOf(netflix), 0, Service.DISNEY))
-        assertEquals(listOf(netflix), Services.pinBesideSports(listOf(netflix), 0, netflix))
-        assertEquals(listOf(Service.DISNEY, hulu), Services.pinBesideSports(listOf(netflix, hulu), 0, Service.DISNEY))
-        assertEquals(listOf(Service.DISNEY), Services.pinBesideSports(emptyList(), 0, Service.DISNEY))
+        fun waits(vararg pins: Shortcut) = Services.lockedNote(pins.toList()).substringAfter("Streaming Services.").trim()
+        assertEquals("Netflix comes back with the card.", waits(netflix, hulu))
+        assertEquals("Netflix comes back with the card.", waits(netflix))
+        for (none in listOf(waits(), waits(Sports), waits(Sports, hulu), waits(netflix, Sports))) assertEquals("", none)
+    }
+
+    @Test
+    fun sportsPinnedByAnEarlierVersionStaysFirstBesideTheOneShownThen() {
+        assertEquals(listOf(Sports), Services.withSportsFirst(emptyList()))
+        assertEquals(listOf(Sports, Service.NETFLIX), Services.withSportsFirst(listOf(Service.NETFLIX)))
+        assertEquals("the second was the one shown", listOf(Sports, Service.HULU), Services.withSportsFirst(listOf(Service.NETFLIX, Service.HULU)))
+        assertEquals("no more than once", listOf(Sports, Service.HULU), Services.withSportsFirst(listOf(Sports, Service.HULU)))
     }
 
     @Test
@@ -224,6 +257,8 @@ class ServicesTest {
         assertEquals(listOf("Disney+", "Hulu", "Netflix", "HBO Max", "Apple TV", "Prime Video", "Sports"), names())
         assertEquals(Services.SPORTS_ID, rows.serviceCards().last().title.id)
         assertNull("none of the services", Services.serviceOf(Services.SPORTS_ID))
+        assertEquals(listOf(Service.DISNEY, Sports), rows.serviceCards().map { Services.shortcutOf(it.title.id) }.let { listOf(it.first(), it.last()) })
+        assertNull(Services.shortcutOf("brand:pixar"))
         // Moved third, and a service moved: both are kept.
         val ids = rows.serviceCards().map { it.title.id }
         rows.setServiceCards(listOf(ids[5], ids[0], ids[6]) + ids.subList(1, 5))

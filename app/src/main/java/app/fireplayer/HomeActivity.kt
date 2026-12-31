@@ -87,6 +87,8 @@ import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Shortcut
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.TitleJson
 import app.fireplayer.vod.ui.PipHolder
 import app.fireplayer.vod.ui.SettingsPip
@@ -264,12 +266,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         rail.onTab = { tab ->
             // Chosen in the rail: Back from it goes to the rail, as from any tab.
             serviceFrom = null
-            val at = NavRail.SERVICE_TABS.indexOf(tab)
-            val picked = railServices.getOrNull(at)
-            when {
-                picked != null -> showService(picked)
-                at == 0 && sportsPinned -> showSports()
-                else -> {
+            when (val picked = railServices.getOrNull(NavRail.SERVICE_TABS.indexOf(tab))) {
+                is Service -> showService(picked)
+                Sports -> showSports()
+                null -> {
                     if (tab == NavRail.Tab.SEARCH) vodPages.freshSearch()
                     showTab(tab)
                 }
@@ -735,7 +735,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun leaveSearch() {
         if (!gameSearch) return backToLive()
         sportsOn = true
-        showTab(sportsTab())
+        showTab(tabOf(Sports))
         rail.focusSelected()
         focusPage()
     }
@@ -1344,39 +1344,40 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     // ---- Streaming services ---------------------------------------------------------------------------------------
 
-    /** The service pages visited last, newest first, kept across restarts: they fill the shortcuts not pinned. */
-    private var recentServices: List<Service> = emptyList()
-    /** What the rail's two service shortcuts under Live TV show, top first (null: none there; empty: switched off). */
-    private var railServices: List<Service?> = emptyList()
+    /** The services' and Sports' pages opened last, newest first, kept across restarts: they fill the shortcuts not pinned. */
+    private var recentServices: List<Shortcut> = emptyList()
+    /** What the rail's two shortcuts under Live TV show, top first (null: none there; empty: switched off). */
+    private var railServices: List<Shortcut?> = emptyList()
     /** The service whose page shows on a service tab. */
     private var service: Service? = null
     /** The tab a service's page was opened from by a card: Back on the page goes back there. */
     private var serviceFrom: NavRail.Tab? = null
 
     /**
-     * The rail's service shortcuts as Settings › Rows › Service shortcuts has them ([Services.railSlots]): pinned
-     * services in their slots, the ones visited last in the others; Sports, pinned, in the first. The page shown just
-     * now, a service's or Sports', moves to its shortcut's tab, or to the tab of a page with none.
+     * The rail's service shortcuts as Settings › Rows › Service shortcuts has them ([Services.railSlots]): the pinned
+     * ones in their slots, the pages opened last in the others; Sports among them, in the first while it has no card on
+     * Home. The page shown just now, a service's or Sports', moves to its shortcut's tab, or to the tab of a page with
+     * none.
      */
     private fun showRailServices() {
         val prefs = Prefs(this)
-        recentServices = Services.decode(prefs.recentServices)
+        recentServices = Services.shortcuts(prefs.recentServices)
         // A kids profile has no service shortcuts (nor Home's Streaming Services row), and no Sports.
-        val kids = Profiles.of(this).current().kids
-        sportsPinned = !kids && prefs.sportsPinned
-        railServices = if (kids) emptyList()
-            else Services.railSlots(prefs.serviceShortcuts, Services.decode(prefs.pinnedServices), recentServices, sportsPinned)
-        rail.setServices(railServices.mapIndexed { i, s ->
-            if (i == 0 && sportsPinned) NavRail.ServiceTab(Services.SPORTS, R.drawable.ic_sports, null, tinted = true)
-            else s?.let { NavRail.ServiceTab(it.label, iconOf(it), focusedIconOf(it)) }
+        railServices = if (Profiles.of(this).current().kids) emptyList()
+            else Services.railSlots(prefs.serviceShortcuts, Services.shortcuts(prefs.pinnedServices), recentServices, locked = !prefs.sportsCard)
+        rail.setServices(railServices.map { s ->
+            when (s) {
+                is Service -> NavRail.ServiceTab(s.label, iconOf(s), focusedIconOf(s))
+                Sports -> NavRail.ServiceTab(Sports.label, R.drawable.ic_sports, null, tinted = true)
+                null -> null
+            }
         })
-        val s = service
-        if (rail.selected.isService) if (sportsOn) rail.setSelected(sportsTab()) else if (s != null) rail.setSelected(tabOf(s))
-        rail.standsIn = sportsOn && !sportsPinned
+        (if (sportsOn) Sports else service)?.let { if (rail.selected.isService) rail.setSelected(tabOf(it)) }
+        rail.standsIn = sportsOn && tabOf(Sports) == NavRail.Tab.SERVICE_PAGE
     }
 
     /** The tab [s]'s page shows on: its shortcut's, or the one for a page with no shortcut. */
-    private fun tabOf(s: Service): NavRail.Tab =
+    private fun tabOf(s: Shortcut): NavRail.Tab =
         NavRail.SERVICE_TABS.getOrNull(railServices.indexOf(s)) ?: NavRail.Tab.SERVICE_PAGE
 
     private fun iconOf(service: Service): Int = when (service) {
@@ -1402,10 +1403,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
      * none). It shows on its shortcut's tab, or, with no shortcut on the rail, on the tab of a page with none.
      */
     private fun showService(s: Service) {
-        recentServices = Services.visited(recentServices, s)
-        Prefs(this).recentServices = Services.encode(recentServices)
         service = s
         sportsOn = false
+        opened(s)
+    }
+
+    private fun opened(s: Shortcut) {
+        recentServices = Services.visited(recentServices, s)
+        Prefs(this).recentServices = Services.encode(recentServices)
         showRailServices()
         showTab(tabOf(s))
     }
@@ -1421,7 +1426,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     /** A Home service card's small window pinned or unpinned one: the rail's shortcuts follow at once, shown with [show]. */
-    override fun pinServices(pins: List<Service>, show: Boolean) {
+    override fun pinServices(pins: List<Shortcut>, show: Boolean) {
         val prefs = Prefs(this)
         prefs.pinnedServices = Services.encode(pins)
         if (show != prefs.serviceShortcuts) prefs.serviceShortcuts = show
@@ -1432,19 +1437,16 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Sports is what the service tab shows. */
     private var sportsOn = false
-    /** Sports has the rail's first shortcut. */
-    private var sportsPinned = false
     /** Its page, made as it opens; it goes with the hidden film pages ([releaseSports]). */
     private var sports: SportsPage? = null
     /** Where the viewer is on it: kept without the page, for the profile in use. */
     private var sportsTrail = SportsTrail()
 
-    private fun sportsTab(): NavRail.Tab = if (sportsPinned) NavRail.SERVICE_TABS[0] else NavRail.Tab.SERVICE_PAGE
-
+    /** Sports' page opens: a visit, as a service's is ([showService]). A game's page opened from elsewhere is none ([openGame]). */
     private fun showSports() {
         sportsTrail.home()
         sportsOn = true
-        showTab(sportsTab())
+        opened(Sports)
     }
 
     /** OK on Sports' card (Home's Streaming Services row): its page opens, and Back on it comes back here. */
@@ -1466,7 +1468,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         serviceFrom = null
         sportsTrail.visit(SportsTrail.OfGame(game))
         sportsOn = true
-        showTab(sportsTab())
+        showTab(tabOf(Sports))
         rail.focusSelected()
         focusPage()
     }
@@ -1481,11 +1483,6 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     private var gameSearch = false
 
     override fun searchChannels(words: String) = openSearch(SearchKind.LIVE, words, game = true)
-
-    override fun pinSports(on: Boolean) {
-        Prefs(this).sportsPinned = on
-        showRailServices()
-    }
 
     private fun sportsPage(): SportsPage = sports ?: SportsPage(this, this, sportsTrail).also {
         sports = it
@@ -1576,7 +1573,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // A tab chosen anew shows its own page, never a studio's left open.
         studio = null
         rail.setSelected(tab)
-        rail.standsIn = sportsOn && !sportsPinned
+        rail.standsIn = sportsOn && tab == NavRail.Tab.SERVICE_PAGE
         // Live TV's rail is a strip attached to the screen's edge; every other tab's a floating window. It moves from
         // one to the other as Live TV is entered or left.
         rail.setAttached(tab == NavRail.Tab.LIVE, animate = true)

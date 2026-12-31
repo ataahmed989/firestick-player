@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.fireplayer.profiles.Profiles
 import app.fireplayer.ui.Accent
+import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.VodRepositories
 
 /**
  * All user settings, stored in one SharedPreferences file ([Settings]: each change is on the disk at once); the keys and
@@ -48,7 +50,7 @@ class Prefs(context: Context) {
     /** Whose rail shortcuts these are: the current profile's ([Profiles.key]; the first profile's keys are today's). */
     private val profiles = Profiles.of(context)
 
-    /** The streaming-service pages visited last, newest first ([app.fireplayer.vod.data.Services.encode]): the rail's two. */
+    /** The streaming services' and Sports' pages opened last, newest first ([app.fireplayer.vod.data.Services.encode]): the rail's two. */
     var recentServices: String
         get() = sp.getString(profiles.key("recent_services"), "") ?: ""
         set(v) = sp.edit().putString(profiles.key("recent_services"), v).apply()
@@ -58,20 +60,23 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(profiles.key("service_shortcuts"), true)
         set(v) = sp.edit().putBoolean(profiles.key("service_shortcuts"), v).apply()
 
-    /** The services pinned to the rail's shortcuts, top first ([app.fireplayer.vod.data.Services.pin]). */
+    /** The services, or Sports, pinned to the rail's shortcuts, top first ([app.fireplayer.vod.data.Services.pin]). */
     var pinnedServices: String
-        get() = sp.getString(profiles.key("pinned_services"), "") ?: ""
-        set(v) = sp.edit().putString(profiles.key("pinned_services"), v).apply()
+        get() {
+            val text = sp.getString(profiles.key("pinned_services"), "") ?: ""
+            // 1.0.503 and 1.0.505 kept Sports' pin in a setting of its own: moved in with the others the first time.
+            if (!sp.getBoolean(profiles.key("sports_pinned"), false)) return text
+            return Services.encode(Services.withSportsFirst(Services.shortcuts(text))).also { pinnedServices = it }
+        }
+        set(v) = sp.edit().putString(profiles.key("pinned_services"), v).remove(profiles.key("sports_pinned")).apply()
+
+    /** Sports has a card among Home's streaming services ([app.fireplayer.vod.data.RowSettings.showSportsCard]). */
+    val sportsCard: Boolean get() = sp.getInt(profiles.key(VodRepositories.PrefsRowStore.SPORTS), 0) >= 0
 
     /** What the profile chose for Sports ([app.fireplayer.sports.SportsChoice]'s text). */
     var sports: String
         get() = sp.getString(profiles.key("sports"), "") ?: ""
         set(v) = sp.edit().putString(profiles.key("sports"), v).apply()
-
-    /** Sports in the rail's first shortcut, until it's taken out. */
-    var sportsPinned: Boolean
-        get() = sp.getBoolean(profiles.key("sports_pinned"), false)
-        set(v) = sp.edit().putBoolean(profiles.key("sports_pinned"), v).apply()
 
     var dpadStepSec: Int
         get() = sp.getInt("dpad_step", 10)

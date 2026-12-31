@@ -25,13 +25,14 @@ import app.fireplayer.ui.LongList
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.VodRepositories
 
 /**
  * The windows where a profile chooses its Sports, in the shared settings window: the competitions shown, the teams and
- * players it follows, its rows, whose channels Recent Sports Channels has, and where Sports is opened from (the rail's
- * first shortcut, a card among Home's streaming services). The first visit's choosing is the first two of them. Every
- * change is kept at once, so Back is always safe. [placed]: Sports has the rail's first shortcut, or gave it up.
+ * players it follows, its rows, whose channels Recent Sports Channels has, and where Sports is opened from (a card among
+ * Home's streaming services, a shortcut on the rail). The first visit's choosing is the first two of them. Every change
+ * is kept at once, so Back is always safe. [placed]: its card or its shortcut changed.
  */
 class SportsWindows(private val activity: Activity, private val panel: SidePanel, private val placed: () -> Unit, /** The guide's groups changed. */ private val grouped: () -> Unit) {
 
@@ -91,26 +92,36 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         row("Rows", SportsRows.order(c).count { it !in c.hidden }.let { if (it == 1) "1 row" else "$it rows" }) { openSub("Rows", wide = true) { rows(this) } }
         groupRow(this)
         header("Open Sports from")
-        row(SHORTCUT, SettingsPanels.onOff(prefs.sportsPinned), twoLines = true) {
-            prefs.sportsPinned = !prefs.sportsPinned
-            placed()
-            refresh()
-        }
         rowSettings?.let { rows ->
             row(CARD, SettingsPanels.onOff(rows.sportsCard != null), twoLines = true) {
                 rows.showSportsCard(rows.sportsCard == null)
+                placed()
                 refresh()
             }
         }
-        waiting()?.let { message(it) }
+        shortcut(this)
         message(Espn.CREDIT)
     }
 
-    /** With Sports in the rail's first shortcut and a service pinned to each: which one waits. */
-    private fun waiting(): String? {
-        val pins = Services.decode(prefs.pinnedServices)
-        if (!prefs.sportsPinned || !prefs.serviceShortcuts || pins.size < Services.RECENT) return null
-        return "Sports is the first shortcut and ${pins[1].label} the second. ${pins[0].label} comes back when Sports is unpinned."
+    /**
+     * Its shortcut on the rail, as Settings › Rows › Service shortcuts has it: pinned to the first or (with another
+     * pinned) the second, or there when it's one of the pages opened last. Without its card it keeps the first.
+     */
+    private fun shortcut(p: SidePanel) {
+        val stored = Services.shortcuts(prefs.pinnedServices)
+        if (!prefs.sportsCard) {
+            p.row(SHORTCUT, PLACES[1], enabled = false) {}
+            p.message(Services.lockedNote(stored))
+            return
+        }
+        val on = prefs.serviceShortcuts
+        val at = stored.indexOf(Sports) + 1
+        val places = if ((stored - Sports).isEmpty()) PLACES.take(2) else PLACES
+        p.choice(SHORTCUT, places, if (on) at else -1, valueText = if (on) places[at] else "Off") { i ->
+            prefs.pinnedServices = Services.encode(if (i == 0) stored - Sports else Services.pin(stored, i - 1, Sports))
+            prefs.serviceShortcuts = true
+            placed()
+        }
     }
 
     // ---- Competitions -----------------------------------------------------------------------------------------------------
@@ -325,7 +336,8 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         const val TITLE = "Sports"
         private const val COMPETITIONS = "Competitions"
         private const val FOLLOW = "Teams and players"
-        const val SHORTCUT = "First shortcut on the rail"
+        const val SHORTCUT = "Shortcut on the rail"
+        private val PLACES = listOf("Most recent", "First", "Second")
         const val CARD = "Card in Streaming Services"
         /** The team window's rows before its teams, and the rows window's before its rows. */
         private const val FIRST = 3

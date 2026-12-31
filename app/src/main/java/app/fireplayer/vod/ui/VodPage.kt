@@ -73,6 +73,8 @@ import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.ServiceHold
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Shortcut
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.Studios
 import app.fireplayer.vod.data.TmdbTrending
 import app.fireplayer.vod.data.SearchHistory
@@ -149,8 +151,6 @@ class VodPage(
         fun openService(service: Service) {}
         /** OK on Sports' card among the streaming services: its page opens. */
         fun openSports() {}
-        /** Sports' card's small window: Sports has the rail's first shortcut ([on]) or leaves it. */
-        fun pinSports(on: Boolean) {}
         /** OK on a game in Home's row, or one Live TV search found: its page opens, and Back on it comes back here ([keepSearch]). */
         fun openGame(game: Game) {}
         /** The live picture waits for its stream: what can wait does. */
@@ -158,10 +158,10 @@ class VodPage(
         /** OK on one of Disney+'s studio cards that has a page of rows: that page opens. */
         fun openStudio(brand: Brand) {}
         /**
-         * A Home service card's small window pinned or unpinned one: [pins] are the services pinned to the rail's
-         * shortcuts now (top first), and [show] whether the rail shows its shortcuts.
+         * A Home service card's small window pinned or unpinned one: [pins] are the services (or Sports) pinned to the
+         * rail's shortcuts now (top first), and [show] whether the rail shows its shortcuts.
          */
-        fun pinServices(pins: List<Service>, show: Boolean) {}
+        fun pinServices(pins: List<Shortcut>, show: Boolean) {}
         /**
          * [key] plays full screen on Live TV ([at] null), or the guide shows it ([at]: a later programme's start).
          * [launch]: the channels it was chosen among, which full screen then follows (Live TV search's, a game's);
@@ -1198,8 +1198,11 @@ class VodPage(
             // A service's card opens its page; a Disney+ studio's, its page of rows (one without rows, its
             // collection in See all's grid).
             VodSizes.isLogo(row.style) -> row.cards.getOrNull(index)?.title?.id?.let { id ->
-                if (id == Services.SPORTS_ID) host.openSports()
-                Services.serviceOf(id)?.let { host.openService(it) }
+                when (val s = Services.shortcutOf(id)) {
+                    is Service -> host.openService(s)
+                    Sports -> host.openSports()
+                    null -> {}
+                }
                 Services.brandOf(id)?.let { if (Studios.hasPage(it)) host.openStudio(it) else openSeeAll(row, index, Services.collection(it)) }
             }
             // A studio page's first row ends with the studio's whole collection.
@@ -1234,27 +1237,21 @@ class VodPage(
     /**
      * Held OK on a service's card: its small window, titled with its name: Move, then the pin choice that fits the
      * rail's two shortcuts now ([ServiceHold]): Pin to rail, Pin as second shortcut, Replace first or second shortcut
-     * (each naming what it replaces), or Unpin from rail. Back closes it, focus back on the card. Sports' card: Move,
-     * and the rail's first shortcut or not.
+     * (each naming what it replaces), or Unpin from rail. Back closes it, focus back on the card. Sports' card the same.
      */
     private fun openServiceHold(row: TitleRow, index: Int) {
         val title = row.cards.getOrNull(index)?.title ?: return
-        val service = Services.serviceOf(title.id)
-        if (service == null && title.id != Services.SPORTS_ID) return
+        val service = Services.shortcutOf(title.id) ?: return
         val anchor = row.cardViewAt(index) ?: return
         val held = row.items[index]
-        val pins = Services.decode(prefs.pinnedServices)
+        val pins = Services.shortcuts(prefs.pinnedServices)
         val on = prefs.serviceShortcuts
-        val sports = prefs.sportsPinned
-        val options = if (service == null) listOf(ServiceHold.Option.MOVE, if (sports) ServiceHold.Option.UNPIN else ServiceHold.Option.PIN) else ServiceHold.options(on, pins, service, sports)
-        val buttons = options.map { option ->
-            HoldPopup.Button(option.label, detail = ServiceHold.detail(option, pins, sports)) {
+        val locked = !prefs.sportsCard
+        val buttons = ServiceHold.options(on, pins, service, locked).map { option ->
+            HoldPopup.Button(option.label, detail = ServiceHold.detail(option, pins, locked)) {
                 hold.close()
-                when {
-                    option == ServiceHold.Option.MOVE -> startCarry(row, held)
-                    service == null -> host.pinSports(!sports)
-                    else -> host.pinServices(ServiceHold.pinsAfter(option, pins, service, sports), ServiceHold.onAfter(option, on))
-                }
+                if (option == ServiceHold.Option.MOVE) startCarry(row, held)
+                else host.pinServices(ServiceHold.pinsAfter(option, pins, service, locked), ServiceHold.onAfter(option, on))
             }
         }
         hold.open(title.name, buttons, anchor, held, hold.area(VodSizes.VIEWPORT_TOP), row, this)
