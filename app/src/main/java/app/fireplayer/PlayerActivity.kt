@@ -718,6 +718,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         presets = SubtitlePresets(prefs)
         styler = SubtitleStyler(this)
         pictureText = PictureText(this) { handler.post { if (readingPictures != null) showCues() } }
+        pictureText.wanted = { prefs.subtitleLanguage }
         settingsPanels = SettingsPanels(this, prefs, presets, inPlayer = true)
         frameRateMatcher = FrameRateMatcher(this)
         openSubtitles = OpenSubtitles(prefs)
@@ -2390,7 +2391,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
                 readingDone(read = false)
                 readingPictures = lastPictureCues
                 readingSince = SystemClock.uptimeMillis()
-                for (cue in lastPictureCues) cue.bitmap?.let { pictureText.prepare(it, language, soon = true) }
+                for (cue in lastPictureCues) cue.bitmap?.let { pictureText.prepare(it, language, cue.bitmapHeight, soon = true) }
             }
         } else {
             readingDone(read = true)
