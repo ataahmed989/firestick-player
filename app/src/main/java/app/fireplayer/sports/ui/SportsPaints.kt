@@ -8,6 +8,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
+import app.fireplayer.live.ui.LogoPlate
 import app.fireplayer.live.ui.PlateDrawer
 import app.fireplayer.shell.TextStyle
 import app.fireplayer.shell.TextStyle.Ink
@@ -139,6 +140,8 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     val letters = text(SportsSizes.TILE).apply { textAlign = Paint.Align.CENTER; color = 0xFFC3CFDC.toInt() }
     val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1FFFFFFF }
+    /** Under a logo of dark ink. */
+    val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LogoPlate.LIGHT }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = InfoPods.LIVE_RED }
     private val ball = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SportsSizes.BALL }
     val plates = PlateDrawer(t.density)

@@ -97,13 +97,13 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
         when (item) {
             is Item.OfGame -> {
                 val g = item.game
-                one.bind(g.first.logo, g.first.short, colored = pair)
-                two.bind(g.second.logo, g.second.short, colored = pair)
-                bigOne.bind(g.first.logo.takeIf { pair }, g.first.short, colored = true)
-                bigTwo.bind(g.second.logo.takeIf { pair }, g.second.short, colored = true)
+                one.show(g, g.first, colored = pair)
+                two.show(g, g.second, colored = pair)
+                bigOne.show(g, g.first, colored = true)
+                bigTwo.show(g, g.second, colored = true)
             }
             is Item.OfEntry -> {
-                one.bind(item.entry.team?.logo, item.entry.name)
+                one.show(item.entry)
                 two.release()
             }
             else -> {
@@ -215,7 +215,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
             is Item.OfEntry -> {
                 val size = t.dpf(SportsSizes.HERO_TILE)
                 val y = t.dpf(TILE_TOP)
-                if (it.entry.team != null) one.draw(canvas, 0f, y, size, p)
+                if (it.entry.team != null || one.here) one.draw(canvas, 0f, y, size, p)
                 else tile.draw(canvas, it.entry.league.sport.icon(), 0f, y, size, t.accentInk)
                 subject(canvas, t.dpf(SUBJECT_X), y + if (buttons) t.dpf(SUBJECT_UP) else size / 2f)
                 ground(canvas, it.entry.league.sport.icon())

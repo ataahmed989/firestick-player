@@ -13,8 +13,6 @@ data class Side(
     val short: String = name,
     val abbr: String = "",
     val place: String = "",
-    /** Its crest (a player's flag); null when there's none. */
-    val logo: String? = null,
     /** Null when there's none to show: not started yet, or not given. */
     val score: String? = null,
     val winner: Boolean = false,
@@ -102,7 +100,6 @@ data class Team(
     val name: String,
     val short: String = name,
     val abbr: String = "",
-    val logo: String? = null,
     /** As [Side.color] and [Side.other]. */
     val color: Int = 0,
     val other: Int = 0,
@@ -112,6 +109,6 @@ data class Team(
 
     companion object {
         /** [s], a side of a game in [league], to follow or look at. */
-        fun of(league: League, s: Side) = Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.logo, s.color, s.other)
+        fun of(league: League, s: Side) = Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.color, s.other)
     }
 }

@@ -8,7 +8,7 @@ import org.junit.Test
 /** What a profile chose: kept as text and read again, followed across competitions, and read from anything. */
 class SportsChoiceTest {
 
-    private val lakers = Entry(League.NBA, Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL", "https://x/lal.png"))
+    private val lakers = Entry(League.NBA, Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL"))
     private val cavaliers = Entry(League.NBA, Team("nba:5", "Cleveland Cavaliers", "Cavaliers", "CLE"))
     private val arsenal = Entry(League.PREMIER_LEAGUE, Team("soccer:359", "Arsenal"))
     private val alcaraz = Entry(League.MENS_TENNIS, Team("atp:3782", "Carlos Alcaraz", "C. Alcaraz"))
@@ -25,7 +25,14 @@ class SportsChoiceTest {
         assertEquals(c, again)
         assertEquals(listOf(League.NBA, League.PREMIER_LEAGUE, League.MENS_TENNIS), again.leagues.toList())
         assertEquals(listOf("nba:13", "nba", "soccer:359"), again.seen.map { it.key })
-        assertEquals("https://x/lal.png", again.follows[0].team!!.logo)
+        assertEquals("LAL", again.follows[0].team!!.abbr)
+    }
+
+    @Test
+    fun whatAnOlderVersionKeptIsReadToo() {
+        // Until logos came from the viewer's phone, a team was kept with the address of a picture of it.
+        val c = SportsChoice.read("""{"leagues":["nba"],"follows":[{"league":"nba","team":{"key":"nba:5","name":"Cleveland Cavaliers","short":"Cavaliers","abbr":"CLE","logo":"https://example.com/cle.png"}}]}""")
+        assertEquals(listOf(cavaliers), c.follows)
     }
 
     @Test

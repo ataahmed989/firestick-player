@@ -176,11 +176,6 @@ object ImageLoader {
         spareKept.remove(key)
     }
 
-    /** [drop]s every picture whose key has [mark] ([load]'s keySuffix): a page's own small ones, once it's gone. Main thread. */
-    fun dropAll(mark: String) {
-        for (key in cache.snapshot().keys) if (mark in key) drop(key)
-    }
-
     /**
      * How much the decoded pictures may hold, bytes: [BASE_BYTES] as always, more while nothing plays. Made smaller,
      * the least recently used go first, so what's left is what a cache of that size would hold for the same uses.
@@ -687,7 +682,7 @@ object ImageLoader {
     }
 
     /** Decodes [bytes] whole, its shape kept, scaled to fit inside [w] x [h] (never enlarged): a title's logo. */
-    private fun decodeInside(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config): Bitmap? {
+    internal fun decodeInside(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val sw = bounds.outWidth

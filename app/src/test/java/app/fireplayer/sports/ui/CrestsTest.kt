@@ -1,30 +1,35 @@
 package app.fireplayer.sports.ui
 
+import app.fireplayer.sports.League
+import app.fireplayer.sports.Side
+import app.fireplayer.sports.logos.LogoKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CrestsTest {
 
-    private fun shown(path: String, px: Int = 112) = "https://a.espncdn.com/combiner/i?img=$path&w=$px&h=$px"
-
     @Test
-    fun aCrestIsReadSmallAndForDarkGrounds() {
-        assertEquals(shown("/i/teamlogos/nba/500-dark/lal.png"), Crests.address("https://a.espncdn.com/i/teamlogos/nba/500/lal.png"))
-        assertEquals(shown("/i/teamlogos/nba/500/lal.png"), Crests.address("https://a.espncdn.com/i/teamlogos/nba/500/lal.png", dark = false))
-        assertEquals(shown("/i/teamlogos/soccer/500-dark/83.png"), Crests.address("http://a.espncdn.com/i/teamlogos/soccer/500/83.png?x=1"))
-        // The banner's are larger.
-        assertEquals(shown("/i/teamlogos/nba/500-dark/lal.png", 208), Crests.address("https://a.espncdn.com/i/teamlogos/nba/500/lal.png", px = Crests.BIG_PX))
-        // A flag has one version.
-        assertEquals(shown("/i/teamlogos/countries/500/usa.png"), Crests.address("https://a.espncdn.com/i/teamlogos/countries/500/usa.png"))
-        // Another place's picture as it is.
-        assertEquals("https://example.com/i/500/a.png", Crests.address("https://example.com/i/500/a.png"))
+    fun aLogoIsATeamsByItsIdInItsCompetition() {
+        assertEquals(LogoKey(League.NBA, "5"), Crests.of(League.NBA, Side("5", "Cleveland Cavaliers")))
+        // Two teams of one name aren't one.
+        assertEquals(LogoKey(League.COLLEGE_FOOTBALL, "127"), Crests.of(League.COLLEGE_FOOTBALL, Side("127", "Michigan State Spartans")))
+        assertNull(Crests.of(League.NBA, Side.UNKNOWN))
+        assertNull(Crests.of(League.NBA, Side("-1", "Winner of game 3")))
+        // A player's number isn't a team's.
+        assertNull(Crests.of(League.MENS_TENNIS, Side("3782", "Carlos Alcaraz")))
     }
 
     @Test
-    fun initialsStandInForAMissingOne() {
-        assertEquals("RM", Crests.initials("Real Madrid"))
+    fun lettersStandInForAMissingOne() {
+        assertEquals("LAC", Crests.letters("LAC", "Clippers"))
+        assertEquals("RM", Crests.letters("", "Real Madrid"))
+        assertEquals("AR", Crests.letters("ARSENAL", "Arsenal"))
         assertEquals("AR", Crests.initials("Arsenal"))
         assertEquals("AM", Crests.initials("Atl\u00e9tico Madrid"))
         assertEquals("", Crests.initials(""))
+        // More of them are written smaller, to stay in the disc.
+        assertTrue(Crests.letterSize(2) > Crests.letterSize(3) && Crests.letterSize(3) > Crests.letterSize(4))
     }
 }

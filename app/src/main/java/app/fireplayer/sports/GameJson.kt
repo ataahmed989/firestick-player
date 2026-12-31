@@ -60,7 +60,7 @@ internal object GameJson {
 
     private fun of(s: Side): JSONObject = JSONObject().put("id", s.id).put("name", s.name).apply {
         if (s.short != s.name) put("short", s.short)
-        text("abbr", s.abbr); text("place", s.place); text("logo", s.logo); text("score", s.score); text("record", s.record)
+        text("abbr", s.abbr); text("place", s.place); text("score", s.score); text("record", s.record)
         if (s.winner) put("won", true)
         if (s.rank != 0) put("rank", s.rank)
         if (s.serving) put("serving", true)
@@ -76,7 +76,7 @@ internal object GameJson {
         val name = o.optString("name")
         return Side(
             o.optString("id"), name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optString("place"),
-            o.optString("logo").ifEmpty { null }, o.optString("score").ifEmpty { null }, o.optBoolean("won"), o.optInt("rank"), o.optString("record"),
+            o.optString("score").ifEmpty { null }, o.optBoolean("won"), o.optInt("rank"), o.optString("record"),
             o.optJSONArray("sets").map { a: JSONArray -> SetScore(a.optInt(0), if (a.length() > 2) a.optInt(2) else null, a.optInt(1) == 1) },
             o.optBoolean("serving"), o.optInt("color"), o.optInt("other"),
         )
@@ -86,7 +86,7 @@ internal object GameJson {
 
     fun of(t: Team): JSONObject = JSONObject().put("key", t.key).put("name", t.name).apply {
         if (t.short != t.name) put("short", t.short)
-        text("abbr", t.abbr); text("logo", t.logo)
+        text("abbr", t.abbr)
         color("color", t.color); color("other", t.other)
     }
 
@@ -96,7 +96,7 @@ internal object GameJson {
         val key = o.optString("key")
         val name = o.optString("name")
         if (key.substringAfter(':', "").isEmpty() || name.isEmpty()) return null
-        return Team(key, name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optString("logo").ifEmpty { null }, o.optInt("color"), o.optInt("other"))
+        return Team(key, name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optInt("color"), o.optInt("other"))
     }
 
     private fun JSONObject.text(name: String, value: String?) {

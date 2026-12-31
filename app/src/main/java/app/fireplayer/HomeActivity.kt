@@ -52,7 +52,7 @@ import app.fireplayer.shell.Tokens
 import app.fireplayer.shell.WallpaperView
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.SportsHub
-import app.fireplayer.sports.ui.Crests
+import app.fireplayer.sports.ui.LogoPictures
 import app.fireplayer.sports.ui.SportsPage
 import app.fireplayer.sports.ui.SportsTrail
 import app.fireplayer.sports.ui.SportsWindows
@@ -532,6 +532,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::vodPages.isInitialized) {
             vodPages.trimImages()
             sports?.trimImages()
+            LogoPictures.trim()
             ImageLoader.trim()
         }
         // Fire OS asking for memory (not the screens merely hidden): the databases' page caches go (Android only asks
@@ -1514,7 +1515,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         sports = null
         SportsHub.letGo()
         // Too small for Live TV's own clearing up ([LiveRoom]): they'd stay in memory beside whatever plays.
-        ImageLoader.dropAll(Crests.KEY)
+        LogoPictures.trim()
     }
 
     /** Another profile's (or none, for a kids one): Sports opens anew. */
