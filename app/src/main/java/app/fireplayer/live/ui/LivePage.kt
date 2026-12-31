@@ -1047,7 +1047,21 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (!loaded) { focusPending = true; return }
         focusPending = false
         if (playlists.isEmpty()) { if (empty.visibility == View.VISIBLE) emptyButton.requestFocus(); return }
-        if (sidebarOpen) sidebar.focusCurrent() else guide.requestFocus()
+        if (sidebarOpen) sidebar.focusCurrent() else focusGuide()
+    }
+
+    /**
+     * Whether the guide shows Favorites or a group of the viewer's with no channel in it: there's nothing in it to be on
+     * (unless it's about to show the playing channel's list, [seeking]).
+     */
+    private fun nothingToFocus(): Boolean =
+        seeking == 0 && shownScope == scope && guide.channelList().isEmpty() && (scope.isFavorites || scope is GuideScope.Saved)
+
+    /** To the guide, or to its group column while there's nothing in the guide. */
+    private fun focusGuide(): Boolean {
+        if (!nothingToFocus()) return guide.requestFocus()
+        openSidebar(focus = true)
+        return true
     }
 
     /** Any key while this tab shows: the guide's inactivity timer starts again. */
@@ -1316,12 +1330,13 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (extend && (target == null || target == guide.focusedChannel()?.key)) guide.extendChannels(list, index)
         else guide.setChannels(list, target, reload, fade = !reload, index = index)
         if (list.isEmpty()) {
-            showDetailsEmpty(when {
-                s.isFavorites -> "No favorites yet. Add one with the Favorite button in full screen."
-                s is GuideScope.Saved -> "No channels in this group yet. Hold OK on a channel and choose Add to Group."
-                sync.busy -> "Updating the playlist…"
-                else -> "No channels here."
-            })
+            when {
+                s.isFavorites -> showDetailsEmpty("No favorites yet", "Add one with the Favorite button in full screen.")
+                s is GuideScope.Saved -> showDetailsEmpty("No channels yet", "Hold OK on a channel and choose Add to Group.")
+                sync.busy -> showDetailsEmpty("Updating the playlist…")
+                else -> showDetailsEmpty("No channels here.")
+            }
+            leaveIfEmpty()
         }
         if ((enterGrid || pendingEnter) && list.isNotEmpty()) guide.requestFocus()
         pendingEnter = false
@@ -1435,11 +1450,11 @@ class LivePage(private val activity: Activity, private val host: Host) {
         )
     }
 
-    private fun showDetailsEmpty(text: String) {
+    private fun showDetailsEmpty(text: String, how: String = "") {
         // Nothing focused: the clock's refresh mustn't bring back the previous scope's channel.
         detailChannelObj = null
         detailCell = null
-        showDetailWords(null, "", "", text, "", "", "", "", false, 0f)
+        showDetailWords(null, "", "", text, "", "", how, "", false, 0f)
     }
 
     // The details as last asked for; [putChannelDetails] and [putProgrammeDetails] show them (at once, or when the
@@ -1665,7 +1680,12 @@ class LivePage(private val activity: Activity, private val host: Host) {
      */
     fun openChannel(key: ChannelKey) {
         prefs.lastChannel = key
-        if (!started) return
+        if (!started) {
+            // Another one waiting to come back with the tab doesn't open first, only to be left for this one.
+            val waiting = player.currentKey.takeIf { !keeping && player.playingKey == null }
+            if (waiting != null && waiting != key.toString()) player.stop()
+            return
+        }
         bg {
             val ch = db.channel(key) ?: return@bg
             if (limit?.allows(ch) == false) return@bg
@@ -1701,6 +1721,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
                         if (player.playingKey == key.toString()) {
                             if (launch != null) noteZapGroup(ch, null, launch)
                             toFull()
+                            // Of one of the viewer's own groups, wherever the guide was: it opens there, as after a change in full screen.
+                            if (from != null) zappedInFull = true
                         }
                         else if (android.os.SystemClock.uptimeMillis() < until) main.postDelayed(this, 150L)
                     }
@@ -1911,7 +1933,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
             if (zappedInFull && playing != null) guide.focusChannel(playing)
             else focusBeforeFull?.let { k -> if (guide.focusedChannel()?.key != k) guide.focusChannel(k) }
         }
-        guide.requestFocus()
+        focusGuide()
         // The guide fades in as one picture: everything in it is in place first, nothing fades inside it.
         guide.settleFocus()
         channelFade.settle()
@@ -1946,28 +1968,41 @@ class LivePage(private val activity: Activity, private val host: Host) {
         // The list Channel ▲ / ▼ moves through first (the one the channel was started from), so the guide shows the
         // same order the channel buttons follow; a hidden group isn't one to show.
         val zapIn = zapScope?.takeIf { it !is GuideScope.Group || (it.playlistId to it.groupId) in shown }
+        ++seeking
         bg {
-            val ch = known ?: db.channel(key) ?: return@bg
-            for (s in listOfNotNull(zapIn.takeIf { !own }, ownGroup(ch, shown), GuideScope.AllChannels(ch.playlistId)).distinct()) {
+            val ch = known ?: db.channel(key)
+            var found: Triple<GuideScope, List<Channel>, Int>? = null
+            if (ch != null) for (s in listOfNotNull(zapIn.takeIf { !own }, ownGroup(ch, shown), GuideScope.AllChannels(ch.playlistId)).distinct()) {
                 val (list, read) = listFor(s)
                 if (!list.holds(key)) continue
-                main.post {
-                    if (serial != loadSerial || released || fullScreen || player.currentKey != key.toString()) return@post
-                    // Any list still on its way is older than this: it's dropped (and no longer read).
-                    ++loadSerial
-                    listCancel?.cancel()
-                    listCancel = null
-                    scope = s
-                    prefs.scope = s
-                    sidebar.select(s)
-                    if (own) { zapScope = s; ++zapSerial }
-                    showChannels(s, list, read, key, enterGrid = false)
-                    guide.focusChannel(key)
-                }
-                return@bg
+                found = Triple(s, list, read)
+                break
+            }
+            main.post {
+                --seeking
+                val (s, list, read) = found?.takeIf { serial == loadSerial && !released && !fullScreen && player.currentKey == key.toString() }
+                    ?: return@post leaveIfEmpty()
+                // Any list still on its way is older than this: it's dropped (and no longer read).
+                ++loadSerial
+                listCancel?.cancel()
+                listCancel = null
+                scope = s
+                prefs.scope = s
+                sidebar.select(s)
+                if (own) { zapScope = s; ++zapSerial }
+                showChannels(s, list, read, key, enterGrid = false)
+                guide.focusChannel(key)
             }
         }
         return false
+    }
+
+    /** How many looks for the playing channel's list are on their way ([focusPlaying]). */
+    private var seeking = 0
+
+    /** The guide has focus and turned out to have nothing in it: on to its group column. */
+    private fun leaveIfEmpty() {
+        if (!fullScreen && guide.isFocused && nothingToFocus()) openSidebar(focus = true)
     }
 
     /** [ch]'s group in its playlist, when it's one of the [shown] ones the column lists. */
@@ -2407,7 +2442,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val row = RectF()
         if (!guide.focusedRowRect(row)) return
         popupChannel = channel
-        popupFocusBack = { if (!guide.requestFocus()) takeFocus() }
+        popupFocusBack = { if (!focusGuide()) takeFocus() }
         // Beside the channel's name, over its programmes, inside the guide.
         val area = inRoot(guide, RectF(0f, 0f, guide.width.toFloat(), guide.height.toFloat()))
         // The guide runs down to the screen's edge: the window keeps a margin from it.

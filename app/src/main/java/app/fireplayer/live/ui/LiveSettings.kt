@@ -114,6 +114,9 @@ class LiveSettings(private val activity: Activity, private val panel: SidePanel)
         main.postDelayed(tell, TELL_MS)
     }
 
+    /** The viewer's own groups were changed elsewhere (the Sports group brought back). */
+    fun groupsChanged() = tellGuide("")
+
     /** The viewer's own groups: their windows, in this panel. The guide hears of their changes as of the others here. */
     private val groupWindows = GroupWindows(activity, panel) { count ->
         ownGroups = count

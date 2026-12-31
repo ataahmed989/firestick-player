@@ -91,10 +91,22 @@ class TitleRow(
 
     /**
      * How far the strip may move left, px. Unlimited for cards (each chosen one goes to the left edge); a row of season
-     * pills moves only as far as its last pill needs ([clampToView]), and a row whose cards all show never moves
-     * ([VodSizes.still]).
+     * pills moves only as far as its last pill needs ([clampToView]). (A [VodSizes.still] row goes by [RowMath.pastFit].)
      */
-    var maxOffset = if (VodSizes.still(spec.style)) 0f else Float.MAX_VALUE
+    var maxOffset = Float.MAX_VALUE
+
+    // A row that holds still: its cards side by side, those of them clear of the live picture, one card to the next, px.
+    private val still = VodSizes.still(spec.style)
+    private val across = if (still) VodSizes.logoAcross(spec.style) else 0
+    private val clear = if (still) VodSizes.logoClear(spec.style) else 0
+    private val pitch = t.dpf(VodSizes.pitch(spec.style, large))
+    /** The live picture is on the page: a card past those that fit comes to stand left of it. */
+    var besidePip = false
+        set(on) {
+            if (field == on) return
+            field = on
+            if (still) motion.apply()
+        }
 
     // The page's bookkeeping for this row's data.
     /** Bumped for each load: older answers are dropped. */
@@ -121,7 +133,7 @@ class TitleRow(
         override val itemCount: Int get() = items.size
         override fun itemLeft(i: Int): Float = strip.itemLeft(i)
         override fun place(offset: Float) {
-            strip.translationX = -minOf(offset, maxOffset)
+            strip.translationX = -(if (still) RowMath.pastFit(offset, items.size, across, if (besidePip) clear else across, pitch) else minOf(offset, maxOffset))
         }
 
         override fun item(i: Int, share: Float, shift: Float) {

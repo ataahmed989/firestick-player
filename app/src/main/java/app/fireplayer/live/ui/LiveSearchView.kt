@@ -31,6 +31,9 @@ import app.fireplayer.live.LiveSearch
 import app.fireplayer.live.LiveSearchRules
 import app.fireplayer.profiles.Profiles
 import app.fireplayer.shell.Tokens
+import app.fireplayer.sports.Game
+import app.fireplayer.sports.SportsRows
+import app.fireplayer.sports.ui.SearchEvents
 import app.fireplayer.ui.Glass
 import app.fireplayer.ui.KEEP_COLORS
 import app.fireplayer.ui.PageRow
@@ -42,7 +45,8 @@ import app.fireplayer.vod.ui.VodSizes
  * ([LogoView]) with each name beneath (the focused tile at the row's left edge, as on the app's other rows; a name too
  * long for its tile starts scrolling [VodSizes.LIVE_MARQUEE_DELAY_MS] after focus comes to it), then "Programmes", a
  * list of rows in the programme cells' glass (the app's row: [PageRow], white when focused) with the channel's logo,
- * the title, "channel · start–end" and a LIVE mark while on now. A section shows only when it has results.
+ * the title, "channel · start–end" and a LIVE mark while on now. A section shows only when it has results. Under both,
+ * on the Search page ([onGame]), "Sports Events": the games the words name ([SearchEvents]).
  *
  * [search] asks on [LiveSearch.worker] (the page's bar already waits for typing to pause); words that change cancel
  * the older search. Views are made once and kept (at most [LiveSearch.MAX_CHANNELS] tiles and
@@ -66,6 +70,10 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     var onGuide: ((ChannelKey, Long) -> Unit)? = null
     /** OK held on a channel: its small window (full name, the guide's channel options). */
     var onHold: ((LiveSearch.ChannelHit, View) -> Unit)? = null
+    /** OK on a game: its page. Not set (Multiview's picker), games aren't looked for. */
+    var onGame: ((Game) -> Unit)? = null
+    /** The live picture waits for its stream: games are looked for later. */
+    var busy: () -> Boolean = { false }
     /** An answer came (or the words were cleared): the page shows the history or these, says if nothing was found. */
     var onAnswered: (() -> Unit)? = null
 
@@ -97,6 +105,8 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     private val guideNote = t.label(context, VodSizes.NOTE).apply { text = VodSizes.SEARCHING_NOTE; visibility = View.GONE }
     private var guidePending = false
     private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    /** Made for the first words that could name a game. */
+    private var events: SearchEvents? = null
     private val tiles = ArrayList<Tile>()
     private val rows = ArrayList<Row>()
     /** The tile chosen last (focus comes back to it from the programmes). */
@@ -165,6 +175,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         val q = words.trim()
         if (q == query && (answered || q.isNotEmpty())) return
         query = q
+        events?.clear()
         if (q.isNotEmpty()) setHead(CHANNELS_HEAD)
         val my = ++serial
         cancel?.cancel()
@@ -203,12 +214,60 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
             }
             main.post {
                 if (my != serial || released) return@post
-                answered = true
                 guidePending = false
+                // Games last, once these are in. With neither a channel nor a programme found, they have a moment to
+                // come before the page says there's nothing.
+                findGames(q)
+                answered = !r.isEmpty || events?.looking != true
                 show(r)
                 onAnswered?.invoke()
             }
         }
+    }
+
+    private fun findGames(words: String) {
+        if (onGame == null || SportsRows.asked(words).isEmpty()) return
+        (events ?: SearchEvents(context, t, gamesHost).also {
+            events = it
+            // The row has its own margin: it starts at the page's edge, for its cards to go out there.
+            content.addView(it.row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = -x })
+        }).search(words)
+    }
+
+    private val gamesHost = object : SearchEvents.Host {
+        override val across: Int get() = this@LiveSearchView.width - x
+        override fun busy(): Boolean = this@LiveSearchView.busy()
+        override fun changed() {
+            if (released || query.isEmpty()) return
+            if (!answered && (events?.found == true || events?.looking != true)) answered = true
+            showSections()
+            onAnswered?.invoke()
+        }
+
+        override fun focused(row: View) {
+            press.cancel()
+            pageSpring.glideTo(maxOf(0, row.bottom - height).toFloat())
+        }
+
+        override fun open(game: Game) {
+            onGame?.invoke(game)
+        }
+
+        override fun up() {
+            if (!focusRow(shownRows() - 1) && !focusTile(chosenTile)) onUp?.invoke()
+        }
+
+        override fun left() {
+            onLeft?.invoke()
+        }
+    }
+
+    /** Back from a game's page: to its card. */
+    fun focusGames(): Boolean = events?.takeIf { it.found }?.row?.focusChosen() == true
+
+    /** The page is left as it is: nothing more is looked for. */
+    fun pause() {
+        events?.rest()
     }
 
     /**
@@ -231,7 +290,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     }
 
     /** Whether any result shows. */
-    fun hasResults(): Boolean = result?.isEmpty == false
+    fun hasResults(): Boolean = result?.isEmpty == false || events?.found == true
 
     /** No more answers (the page hid or went); the channel history shown in their place goes too. */
     fun clear() {
@@ -240,6 +299,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
 
     fun release() {
         released = true
+        events?.release()
         cancel?.cancel()
         main.removeCallbacksAndMessages(null)
         for (tile in tiles) tile.stopMarquee()
@@ -267,17 +327,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         while (rows.size < programmes.size) Row().also { rows += it; list.addView(it.view) }
         tiles.forEachIndexed { i, tile -> tile.bind(channels.getOrNull(i)) }
         rows.forEachIndexed { i, row -> row.bind(programmes.getOrNull(i)) }
-        val hasChannels = channels.isNotEmpty()
-        val hasProgrammes = programmes.isNotEmpty()
-        channelsHead.visibility = if (hasChannels) View.VISIBLE else View.GONE
-        strip.visibility = if (hasChannels) View.VISIBLE else View.GONE
-        // The guide still being read: its heading already there, "Searching..." in the list's place.
-        val waiting = guidePending && hasChannels && !hasProgrammes
-        programmesHead.visibility = if (hasProgrammes || waiting) View.VISIBLE else View.GONE
-        guideNote.visibility = if (waiting) View.VISIBLE else View.GONE
-        list.visibility = if (hasProgrammes) View.VISIBLE else View.GONE
-        (programmesHead.layoutParams as LinearLayout.LayoutParams).topMargin = if (hasChannels) t.dp(VodSizes.LIVE_SECTION_GAP) else 0
-        visibility = if (r == null || r.isEmpty) View.GONE else View.VISIBLE
+        showSections()
         if (joining) return
         chosenTile = 0
         tileSpring.snap(0f)
@@ -286,12 +336,31 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         if (hadFocus && !focusFirst()) onUp?.invoke()
     }
 
+    /** Which sections show: those with something in them. */
+    private fun showSections() {
+        val hasChannels = shownTiles() > 0
+        val hasProgrammes = shownRows() > 0
+        channelsHead.visibility = if (hasChannels) View.VISIBLE else View.GONE
+        strip.visibility = if (hasChannels) View.VISIBLE else View.GONE
+        // The guide still being read: its heading already there, "Searching..." in the list's place.
+        val waiting = guidePending && hasChannels && !hasProgrammes
+        programmesHead.visibility = if (hasProgrammes || waiting) View.VISIBLE else View.GONE
+        guideNote.visibility = if (waiting) View.VISIBLE else View.GONE
+        list.visibility = if (hasProgrammes) View.VISIBLE else View.GONE
+        (programmesHead.layoutParams as LinearLayout.LayoutParams).topMargin = if (hasChannels) t.dp(VodSizes.LIVE_SECTION_GAP) else 0
+        events?.let { e ->
+            e.row.visibility = if (e.found) View.VISIBLE else View.GONE
+            (e.row.layoutParams as LinearLayout.LayoutParams).topMargin = if (hasChannels || hasProgrammes) t.dp(VodSizes.LIVE_SECTION_GAP) else 0
+        }
+        visibility = if (hasResults()) View.VISIBLE else View.GONE
+    }
+
     // ---- Focus ----------------------------------------------------------------------------------------------------
 
-    /** Down from the bar: the chosen channel, else the first programme. */
+    /** Down from the bar: the chosen channel, else the first programme, else the first game. */
     fun focusFirst(): Boolean {
         if (!hasResults()) return false
-        return focusTile(chosenTile) || focusRow(0)
+        return focusTile(chosenTile) || focusRow(0) || focusGames()
     }
 
     private fun shownTiles(): Int = result?.channels?.size ?: 0
@@ -355,6 +424,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     fun applyLook() {
         for (row in rows) row.applyLook()
         for (tile in tiles) tile.plate.invalidate()
+        events?.row?.redraw()
     }
 
     // ---- A channel's tile -----------------------------------------------------------------------------------------
@@ -508,7 +578,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (!focusTile(i - 1)) onLeft?.invoke()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> focusTile(i + 1)
                 KeyEvent.KEYCODE_DPAD_UP -> onUp?.invoke()
-                KeyEvent.KEYCODE_DPAD_DOWN -> focusRow(0)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (!focusRow(0)) focusGames()
                 else -> return false
             }
             return true
@@ -624,7 +694,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
             val i = rows.indexOf(this)
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> if (!focusRow(i - 1) && !focusTile(chosenTile)) onUp?.invoke()
-                KeyEvent.KEYCODE_DPAD_DOWN -> focusRow(i + 1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (!focusRow(i + 1)) focusGames()
                 KeyEvent.KEYCODE_DPAD_LEFT -> onLeft?.invoke()
                 KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
                 else -> return false

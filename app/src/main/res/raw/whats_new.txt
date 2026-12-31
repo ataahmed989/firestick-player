@@ -1,3 +1,11 @@
+Sports and channel groups
+- New Sports page: scores, schedules and results of 17 competitions, with the teams and players you follow first.
+- Choose a game to see which of your channels may show it. Nothing plays until you choose one.
+- Open Sports from its card in Streaming Services on Home, or give it the first shortcut on the rail in Settings › Rows › Sports.
+- Make your own channel groups in Live TV: hold OK on a channel, then Add to Group.
+- Live TV search also finds games, below the channels and programs.
+- A channel opened from search, or from a game, brings its results along as the channel list, until you open the Guide.
+---
 Disc subtitles
 - Subtitles from Blu-rays and DVDs, shown as text, have far fewer wrong letters and signs: "[wailing]" no longer turns into "[wailingI".
 - It works for English, French, German, Spanish, Italian, Portuguese, Dutch, Swedish, Norwegian, Danish, Finnish, Indonesian and Malay.

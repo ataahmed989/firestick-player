@@ -98,10 +98,14 @@ object VodRepositories {
             sp.edit().apply { if (text == null) remove(key) else putString(key, text) }.apply()
         }
 
+        override fun readSports(): Int? = ProfileRules.key(SPORTS, profile()).let { if (sp.contains(it)) sp.getInt(it, -1) else null }
+        override fun writeSports(at: Int) = sp.edit().putInt(ProfileRules.key(SPORTS, profile()), at).apply()
+
         private fun key(page: Page) = "vod_rows_" + RowLayouts.prefix(page)
 
         companion object {
             const val SERVICES = "vod_services_order"
+            const val SPORTS = "vod_sports_card"
         }
     }
 

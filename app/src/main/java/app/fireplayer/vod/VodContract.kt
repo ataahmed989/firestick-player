@@ -547,10 +547,10 @@ interface VodRepository {
     fun removeRowsListener(listener: () -> Unit) {}
 
     /**
-     * Home's streaming services put in [order] (a card moved on Home): kept as Settings › Rows › Reorder services keeps
-     * it, so both show the same order, across restarts.
+     * Home's service cards put in the order of [ids] (one moved on Home): kept as Settings › Rows › Reorder services
+     * keeps it, so both show the same order, across restarts.
      */
-    fun setServiceOrder(order: List<app.fireplayer.vod.data.Service>) {}
+    fun setServiceCards(ids: List<String>) {}
 
     /**
      * Cards for [row], up to [limit] starting at [skip]. [onCards] is called first with whatever is cached (fresh =

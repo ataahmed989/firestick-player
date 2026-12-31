@@ -114,6 +114,9 @@ class SettingsPanels(
     /** Settings › Rows › Service shortcuts was changed: the rail shows them again. */
     var onRailServicesChanged: () -> Unit = {}
 
+    /** Settings › Rows › Sports: its window over this one. Null (the film player): the row isn't there. */
+    var onSports: (() -> Unit)? = null
+
     /** Called after a font arrives from the phone (or is removed), so the subtitles can switch to it. */
     var onFontChanged: () -> Unit = {}
 
@@ -243,7 +246,7 @@ class SettingsPanels(
                 if (prefs.glassLook) glassShadesSection(this)
             }
             SettingsCategory.ACCOUNTS -> credentialsSection(this)
-            SettingsCategory.ROWS -> app.fireplayer.vod.ui.RowsSettings.render(this, activity, prefs) { onRailServicesChanged() }
+            SettingsCategory.ROWS -> app.fireplayer.vod.ui.RowsSettings.render(this, activity, prefs, onSports) { onRailServicesChanged() }
             SettingsCategory.HOME_HEADER -> homeHeaderSection(this)
             SettingsCategory.ADDONS -> addonsWindow(this)
             SettingsCategory.THIS_TV -> app.fireplayer.vod.ui.ThisTvSettings.render(this, app.fireplayer.vod.Sources.get(activity).thisTv)

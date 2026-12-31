@@ -241,5 +241,11 @@ class RowSettingsTest {
         s.servicesReloaded()
         assertEquals(theirs, s.serviceOrder())
         assertFalse(s.entries(Page.HOME).single { it.spec.key == "home.my_list" }.on)
+        // Sports' card is each profile's own too.
+        s.showSportsCard(false)
+        assertEquals(6, s.serviceCards().size)
+        profile = "1"
+        s.servicesReloaded()
+        assertEquals(7, s.serviceCards().size)
     }
 }

@@ -10,9 +10,9 @@ import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.Services
 
 /**
- * The logo cards' logos (Home's six streaming services, Disney+'s five studios): the app's own pictures
+ * The logo cards' logos (Home's six streaming services and Sports, Disney+'s five studios): the app's own pictures
  * (res/drawable-nodpi/card_logo_*.png, each a mark in its own colours with clear room round it), so nothing is
- * fetched for them. Each is read once, near the size it's drawn at, and kept (eleven small bitmaps). Main thread.
+ * fetched for them. Each is read once, near the size it's drawn at, and kept (twelve small bitmaps). Main thread.
  */
 internal object CardLogos {
 
@@ -26,8 +26,9 @@ internal object CardLogos {
         logos[id]?.let { return it }
         val service = Services.serviceOf(id)
         val brand = Services.brandOf(id)
-        val res = service?.let { resOf(it) } ?: brand?.let { resOf(it) } ?: return null
-        val share = service?.let { VodSizes.logoShare(it) } ?: VodSizes.logoShare(brand!!)
+        val sports = id == Services.SPORTS_ID
+        val res = service?.let { resOf(it) } ?: brand?.let { resOf(it) } ?: if (sports) R.drawable.card_logo_sports else return null
+        val share = if (sports) VodSizes.SPORTS_SHARE else service?.let { VodSizes.logoShare(it) } ?: VodSizes.logoShare(brand!!)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(context.resources, res, bounds)
         val options = BitmapFactory.Options().apply { inSampleSize = VodSizes.logoSample(bounds.outWidth, cardW * share) }
@@ -52,6 +53,9 @@ internal object CardLogos {
      */
     fun header(context: Context, brand: Brand, maxW: Int, maxH: Int, evenW: Int): Bitmap? =
         header(context, brand, resOf(brand), maxW, maxH, evenW)
+
+    /** Sports' name, for its page's name line. */
+    fun sports(context: Context, maxW: Int, maxH: Int): Bitmap? = header(context, R.drawable.card_logo_sports, R.drawable.card_logo_sports, maxW, maxH)
 
     private fun header(context: Context, key: Any, res: Int, maxW: Int, maxH: Int, evenW: Int = 0): Bitmap? {
         headers[key]?.let { return it }

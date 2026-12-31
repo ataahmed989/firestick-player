@@ -44,6 +44,9 @@ object Services {
     const val RECENT = 2
 
     private const val SERVICE_ID = "service:"
+    /** Sports' card among the services' on Home: a page of the app's own, none of TMDB's providers. */
+    const val SPORTS_ID = SERVICE_ID + "sports"
+    const val SPORTS = "Sports"
     private const val BRAND_ID = "brand:"
     private const val LOGOS = "${VodArt.TMDB_IMAGES}/w300"
 
@@ -57,9 +60,12 @@ object Services {
 
     /**
      * Home's row of services in [order] (the viewer's: [Services.order]): a card each, its logo one of the app's own
-     * pictures (nothing is fetched for it).
+     * pictures (nothing is fetched for it). [sportsAt]: how many of them come before Sports' card; null: it isn't shown.
      */
-    fun cards(order: List<Service> = Service.entries): List<Card> = order.map { logoCard(SERVICE_ID + it.key, it.label) }
+    fun cards(order: List<Service> = Service.entries, sportsAt: Int? = null): List<Card> =
+        order.mapTo(ArrayList()) { logoCard(SERVICE_ID + it.key, it.label) }.also { cards ->
+            if (sportsAt != null) cards.add(sportsAt.coerceIn(0, cards.size), logoCard(SPORTS_ID, SPORTS))
+        }
 
     /** Disney+'s row of studios: a card each, its logo likewise the app's own. */
     fun brandCards(): List<Card> = Brand.entries.map { logoCard(BRAND_ID + it.key, it.label) }
@@ -128,11 +134,15 @@ object Services {
      * (switched off: none). The services [pinned] (the viewer's, in slot order: [pin]) keep their slots; the slots
      * left show the services visited last ([recent], newest first) that aren't pinned, newest first. A slot nothing
      * can fill yet stays empty.
+     *
+     * With [sports] in the first slot (null here; it shows even with the others off) the second is as it was: the
+     * second pinned service. A single one pinned moves there; the first of two waits, still pinned, for its slot back.
      */
-    fun railSlots(on: Boolean, pinned: List<Service>, recent: List<Service>): List<Service?> {
-        if (!on) return emptyList()
+    fun railSlots(on: Boolean, pinned: List<Service>, recent: List<Service>, sports: Boolean = false): List<Service?> {
+        if (!on) return if (sports) listOf(null) else emptyList()
         val pins = pinned.distinct().take(RECENT)
         val rest = recent.distinct().filter { it !in pins }
+        if (sports) return listOf(null, pins.lastOrNull() ?: rest.firstOrNull())
         return List(RECENT) { i -> pins.getOrNull(i) ?: rest.getOrNull(i - pins.size) }
     }
 
@@ -149,6 +159,19 @@ object Services {
         if (other >= 0 && other != slot) slots[other] = slots[slot]
         slots[slot] = service
         return slots.filterNotNull()
+    }
+
+    /**
+     * [pin] with Sports in the first shortcut: [service] chosen for the second goes in place of the one shown there;
+     * chosen for the first, it takes Sports' place, and the second stays.
+     */
+    fun pinBesideSports(pinned: List<Service>, slot: Int, service: Service?): List<Service> {
+        val pins = pinned.distinct().take(RECENT)
+        return when {
+            pins.size == RECENT -> pin(pins, slot, service)
+            slot == 0 -> (listOfNotNull(service) + pins).distinct()
+            else -> listOfNotNull(service)
+        }
     }
 }
 
@@ -171,11 +194,13 @@ object ServiceHold {
 
     /**
      * The options for [service]'s card, top first, with [pinned] the services pinned now (top first) and the shortcuts
-     * [on] or not. Pinned while they're off, Pin to rail shows them again.
+     * [on] or not. Pinned while they're off, Pin to rail shows them again. With [sports] in the first shortcut only the
+     * second is there to take ([Services.railSlots]).
      */
-    fun options(on: Boolean, pinned: List<Service>, service: Service): List<Option> {
+    fun options(on: Boolean, pinned: List<Service>, service: Service, sports: Boolean = false): List<Option> {
         val pins = pins(pinned)
         val pin = when {
+            sports -> pins.lastOrNull().let { shown -> listOf(if (shown == null || !on) Option.PIN else if (shown == service) Option.UNPIN else Option.REPLACE_SECOND) }
             service in pins -> listOf(if (on) Option.UNPIN else Option.PIN)
             pins.isEmpty() -> listOf(Option.PIN)
             pins.size == 1 -> listOf(Option.PIN_SECOND)
@@ -185,8 +210,9 @@ object ServiceHold {
     }
 
     /** What's pinned, top first, after [option] on [service]'s card ([Services.pin]: each service pinned once). */
-    fun pinsAfter(option: Option, pinned: List<Service>, service: Service): List<Service> {
+    fun pinsAfter(option: Option, pinned: List<Service>, service: Service, sports: Boolean = false): List<Service> {
         val pins = pins(pinned)
+        if (sports && option != Option.MOVE && option != Option.UNPIN) return Services.pinBesideSports(pins, 1, service)
         return when (option) {
             Option.MOVE -> pins
             Option.PIN, Option.PIN_SECOND -> if (service in pins) pins else Services.pin(pins, minOf(pins.size, Services.RECENT - 1), service)
@@ -200,7 +226,8 @@ object ServiceHold {
     fun onAfter(option: Option, on: Boolean): Boolean = on || option != Option.MOVE && option != Option.UNPIN
 
     /** An option's quieter second line: what a replace option replaces ("Replaces Netflix"); none for the others. */
-    fun detail(option: Option, pinned: List<Service>): String? {
+    fun detail(option: Option, pinned: List<Service>, sports: Boolean = false): String? {
+        if (sports && option == Option.REPLACE_SECOND) return pins(pinned).lastOrNull()?.let { "Replaces ${it.label}" }
         val slot = when (option) {
             Option.REPLACE_FIRST -> 0
             Option.REPLACE_SECOND -> 1
