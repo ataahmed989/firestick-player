@@ -1,6 +1,7 @@
 package app.fireplayer.sports.logos
 
 import app.fireplayer.sports.logos.Packs.Item
+import app.fireplayer.ui.Refused
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

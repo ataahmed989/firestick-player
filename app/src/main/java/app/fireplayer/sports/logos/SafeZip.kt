@@ -1,15 +1,12 @@
 package app.fireplayer.sports.logos
 
+import app.fireplayer.ui.Refused
 import java.io.Closeable
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.CRC32
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
-
-/** Why something from the phone isn't taken: [words] for the viewer. */
-class Refused(val words: String) : IOException(words)
 
 /** Room for one thing read after another, as large as the largest of them; [size]: how much of it is the last one's. */
 class Bytes {

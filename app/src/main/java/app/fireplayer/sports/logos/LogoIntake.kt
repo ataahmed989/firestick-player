@@ -1,45 +1,13 @@
 package app.fireplayer.sports.logos
 
+import app.fireplayer.ui.Refused
+import app.fireplayer.ui.Turns
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.math.BigInteger
 import java.security.MessageDigest
-
-/** Told to stop: what was being done is let go of. */
-class Stopped : Exception()
-
-/**
- * Work that gives way: between two pieces of it, [next] waits while playback struggles ([busy]), up to [LONGEST_MS]
- * in a row and then a little each time, and ends it ([Stopped]) once [stop] was called.
- */
-class Turns(private val busy: () -> Boolean, private val sleep: (Long) -> Unit = { Thread.sleep(it) }) {
-    @Volatile private var stopped = false
-    private var waited = 0L
-
-    fun stop() {
-        stopped = true
-    }
-
-    fun next() {
-        if (stopped) throw Stopped()
-        if (!busy()) {
-            waited = 0
-            return
-        }
-        do {
-            sleep(STEP_MS)
-            waited += STEP_MS
-            if (stopped) throw Stopped()
-        } while (waited < LONGEST_MS && busy())
-    }
-
-    private companion object {
-        const val STEP_MS = 100L
-        const val LONGEST_MS = 20_000L
-    }
-}
 
 /**
  * What taking a pack or one logo would do, for the viewer to say yes or no to: how many logos are [added], how many

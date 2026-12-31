@@ -2,6 +2,7 @@ package app.fireplayer.sports.logos
 
 import app.fireplayer.sports.League
 import app.fireplayer.sports.PrunedJson
+import app.fireplayer.ui.Refused
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException

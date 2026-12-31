@@ -1,5 +1,6 @@
 package app.fireplayer.sports.logos
 
+import app.fireplayer.ui.Turns
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
