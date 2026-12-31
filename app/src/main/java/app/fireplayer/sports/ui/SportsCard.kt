@@ -390,10 +390,10 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
         // A game's card, as the large one has it ([SportsPaints.at]).
         private const val GAME_PAD = 13f
         private const val CREST = 52f
-        private const val CREST_X = 57f
+        private const val CREST_X = 55f
         private const val CREST_Y = 55f
         /** A name under its crest stays this far from the card's edge. */
-        private const val NAME_IN = 8f
+        private const val NAME_IN = 6f
         private const val LINE_ABOUT = 14f
         private const val LINE_NAME = 95f
         private const val LINE_STATE = 124f
