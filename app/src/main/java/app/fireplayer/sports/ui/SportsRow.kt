@@ -84,7 +84,7 @@ class SportsRow(context: Context, private val look: SportsLook, private val list
         if (i < 0) return@OnFocusChangeListener
         if (has) {
             chosen = i
-            motion.extra = t.dpf(SportsCard.width(model.items[i])) * SportsSizes.GROW
+            motion.extra = t.dpf(look.width(model.items[i])) * SportsSizes.GROW
             motion.choose(i)
             listener.onChosen(this, model.items[i])
         } else {
@@ -123,11 +123,11 @@ class SportsRow(context: Context, private val look: SportsLook, private val list
         var w = 0f
         for ((i, item) in items.withIndex()) {
             lefts[i] = x
-            val iw = t.dpf(SportsCard.width(item))
+            val iw = t.dpf(look.width(item))
             w = maxOf(w, iw)
             x += iw + gap
         }
-        val h = t.dp(SportsCard.height(items))
+        val h = t.dp(look.height(items))
         val resized = h != cardH
         if (resized || w.toInt() > cardW) {
             cardW = maxOf(cardW, w.toInt())
@@ -146,7 +146,7 @@ class SportsRow(context: Context, private val look: SportsLook, private val list
         }
         for ((i, v) in views.withIndex()) v?.bind(items[i])
         if (items.isEmpty()) return resized
-        motion.extra = t.dpf(SportsCard.width(items[chosen])) * SportsSizes.GROW
+        motion.extra = t.dpf(look.width(items[chosen])) * SportsSizes.GROW
         // Moved to another place, or another card: there at once, nothing glides under a viewer who pressed nothing.
         if (motion.card != chosen) motion.snap(chosen, focused != null) else motion.apply()
         return resized

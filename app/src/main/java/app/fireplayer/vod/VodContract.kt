@@ -89,6 +89,8 @@ enum class RowStyle {
      * ([app.fireplayer.vod.ui.VodSizes.SERVICES_ACROSS]); Disney+'s studios keep five.
      */
     SERVICES,
+    /** Home's games ([Source.Games]): cards as large as [WIDE]'s, each in its two teams' colours. */
+    GAMES,
 }
 
 /** Where a row's cards come from. */
@@ -122,6 +124,12 @@ sealed class Source {
 
     /** The next unwatched episode of series the user is following. Empty until playback records some. */
     data class NextEpisodes(val kind: Kind = Kind.SERIES) : Source()
+
+    /**
+     * The games of the sports the profile chose, on now and to come: the page has them from Sports itself
+     * ([app.fireplayer.sports.ui.HomeGames]). [VodRepository.load] answers it with one empty fresh list.
+     */
+    data object Games : Source()
 
     /** Cinemeta's genre names for [kind] (chips). */
     data class Genres(val kind: Kind) : Source()

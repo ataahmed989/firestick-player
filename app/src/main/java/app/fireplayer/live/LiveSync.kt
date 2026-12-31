@@ -331,14 +331,23 @@ class LiveSync private constructor(context: Context) {
             deadline = { SystemClock.elapsedRealtime() + StalkerSession.PLAY_DEADLINE_MS },
             previous = { db.channelUrls(p.id) },
         )
-        if (!SyncPlan.mayReplaceChannels(channels.size, db.channelCount(p.id))) {
-            db.setPlaylistStatus(p.id, "Not updated: the provider listed no channels", syncedAt = null, expiresAt = expiresAt)
+        // The portal broke off part-way: what came never takes a fuller list's place, and isn't the end of it either way.
+        val count = listing.missingOf
+        if (count > 0) Log.w(TAG, "Playlist ${p.id}: portal pages broke off at ${channels.size} of $count channels")
+        if (!SyncPlan.mayReplaceChannels(channels.size, db.channelCount(p.id), whole = count == 0)) {
+            val why = if (count > 0) "only ${channels.size} of $count channels came" else "the provider listed no channels"
+            db.setPlaylistStatus(p.id, "Not updated: $why", syncedAt = null, expiresAt = expiresAt)
             return false
         }
         // Read: stored only if nothing came in front meanwhile.
         guard.check()
         val t2 = SystemClock.elapsedRealtime()
         val removed = db.applySync(p.id, ParsedPlaylist(result.groups, channels))
+        if (count > 0) {
+            // Better than nothing, but not up to date: asked again as a failed update is.
+            db.setPlaylistStatus(p.id, "Only ${channels.size} of $count channels came. The rest is tried again later", syncedAt = null, expiresAt = expiresAt, playlistEpgUrl = "")
+            return false
+        }
         // No playlist-named EPG link for a portal: its guide is its own (or the viewer's XMLTV link).
         db.setPlaylistStatus(p.id, "Updated: ${channels.size} channels", now, expiresAt, playlistEpgUrl = "")
         Log.i(TAG, "Playlist ${p.id}: ${channels.size} channels, ${result.groups.size} groups, $removed removed; stored in ${SystemClock.elapsedRealtime() - t2} ms")

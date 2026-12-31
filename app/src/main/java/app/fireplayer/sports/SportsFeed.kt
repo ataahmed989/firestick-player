@@ -118,6 +118,9 @@ class SportsFeed(
         return Status(loading = h.reads.isEmpty() && h.failures == 0 && league in wanted, asOf = if (h.failures > 0) readAt(h.reads.values) else null)
     }
 
+    /** When [league]'s games were read: the scores of those that are on, else the oldest of its pages; 0: never. */
+    fun heardAt(league: League): Long = readAt(held[league]?.reads?.values.orEmpty())
+
     private fun readAt(pages: Collection<Read>): Long {
         val on = pages.filter { p -> p.board.games.any { it.live } }
         return on.ifEmpty { pages }.minOfOrNull { it.at } ?: 0L
@@ -247,25 +250,50 @@ class SportsFeed(
     /** The games [team] played and has coming, in every competition when it's a soccer team. [league]: one it's in. */
     fun schedule(league: League, team: Team, done: (games: List<Game>?, old: Boolean) -> Unit): Ask {
         val urls = if (league.soccer) listOf(Espn.schedule(league, team.id), Espn.schedule(league, team.id, fixtures = true)) else listOf(Espn.schedule(league, team.id))
-        return list("schedule/" + team.key, SCHEDULE_GOOD, { games -> if (games.any { it.live }) Boards.LIVE else SCHEDULE_GOOD }, GameJson::ofGames, GameJson::games, done) {
+        fun good(games: List<Game>) = if (games.any { it.live }) Boards.LIVE else if (games.none { it.home.color != 0 }) BARE_GOOD else SCHEDULE_GOOD
+        return list(KEPT + "schedule/" + team.key, SCHEDULE_GOOD, ::good, GameJson::ofGames, GameJson::games, done) {
             val out = LinkedHashMap<String, Game>()
             for (url in urls) source.get(url) { Espn.readSchedule(Espn.open(it), league) }.forEach { out[it.id] = it }
-            out.values.sortedBy { it.start }
+            colored(out.values.sortedBy { it.start })
         }
     }
 
+    /**
+     * [games] with their sides' colours: a team's own schedule leaves those out, the lists of teams of the competitions
+     * it plays in have them. Blocks.
+     */
+    private fun colored(games: List<Game>): List<Game> {
+        val teams = HashMap<String, Team>()
+        for (league in games.mapTo(LinkedHashSet()) { it.league }) for (t in teamsNow(league)) teams[t.key] = t
+        fun Side.colored(league: League) = teams[league.teamKey(id)]?.let { copy(color = it.color, other = it.other) } ?: this
+        return games.map { it.copy(away = it.away.colored(it.league), home = it.home.colored(it.league)) }
+    }
+
+    /** [league]'s teams as kept, or read and kept now; none when they can't be had. Blocks. */
+    private fun teamsNow(league: League): List<Team> {
+        cache.read(teamsKey(league))?.takeIf { it.isFresh(clock()) }?.let { return GameJson.teams(it.data.optJSONArray("list")) }
+        return try {
+            readTeams(league).also { cache.write(teamsKey(league), JSONObject().put("list", GameJson.ofTeams(it)), TEAMS_GOOD) }
+        } catch (e: IOException) {
+            emptyList()
+        } catch (e: RuntimeException) {
+            emptyList()
+        }
+    }
+
+    private fun readTeams(league: League): List<Team> = source.get(Espn.teams(league)) { Espn.readTeams(Espn.open(it), league) }.sortedBy { it.name.lowercase() }
+
     /** Who can be followed in [league]: its teams by name, or the world's first players in their order. */
     fun teams(league: League, done: (teams: List<Team>?, old: Boolean) -> Unit): Ask =
-        list("teams/" + league.key, TEAMS_GOOD, { TEAMS_GOOD }, GameJson::ofTeams, GameJson::teams, done) {
-            if (league.tennis) source.get(Espn.players(league)) { Espn.readPlayers(Espn.open(it), league) }
-            else source.get(Espn.teams(league)) { Espn.readTeams(Espn.open(it), league) }.sortedBy { it.name.lowercase() }
+        list(teamsKey(league), TEAMS_GOOD, { TEAMS_GOOD }, GameJson::ofTeams, GameJson::teams, done) {
+            if (league.tennis) source.get(Espn.players(league)) { Espn.readPlayers(Espn.open(it), league) } else readTeams(league)
         }
 
     /** [league]'s last games before those on its pages now ([Boards.before]). Null while it isn't known where those are. */
     fun past(league: League, done: (games: List<Game>?, old: Boolean) -> Unit): Ask? {
         val pages = Boards.before(league, held[league]?.reads.orEmpty(), clock(), zone())
         if (pages.isEmpty()) return null
-        return list("past/" + league.key + "/" + pages.joinToString(",") { it.key }, Boards.PAST, { Boards.PAST }, GameJson::ofGames, GameJson::games, done) {
+        return list(KEPT + "past/" + league.key + "/" + pages.joinToString(",") { it.key }, Boards.PAST, { Boards.PAST }, GameJson::ofGames, GameJson::games, done) {
             pages.flatMap { page -> source.get(Espn.board(league, page)) { Espn.readBoard(Espn.open(it), league).games } }.distinctBy { it.id }
         }
     }
@@ -301,7 +329,11 @@ class SportsFeed(
     }
 
     companion object {
-        private fun key(league: League) = "games/" + league.key
+        /** In every key: another one once more of an answer is kept, so what an earlier version kept isn't taken for all of it. */
+        private const val KEPT = "2/"
+
+        private fun key(league: League) = KEPT + "games/" + league.key
+        private fun teamsKey(league: League) = KEPT + "teams/" + league.key
 
         /** Between two tries after [failures] in a row: 1, 2, 4, 8, then 15 minutes. */
         fun backOff(failures: Int): Long = minOf(15L, 1L shl (failures - 1).coerceIn(0, 4)) * 60_000L
@@ -312,6 +344,8 @@ class SportsFeed(
         /** Scores change by the minute; the games are written to the TV's storage much less often. */
         private const val SAVE_EVERY = 10 * 60_000L
         private const val SCHEDULE_GOOD = 6 * 3600_000L
+        /** A schedule whose sides' colours couldn't be had. */
+        private const val BARE_GOOD = 10 * 60_000L
         private const val TEAMS_GOOD = 7 * 24 * 3600_000L
     }
 }

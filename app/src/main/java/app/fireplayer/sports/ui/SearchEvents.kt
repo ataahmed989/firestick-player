@@ -41,7 +41,7 @@ class SearchEvents(private val context: Context, t: Tokens, private val host: Ho
 
     private val main = Handler(Looper.getMainLooper())
     private val logos = LogoCache(t.dp(SportsHero.PLATE_W)) { _, loaded -> if (loaded) main.post(redraw) }
-    private val look = SportsLook(context, SportsPaints(t, context.resources.displayMetrics.scaledDensity), logos)
+    private val look = SportsLook(context, SportsPaints(t, context.resources.displayMetrics.scaledDensity, GameCard.SMALL), logos)
     val row = SportsRow(context, look, this, VodSizes.LIVE_HEAD)
     private val redraw: Runnable = Runnable { row.redraw() }
 

@@ -24,9 +24,12 @@ object StalkerSync {
     /**
      * What reading a portal's lists gave: [parsed] its groups and channels, or null when an answer failed or was
      * garbled ([why], when known), never "no channels". [bytes] read from the all-at-once list (0 when paged), the time
-     * until its answer started ([listMs]) and reading it, or the pages ([readMs]).
+     * until its answer started ([listMs]) and reading it, or the pages ([readMs]). [missingOf]: how many channels the
+     * portal counts when its pages broke off before that ([StalkerParser.Paging.cutShort]); 0 when the list is whole.
      */
-    class Listing(val parsed: ParsedPlaylist?, val why: Throwable?, val bytes: Long, val listMs: Long, val readMs: Long) {
+    class Listing(
+        val parsed: ParsedPlaylist?, val why: Throwable?, val bytes: Long, val listMs: Long, val readMs: Long, val missingOf: Int = 0,
+    ) {
         override fun toString() = "Listing(${parsed?.channels?.size})"
     }
 
@@ -78,8 +81,9 @@ object StalkerSync {
                 if (ends(e)) throw e
                 return Listing(null, e, bytes, t1 - t0, now() - t1)
             }
-            val channels = paged ?: all ?: return Listing(null, why, bytes, t1 - t0, now() - t1)
-            return Listing(ParsedPlaylist(genres, channels), null, bytes, t1 - t0, now() - t1)
+            val channels = paged?.channels?.list ?: all ?: return Listing(null, why, bytes, t1 - t0, now() - t1)
+            val missingOf = if (paged?.cutShort == true) paged.total else 0
+            return Listing(ParsedPlaylist(genres, channels), null, bytes, t1 - t0, now() - t1, missingOf)
         } catch (e: SyncPlan.PutOff) {
             throw e
         } catch (e: PortalCancelled) {
@@ -91,20 +95,28 @@ object StalkerSync {
 
     /**
      * Every page of `itv.get_ordered_list` into channels ([StalkerParser.Paging] says when to stop); null when the
-     * portal has no such list. A failed or garbled page is asked once more, then fails the whole listing (throws).
+     * portal has no such list. A failed or garbled page is asked once more, then fails the whole listing (throws). One
+     * that comes back empty long before the portal's own count is asked for again too ([EMPTY_RETRY_MS]: a portal can
+     * tire of a long listing); still empty, the list is cut short and says so ([Listing.missingOf]).
      */
-    internal fun pages(s: StalkerSession, rules: StalkerParser.ChannelRules, check: (() -> Unit)?): List<Channel>? {
+    internal fun pages(s: StalkerSession, rules: StalkerParser.ChannelRules, check: (() -> Unit)?): StalkerParser.Paging? {
         val paging = StalkerParser.Paging(rules)
         var n = 1
         var answered = false
+        var empty = 0
         while (true) {
             check?.invoke()
             val page = page(s, n, check)
             if (page != null) answered = true
-            if (!paging.accept(page)) break
-            n++
+            if (paging.accept(page)) {
+                n++
+                empty = 0
+            } else {
+                if (!paging.emptyEarly || empty == EMPTY_RETRY_MS.size) break
+                s.pause(EMPTY_RETRY_MS[empty++])
+            }
         }
-        return if (answered) paging.channels.list else null
+        return if (answered) paging else null
     }
 
     /**
@@ -133,6 +145,9 @@ object StalkerSync {
 
     /** The wait before a failed page is asked again. */
     const val PAGE_RETRY_MS = 1_000L
+
+    /** The waits before a page that came back empty before its time is asked again. */
+    val EMPTY_RETRY_MS = longArrayOf(PAGE_RETRY_MS, 5_000L)
 
     /**
      * Failures that end the listing at once, no other way tried: a stop or a cancel, a refused device or sign-in, the

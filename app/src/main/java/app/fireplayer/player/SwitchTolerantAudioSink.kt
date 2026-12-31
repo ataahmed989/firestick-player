@@ -2,6 +2,7 @@ package app.fireplayer.player
 
 import android.media.AudioTrack
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
@@ -9,11 +10,22 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 
-/** When the TV was last asked to change refresh rate (elapsedRealtime), set on the main thread, read on the playback thread. */
-class DisplaySwitch {
+/**
+ * When the TV was last asked to change refresh rate (elapsedRealtime), set on the main thread, read on the playback
+ * thread; and which sound it took when it was last looked at outside a switch ([took]).
+ */
+class DisplaySwitch(private val clock: () -> Long = { SystemClock.elapsedRealtime() }) {
     @Volatile var atMs = 0L
 
-    fun recent(windowMs: Long): Boolean = atMs > 0 && SystemClock.elapsedRealtime() - atMs < windowMs
+    /** Whether the TV takes a sound as it is, by the last look at it ([PlayerFactory.lookAtSound]); null before one. */
+    @Volatile var took: ((Format) -> Boolean)? = null
+
+    fun now(): Long = clock()
+
+    fun recent(windowMs: Long): Boolean = atMs > 0 && now() - atMs < windowMs
+
+    /** Whether a look at the TV's sound says something now: not while it may be away for a switch (the last one stays). */
+    fun mayLook(): Boolean = !recent(SwitchTolerantAudioSink.WINDOW_MS)
 }
 
 /**
@@ -25,6 +37,11 @@ class DisplaySwitch {
  * TV (measured on a Fire TV Stick 4K Plus). Here the setting up is tried again as sound comes in, every so often, until
  * the TV's sound is back; the film waits on its first picture meanwhile. Outside a switch, or if the sound isn't back
  * after [WINDOW_MS], it fails as before.
+ *
+ * A film's sound can be chosen in that same gap: the TV is asked for the rate of a film played before as the film opens,
+ * and the first film after the app's start takes a second longer to read. The TV then seems to take no surround sound,
+ * so TrueHD was passed over for the film's E-AC-3, to its end (measured on a Fire TV Stick 4K Max). What the TV took
+ * just before the switch counts there ([DisplaySwitch.took]).
  */
 @OptIn(UnstableApi::class)
 class SwitchTolerantAudioSink(sink: AudioSink, private val displaySwitch: DisplaySwitch) : ForwardingAudioSink(sink) {
@@ -34,6 +51,18 @@ class SwitchTolerantAudioSink(sink: AudioSink, private val displaySwitch: Displa
     // On the playback thread.
     private var pending: Pending? = null
     private var triedAtMs = 0L
+    private var told = false
+
+    override fun supportsFormat(format: Format): Boolean = getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
+
+    override fun getFormatSupport(format: Format): Int {
+        val now = super.getFormatSupport(format)
+        if (now != AudioSink.SINK_FORMAT_UNSUPPORTED || displaySwitch.mayLook()) return now
+        if (displaySwitch.took?.invoke(format) != true) return now
+        if (!told) Log.i("FirePlayer", "The TV's sound is away while it changes its rate: ${format.sampleMimeType} goes by what it took before")
+        told = true
+        return AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+    }
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         try {
@@ -42,14 +71,14 @@ class SwitchTolerantAudioSink(sink: AudioSink, private val displaySwitch: Displa
         } catch (e: AudioSink.ConfigurationException) {
             if (!displaySwitch.recent(WINDOW_MS)) throw e
             pending = Pending(inputFormat, specifiedBufferSize, outputChannels, e)
-            triedAtMs = SystemClock.elapsedRealtime()
+            triedAtMs = displaySwitch.now()
         }
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         val p = pending
         if (p != null) {
-            val now = SystemClock.elapsedRealtime()
+            val now = displaySwitch.now()
             if (now - triedAtMs < RETRY_MS) return false
             triedAtMs = now
             try {

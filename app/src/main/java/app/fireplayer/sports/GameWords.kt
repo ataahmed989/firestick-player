@@ -94,6 +94,15 @@ class GameWords(hour24: Boolean, private val zone: TimeZone) {
 
         fun versus(g: Game): String = "${g.first.short} vs ${g.second.short}"
 
+        /** The first side visits the second, who is at home: how the American leagues name a game. */
+        private fun visits(g: Game) = !g.league.soccer && !g.league.tennis && !g.neutral
+
+        /** The banner's heading: "Clippers at Cavaliers", "Arsenal vs Chelsea". */
+        fun title(g: Game): String = "${g.first.short} ${if (visits(g)) "at" else "vs"} ${g.second.short}"
+
+        /** What stands between the two crests of a game to come. */
+        fun between(g: Game): String = if (visits(g)) "@" else "vs"
+
         /** The line over a game: its competition, and what of it the game is. */
         fun of(g: Game): String = join(g.competition, g.note, g.round, if (g.week > 0 && g.note.isEmpty()) "Week ${g.week}" else "")
 

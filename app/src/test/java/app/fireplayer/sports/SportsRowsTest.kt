@@ -122,4 +122,70 @@ class SportsRowsTest {
         // Not from the middle of a word.
         assertEquals(emptyList<String>(), find("eland"))
     }
+
+    // ---- Home's row ------------------------------------------------------------------------------------------------------
+
+    private fun home(games: List<Game>, c: SportsChoice) = SportsRows.home(games, c, now, ny)
+
+    @Test
+    fun homesRowHasWhatIsOnThenWhatIsToCome() {
+        val c = SportsChoice(leagues = setOf(League.NBA, League.PREMIER_LEAGUE)).follow(team(knicks, League.NBA), true)
+        val games = listOf(
+            game("later", "2027-01-02T01:00Z"),
+            game("over", "2026-12-31T18:00Z", Game.State.OVER),
+            game("on", "2026-12-31T22:00Z", Game.State.LIVE),
+            game("mine", "2026-12-31T22:30Z", Game.State.LIVE, away = knicks),
+            game("soon", "2027-01-01T00:00Z", league = League.PREMIER_LEAGUE, away = arsenal, home = united),
+            // Not chosen, sides not known yet, put off, too far away.
+            game("ice", "2026-12-31T22:00Z", Game.State.LIVE, League.NHL),
+            game("tbd", "2027-01-01T00:00Z", away = Side("", "TBD")),
+            game("off", "2027-01-01T00:00Z", Game.State.OVER, mark = Game.Mark.POSTPONED),
+            game("far", "2027-03-01T00:00Z"),
+        )
+        assertEquals(listOf("mine", "on", "soon", "later"), home(games, c).ids())
+        assertEquals(listOf("mine", "on"), home(games, c.copy(homeLive = true)).ids())
+        assertEquals(listOf("mine"), home(games, c.copy(homeMine = true)).ids())
+        assertEquals(emptyList<String>(), home(games, SportsChoice(leagues = setOf(League.MLB))).ids())
+        // The same game from two lists is one card.
+        assertEquals(4, home(games + games, c).size)
+    }
+
+    @Test
+    fun homesRowShowsEveryCompetitionWhenThereIsMoreThanFits() {
+        val c = SportsChoice(leagues = setOf(League.NBA, League.MENS_TENNIS, League.PREMIER_LEAGUE)).follow(team(knicks, League.NBA), true)
+        val a = side("901", "One")
+        val b = side("902", "Two")
+        val tennis = (0 until 40).map { game("t$it", "2027-01-01T%02d:%02dZ".format(it / 4, it % 4 * 15), league = League.MENS_TENNIS, away = a, home = b) }
+        val nba = (0 until 9).map { game("n$it", "2027-01-02T0$it:00Z") }
+        val epl = (0 until 3).map { game("e$it", "2027-01-02T1$it:00Z", league = League.PREMIER_LEAGUE, away = arsenal, home = united) }
+        val mine = game("knicks", "2027-01-02T23:00Z", away = knicks)
+        val got = home(tennis + nba + epl + mine, c)
+        assertEquals(SportsRows.MOST_HOME, got.size)
+        // The viewer's own last of all by its time, but in; the three rounds are shared, then the two that have more.
+        assertEquals("knicks", got.last().id)
+        assertEquals(listOf(6, 5, 3), listOf(League.MENS_TENNIS, League.NBA, League.PREMIER_LEAGUE).map { l -> got.count { it.league == l && it.id != "knicks" } })
+        assertEquals(got.sortedWith(Boards.BY_START), got)
+        assertEquals(listOf("t0", "t1", "t2"), got.take(3).ids())
+        // One competition alone fills the row; what's on now goes before all that's to come.
+        assertEquals(15, home(tennis, c).size)
+        val on = (0 until 12).map { game("on$it", "2026-12-31T22:%02dZ".format(it), Game.State.LIVE, League.MENS_TENNIS, a, b) }
+        assertEquals(12, home(on + nba, c).count { it.live })
+        assertEquals(listOf("n0", "n1", "n2"), home(on + nba, c).takeLast(3).ids())
+        // Following all of men's tennis doesn't push the viewer's team out.
+        val all = c.follow(Entry(League.MENS_TENNIS), true)
+        assertEquals(true, home(tennis + nba + mine, all).any { it.id == "knicks" })
+    }
+
+    @Test
+    fun homesRowHasACollegeSportsRankedTeams() {
+        val duke = side("150", "Duke Blue Devils", "Duke")
+        val c = SportsChoice(leagues = setOf(League.COLLEGE_BASKETBALL))
+        val plain = game("plain", "2027-01-01T01:00Z", league = League.COLLEGE_BASKETBALL, away = side("1", "A"), home = side("2", "B"))
+        val ranked = game("ranked", "2027-01-01T02:00Z", league = League.COLLEGE_BASKETBALL, away = side("3", "C", rank = 4), home = side("2", "B"))
+        val mine = game("duke", "2027-01-01T03:00Z", league = League.COLLEGE_BASKETBALL, away = duke, home = side("2", "B"))
+        // Left to itself the feed gives those worth showing.
+        assertEquals(listOf("plain", "ranked", "duke"), home(listOf(plain, ranked, mine), c).ids())
+        // With every team's games in, for the one followed: not all of them.
+        assertEquals(listOf("ranked", "duke"), home(listOf(plain, ranked, mine), c.follow(team(duke, League.COLLEGE_BASKETBALL), true)).ids())
+    }
 }

@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import app.fireplayer.shell.Tokens
+import app.fireplayer.sports.ui.SportsCard
 import app.fireplayer.ui.SoftCull
 import app.fireplayer.vod.RowStyle
 import kotlin.math.roundToInt
@@ -159,6 +160,7 @@ class CardStrip(
             when (val c = getChildAt(i)) {
                 is CardView -> c.offWindow = outside(c)
                 is RankedItem -> c.offWindow = outside(c)
+                is SportsCard -> c.offWindow = outside(c)
             }
         }
     }

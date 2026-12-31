@@ -8,6 +8,9 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import app.fireplayer.shell.Tokens
+import app.fireplayer.sports.ui.Item
+import app.fireplayer.sports.ui.SportsCard
+import app.fireplayer.sports.ui.SportsLook
 import app.fireplayer.ui.Buttons
 import app.fireplayer.ui.Perf
 import app.fireplayer.ui.ReorderMath
@@ -26,8 +29,9 @@ import app.fireplayer.vod.RowStyle
  * and filled in place when new cards come (so focus survives), and remembers the card chosen in it ([chosen]). Keys
  * on its items go to the page ([Listener]); nothing here asks Android's focus search.
  *
- * Its items: posters, wide cards, Top 10 posters, a show's episode cards ([RowStyle.EPISODE]), or chips (genres; a
- * show's season pills, [RowStyle.SEASONS], one of them shown selected, [markSelected]). A row of posters or Top 10 shows
+ * Its items: posters, wide cards, Top 10 posters, a show's episode cards ([RowStyle.EPISODE]), Home's games
+ * ([RowStyle.GAMES]), or chips (genres; a show's season pills, [RowStyle.SEASONS], one of them shown selected,
+ * [markSelected]). A row of posters or Top 10 shows
  * its chosen poster's title under it ([PosterLabel], one for the row), in room its band keeps ([VodSizes.labelRoom]).
  */
 @SuppressLint("ViewConstructor")
@@ -148,6 +152,7 @@ class TitleRow(
             when (v) {
                 is CardView -> v.focus = share
                 is RankedItem -> v.poster.focus = share
+                is SportsCard -> v.focus = share
             }
             if (i == chosen) placeLabel(i, share, shift)
         }
@@ -244,6 +249,7 @@ class TitleRow(
             val v = items.removeAt(i)
             (v as? CardView)?.releaseImage()
             (v as? RankedItem)?.poster?.releaseImage()
+            (v as? SportsCard)?.pictures(false)
             strip.removeView(v)
         }
         // New cards, before the See all card.
@@ -306,6 +312,40 @@ class TitleRow(
         motion.apply()
     }
 
+    private var look: SportsLook? = null
+
+    /**
+     * Home's [games] under [name], filled in place: a card with focus keeps it, and the caller sees to what it shows. A
+     * row the viewer moved along and left stays on that game, one at its start on whatever is first now.
+     */
+    fun bindGames(name: String, games: List<Item>, look: SportsLook) {
+        this.look = look
+        if (title.text.toString() != name) title.text = name
+        val at = focusedIndex()
+        val was = (items.getOrNull(chosen) as? SportsCard)?.item?.key
+        RowRules.focusAfter(at, items.size, false, games.size, false).let { if (it >= 0) items[it].requestFocus() }
+        while (items.size > games.size) {
+            val v = items.removeAt(items.size - 1)
+            (v as SportsCard).pictures(false)
+            strip.removeView(v)
+        }
+        while (items.size < games.size) {
+            val v = makeItem(seeAll = false)
+            items += v
+            strip.addView(v)
+        }
+        games.forEachIndexed { i, g -> (items[i] as SportsCard).bind(g) }
+        if (at < 0 && chosen > 0) {
+            val to = games.indexOfFirst { it.key == was }.let { if (it >= 0) it else chosen.coerceIn(0, maxOf(0, games.size - 1)) }
+            if (to != chosen) {
+                chosen = to
+                motion.snap(to, isGrown = false)
+            }
+        }
+        boundRange = IntRange.EMPTY
+        motion.apply()
+    }
+
     /**
      * Card [from] moves to place [to] (a card being moved, [reorder]): the cards between move along one place, each
      * gliding from where it's drawn into its new place, and the chosen card stays chosen. Nothing is measured.
@@ -357,6 +397,7 @@ class TitleRow(
     fun bindImages(range: IntRange) {
         boundRange = range
         for (i in items.indices) {
+            (items[i] as? SportsCard)?.pictures(i in range)
             val card = cardViewAt(i) ?: continue
             if (i in range) card.bindImage() else card.releaseImage()
         }
@@ -365,10 +406,13 @@ class TitleRow(
     /** Lets every card's picture go; with [cancel] (a page left), pictures still queued for them aren't fetched. */
     fun releaseImages(cancel: Boolean = false) {
         boundRange = IntRange.EMPTY
-        for (i in items.indices) cardViewAt(i)?.let { if (cancel) it.cancelImage() else it.releaseImage() }
+        for (i in items.indices) {
+            (items[i] as? SportsCard)?.pictures(false)
+            cardViewAt(i)?.let { if (cancel) it.cancelImage() else it.releaseImage() }
+        }
     }
 
-    /** The card view drawn for item [i] (a Top 10 item's poster), or null for a chip. */
+    /** The card view drawn for item [i] (a Top 10 item's poster), or null for a chip or a game. */
     fun cardViewAt(i: Int): CardView? = when (val v = items.getOrNull(i)) {
         is RankedItem -> v.poster
         is CardView -> v
@@ -392,6 +436,7 @@ class TitleRow(
             spec.style == RowStyle.RANKED -> RankedItem(context, t, large)
             spec.style == RowStyle.WIDE -> CardView(context, t, CardView.Kind.WIDE, VodSizes.cardW(RowStyle.WIDE, large), VodSizes.cardH(RowStyle.WIDE, large))
             spec.style == RowStyle.EPISODE -> CardView(context, t, CardView.Kind.EPISODE)
+            spec.style == RowStyle.GAMES -> SportsCard(context, look!!)
             // Home's services: the chosen card's logo moves as Glass Home's focused app tile's icon does.
             VodSizes.isLogo(spec.style) -> CardView(
                 context, t, CardView.Kind.LOGO, VodSizes.cardW(spec.style), VodSizes.cardH(spec.style),

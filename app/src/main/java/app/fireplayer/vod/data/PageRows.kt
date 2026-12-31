@@ -14,10 +14,14 @@ import app.fireplayer.vod.Source
  */
 object PageRows {
 
+    /** Home's row of games. Not there until sports were chosen in Sports; not for a kids profile. */
+    const val GAMES = "home.games"
+
     fun rows(page: Page, newYear: Int): List<RowSpec> = when (page) {
         Page.HOME -> listOf(
             RowSpec("home.continue", "Continue Watching", RowStyle.WIDE, Source.ContinueWatching(null), continueRow = true),
             Services.homeRow(),
+            RowSpec(GAMES, "Live & Upcoming", RowStyle.GAMES, Source.Games),
             RowSpec("home.my_list", "My List", RowStyle.POSTER, Source.MyList),
             RowSpec("home.next_episodes", "Next Episodes", RowStyle.POSTER, Source.NextEpisodes()),
             RowSpec("home.popular_movies", "Popular Movies", RowStyle.POSTER, Source.Catalog(Kind.MOVIE, Cinemeta.TOP)),

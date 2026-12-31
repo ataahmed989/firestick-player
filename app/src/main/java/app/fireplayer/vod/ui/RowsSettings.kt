@@ -7,6 +7,9 @@ import app.fireplayer.data.Prefs
 import app.fireplayer.live.ui.Reorder
 import app.fireplayer.live.ui.reorderList
 import app.fireplayer.profiles.Profiles
+import app.fireplayer.sports.SportsChoice
+import app.fireplayer.sports.SportsHub
+import app.fireplayer.sports.ui.HomeGames
 import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.ListEntry
 import app.fireplayer.ui.LongList
@@ -16,6 +19,7 @@ import app.fireplayer.vod.Card
 import app.fireplayer.vod.Kind
 import app.fireplayer.vod.Page
 import app.fireplayer.vod.data.DefaultVodRepository
+import app.fireplayer.vod.data.PageRows
 import app.fireplayer.vod.data.RowEntry
 import app.fireplayer.vod.data.RowLayouts
 import app.fireplayer.vod.data.RowSettings
@@ -26,8 +30,9 @@ import app.fireplayer.vod.data.VodRepositories
 /**
  * Settings › Rows: for Home, Movies and TV Shows, which rows show and in what order. Each page's window is laid out
  * like Manage groups: Order (Reorder rows, the same list as Reorder playlists; Add a row; Reset to default), then
- * Hide or show (a switch per row; rows the viewer added have a button to remove them). Every change is stored and the
- * page rebuilds its rows at once ([RowSettings]). The Sports page has a window of its own
+ * Hide or show (a switch per row; rows the viewer added have a button to remove them), and for Home which games its
+ * Live & Upcoming has ([Games]). Every change is stored and the page rebuilds its rows at once ([RowSettings]). The
+ * Sports page has a window of its own
  * ([app.fireplayer.sports.ui.SportsWindows]). Then Streaming Services (the order of Home's service cards, put in order
  * the same way) and Service shortcuts (whether the rail shows them, and the services pinned there, or Sports).
  */
@@ -47,7 +52,7 @@ object RowsSettings {
             for (page in Page.entries) {
                 val shown = repo.rowSettings.entries(page).count { it.on }
                 row(nameOf(page), if (shown == 1) "1 row" else "$shown rows") {
-                    openSub(nameOf(page), wide = true) { renderPage(this, activity, repo, page) }
+                    openSub(nameOf(page), wide = true) { renderPage(this, activity, repo, page, sports) }
                 }
             }
             sports?.let { row(Services.SPORTS, onClick = it) }
@@ -143,12 +148,14 @@ object RowsSettings {
     private const val RESET = 3
     private const val FIRST_ROW = 5
 
-    private fun renderPage(p: SidePanel, activity: Activity, repo: DefaultVodRepository, page: Page) {
+    private fun renderPage(p: SidePanel, activity: Activity, repo: DefaultVodRepository, page: Page, onSports: (() -> Unit)?) {
         val rs = repo.rowSettings
+        val games = onSports?.takeIf { page == Page.HOME }?.let { Games(activity, it) }
         p.longList(object : LongList {
             private val all: List<RowEntry> get() = rs.entries(page)
+            private val gamesOn: Boolean get() = all.any { it.on && it.spec.key == PageRows.GAMES }
 
-            override val size: Int get() = FIRST_ROW + all.size
+            override val size: Int get() = FIRST_ROW + all.size + if (games == null) 0 else Games.SIZE
 
             override fun entry(index: Int): ListEntry = when (index) {
                 0 -> ListEntry("orderHeading", "Order", kind = ListEntry.Kind.HEADING)
@@ -156,12 +163,12 @@ object RowsSettings {
                 ADD -> ListEntry("add", "Add a row")
                 RESET -> rs.isDefault(page).let { same -> ListEntry("reset", "Reset to default", if (same) "In use" else null, dimmed = same) }
                 4 -> ListEntry("hideOrShow", "Hide or show", kind = ListEntry.Kind.HEADING)
-                else -> all[index - FIRST_ROW].let { e ->
+                else -> all.getOrNull(index - FIRST_ROW)?.let { e ->
                     ListEntry(
                         ROW + e.spec.key, e.spec.label, SettingsPanels.onOff(e.on), sub = true,
                         button = if (e.added) R.drawable.ic_close else null, buttonLabel = if (e.added) "Remove" else "",
                     )
-                }
+                } ?: games!!.entry(index - FIRST_ROW - all.size, gamesOn)
             }
 
             override fun onClick(index: Int) {
@@ -177,10 +184,15 @@ object RowsSettings {
                     }
                     in FIRST_ROW until size -> {
                         // The row as it is now (it may have been flipped since it was drawn).
-                        val e = all.getOrNull(index - FIRST_ROW) ?: return
+                        val e = all.getOrNull(index - FIRST_ROW)
+                        if (e == null) {
+                            if (gamesOn) games?.onClick(index - FIRST_ROW - all.size) { p.refresh() }
+                            return
+                        }
                         rs.setOn(page, e.spec.key, !e.on)
                         p.changed(index)
                         p.changed(RESET)
+                        if (games != null && e.spec.key == PageRows.GAMES) p.changed(FIRST_ROW + all.size, Games.SIZE)
                     }
                 }
             }
@@ -193,6 +205,62 @@ object RowsSettings {
 
             override fun onKey(index: Int, keyCode: Int, event: KeyEvent): Boolean = false
         })
+    }
+
+    /**
+     * Under Home's rows: which games its Live & Upcoming has, of the sports and teams chosen in Sports' own window
+     * ([onSports]). Dimmed while the row is off.
+     */
+    private class Games(private val activity: Activity, private val onSports: () -> Unit) {
+        private val hub: SportsHub get() = SportsHub.get(activity)
+        private val choice: SportsChoice get() = hub.choice
+
+        fun entry(i: Int, on: Boolean): ListEntry = when (i) {
+            0 -> ListEntry("gamesHeading", HomeGames.TITLE, kind = ListEntry.Kind.HEADING)
+            1 -> ListEntry("gamesSports", "Sports and teams", chosen(), dimmed = !on)
+            2 -> ListEntry("gamesFrom", FROM, FROMS[choice.homeMine.at], dimmed = !on)
+            3 -> ListEntry("gamesShow", SHOW, SHOWS[choice.homeLive.at], dimmed = !on)
+            else -> ListEntry("gamesNote", note(), kind = ListEntry.Kind.NOTE)
+        }
+
+        private val Boolean.at: Int get() = if (this) 1 else 0
+
+        private fun chosen(): String {
+            val c = choice
+            val teams = c.follows.size + c.whole.size
+            return listOfNotNull(
+                c.leagues.size.takeIf { it > 0 }?.let { if (it == 1) "1 sport" else "$it sports" },
+                teams.takeIf { it > 0 }?.let { if (it == 1) "1 team" else "$it teams" },
+            ).joinToString(" · ").ifEmpty { "None chosen" }
+        }
+
+        private fun note(): String = when {
+            choice.homeNeeds.isNotEmpty() -> "Games on now come first. The row is hidden while there are none to show."
+            choice.homeMine -> "Follow a team to see its games on Home."
+            else -> "Choose your sports to see their games on Home."
+        }
+
+        fun onClick(i: Int, changed: () -> Unit) {
+            when (i) {
+                1 -> onSports()
+                2 -> FireDialog.choose(activity, FROM, FROMS, choice.homeMine.at, besidePanel = true) { at ->
+                    hub.change { it.copy(homeMine = at == 1) }
+                    changed()
+                }
+                3 -> FireDialog.choose(activity, SHOW, SHOWS, choice.homeLive.at, besidePanel = true) { at ->
+                    hub.change { it.copy(homeLive = at == 1) }
+                    changed()
+                }
+            }
+        }
+
+        companion object {
+            const val SIZE = 5
+            private const val FROM = "Games from"
+            private const val SHOW = "Show"
+            private val FROMS = listOf("All my sports", "My teams only")
+            private val SHOWS = listOf("Live and upcoming", "Live only")
+        }
     }
 
     // ---- Reorder rows -----------------------------------------------------------------------------------------------

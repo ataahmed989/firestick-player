@@ -238,7 +238,7 @@ class DefaultVodRepository(
             // Chips come from genres().
             is Source.Genres -> local(req, skip, limit, sink) { emptyList() }
             // The title page fills these rows itself (details(), moreLikeThis()).
-            is Source.Fixed -> local(req, skip, limit, sink) { emptyList() }
+            is Source.Fixed, Source.Games -> local(req, skip, limit, sink) { emptyList() }
             is Source.Discover -> discoverCards(s, skip, limit, req, sink)
             is Source.Curated -> curatedCards(s, skip, limit, req, sink)
             // In the viewer's order, read here (main thread) for the disk thread.

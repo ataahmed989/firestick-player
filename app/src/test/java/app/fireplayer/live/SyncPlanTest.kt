@@ -138,6 +138,18 @@ class SyncPlanTest {
         assertTrue(SyncPlan.mayReplaceGuide(10, 5000, sameAddress = true))
     }
 
+    @Test fun `a list that broke off never replaces a fuller one`() {
+        assertFalse("189 pages of 1,848", SyncPlan.mayReplaceChannels(2_646, 25_866, whole = false))
+        assertTrue("nothing stored: a part is better than nothing", SyncPlan.mayReplaceChannels(2_646, 0, whole = false))
+        assertTrue("more than was stored", SyncPlan.mayReplaceChannels(14_000, 2_646, whole = false))
+        // A portal that always counts too many: its list still updates, one channel fewer included.
+        assertTrue(SyncPlan.mayReplaceChannels(97, 98, whole = false))
+        assertTrue(SyncPlan.mayReplaceChannels(90, 100, whole = false))
+        assertFalse(SyncPlan.mayReplaceChannels(89, 100, whole = false))
+        assertFalse(SyncPlan.mayReplaceChannels(0, 100, whole = false))
+        assertTrue("a whole list that really got shorter", SyncPlan.mayReplaceChannels(2_646, 25_866))
+    }
+
     @Test fun `failures in plain words, never the address`() {
         assertEquals("No network, or the server address is wrong", SyncPlan.describe(UnknownHostException("secret.host")))
         assertEquals("The server took too long to answer", SyncPlan.describe(SocketTimeoutException()))

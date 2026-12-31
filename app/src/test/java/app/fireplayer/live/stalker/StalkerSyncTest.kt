@@ -104,6 +104,37 @@ class StalkerSyncTest {
         assertEquals("Couldn't load the channel list", StalkerSync.listFailureText(l.why))
     }
 
+    private fun ordered(ids: IntRange, total: Int) = Resp.Body(
+        """{"js":{"total_items":$total,"data":[${ids.joinToString(",") { """{"id":"$it","name":"C$it","number":"$it","cmd":"ffrt http://localhost/ch/${it}_"}""" }}]}}""",
+    )
+
+    @Test fun `a page empty before its time is asked for again`() {
+        http.script("get_all_channels", Resp.Body("""{"js":false}"""))
+        http.script("get_ordered_list", ordered(1..2, 5), ordered(IntRange.EMPTY, 5), ordered(3..4, 5), ordered(5..5, 5))
+        val l = listing()
+        assertEquals(listOf("1", "2", "3", "4", "5"), l.parsed!!.channels.map { it.id })
+        assertEquals("the whole list", 0, l.missingOf)
+        assertEquals(listOf("1", "2", "2", "3"), http.requests.filter { it.action == "get_ordered_list" }.map { it.params["p"] })
+        assertTrue("after a breath", clock.sleeps.contains(StalkerSync.PAGE_RETRY_MS))
+    }
+
+    @Test fun `a portal that stops part-way says how many there are`() {
+        http.script("get_all_channels", Resp.Fail(SocketTimeoutException("portal.test")))
+        http.script("get_ordered_list", ordered(1..2, 5), ordered(IntRange.EMPTY, 5))
+        val l = listing()
+        assertEquals(listOf("1", "2"), l.parsed!!.channels.map { it.id })
+        assertEquals("of the portal's own count", 5, l.missingOf)
+        assertEquals("asked again a few times, no more", 2 + StalkerSync.EMPTY_RETRY_MS.size, http.count("get_ordered_list"))
+    }
+
+    @Test fun `a list that ends where the portal says is whole`() {
+        assertEquals("all at once", 0, listing().missingOf)
+        http.script("get_all_channels", Resp.Body("""{"js":false}"""))
+        http.script("get_ordered_list", ordered(1..2, 3), ordered(3..3, 3))
+        assertEquals(0, listing().missingOf)
+        assertEquals(2, http.count("get_ordered_list"))
+    }
+
     @Test fun `no list either way is a failure, never no channels`() {
         http.script("get_all_channels", Resp.Body("""{"js":false}"""))
         http.script("get_ordered_list", Resp.Body("""{"js":false}"""))

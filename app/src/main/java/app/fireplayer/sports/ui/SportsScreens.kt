@@ -130,7 +130,7 @@ class SportsScreens(
 
     /** A game's page. [channels]: those that may show it, null while they're still looked for by the guide; none for one that's over. */
     fun game(g: Game, channels: List<Item>, looking: Boolean): List<RowModel> {
-        val who = listOf(g.first, g.second).filter { it.known }.map { s -> tile(Entry(g.league, Team(g.league.teamKey(s.id), s.name, s.short, s.abbr, s.logo))) }
+        val who = listOf(g.first, g.second).filter { it.known }.map { s -> tile(Entry(g.league, Team.of(g.league, s))) }
         // A cup's game on a club's page: the club's competition says nothing of the game.
         val explore = who + listOfNotNull(Entry(g.league).takeIf { g.cup.isEmpty() }?.let { tile(it) })
         val title = when {

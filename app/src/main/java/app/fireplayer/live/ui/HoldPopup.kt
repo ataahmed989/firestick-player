@@ -522,7 +522,9 @@ object HoldPlace {
  * A repeat or release of a press that started elsewhere (focus came here while it was held) is not ours.
  */
 class PressHold(private val holdMs: Long) {
-    private var pressed = false
+    /** A press that started here is down. */
+    var pressed = false
+        private set
     private var held = false
 
     /** A DOWN or one of its repeats. True once, when the press becomes a hold. */

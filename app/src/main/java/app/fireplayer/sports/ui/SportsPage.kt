@@ -1,6 +1,7 @@
 package app.fireplayer.sports.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
@@ -32,6 +33,7 @@ import app.fireplayer.sports.SportsChoice
 import app.fireplayer.sports.SportsFeed
 import app.fireplayer.sports.SportsHub
 import app.fireplayer.sports.Team
+import app.fireplayer.sports.TeamColors
 import app.fireplayer.sports.ui.SportsTrail.OfEntry
 import app.fireplayer.sports.ui.SportsTrail.OfGame
 import app.fireplayer.sports.ui.SportsTrail.OfTab
@@ -44,6 +46,7 @@ import app.fireplayer.ui.Perf
 import app.fireplayer.ui.Spring
 import app.fireplayer.vod.ui.CardLogos
 import app.fireplayer.vod.ui.ClockLook
+import app.fireplayer.vod.ui.HeaderArt
 import app.fireplayer.vod.ui.PipBox
 import app.fireplayer.vod.ui.PipHolder
 import app.fireplayer.vod.ui.RowMath
@@ -91,6 +94,11 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
 
     private val logos = LogoCache(t.dp(SportsHero.PLATE_W)) { _, loaded -> if (loaded) main.post(redraw) }
     private val look = SportsLook(ctx, SportsPaints(t, ctx.resources.displayMetrics.scaledDensity), logos)
+    /** The banner's art, behind everything on the page; what it shows (null: nothing), and the wait for it ([paint]). */
+    private val art = HeaderArt(ctx, HeaderArt.ArtSpec.HERO)
+    private var painted: TeamArt.Of? = null
+    private val artNow: Runnable = Runnable { paint(now = true) }
+    private val spot = RectF()
     private val hero = SportsHero(ctx, look)
     /** The rows' room: what scrolls up past its top is cut there, for the scoreboard and the picture in the corner are above it. */
     private val viewport = object : FrameLayout(ctx) {
@@ -163,6 +171,7 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         val pageX = t.dp(VodSizes.PAGE_X)
         val wide = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        root.addView(art, FrameLayout.LayoutParams(wide, t.dp(VodSizes.heroH())))
         root.addView(between, FrameLayout.LayoutParams(1, 1))
         root.addView(hero, FrameLayout.LayoutParams(wide, t.dp(SportsSizes.HERO_H)).apply { leftMargin = pageX; topMargin = t.dp(VodSizes.VIEWPORT_TOP) })
         viewport.clipChildren = false
@@ -292,6 +301,9 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
                 r.wake(on = false, pictures = false)
             }
             hero.pictures(false)
+            main.removeCallbacks(artNow)
+            art.release()
+            painted = null
             logos.clear()
         }
     }
@@ -335,7 +347,7 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         }
     }
 
-    private fun ofFirst(g: Game) = g.first.takeIf { it.known }.let { it ?: g.second }.let { Entry(g.league, Team(g.league.teamKey(it.id), it.name, it.short, it.abbr, it.logo)) }
+    private fun ofFirst(g: Game) = g.first.takeIf { it.known }.let { it ?: g.second }.let { Entry(g.league, Team.of(g.league, it)) }
 
     private fun readSeason(e: Entry, then: () -> Unit = {}) {
         val team = e.team ?: return then()
@@ -579,7 +591,43 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
                 is OfGame -> Item.OfGame(latest(here.game), mixed = true)
             },
         )
+        paint(now = painted == null || trail.here !is OfTab)
     }
+
+    // ---- The banner's art -----------------------------------------------------------------------------------------------
+
+    /**
+     * The art and the two large crests of what the banner shows: at once, or once the viewer has stayed on it a moment,
+     * so nothing is made or read for what a held key passes.
+     */
+    private fun paint(now: Boolean) {
+        main.removeCallbacks(artNow)
+        if (!running) return
+        if (!now) {
+            main.postDelayed(artNow, ART_WAIT)
+            return
+        }
+        hero.settle()
+        val next = when (val item = hero.item) {
+            is Item.OfGame -> TeamArt.Of(TeamColors.of(item.game), pipOn, crests = !pipOn && !item.game.league.tennis)
+            is Item.OfEntry -> colorsOf(item.entry)?.let { TeamArt.Of(it, pipOn, crests = false, up = if (trail.here is OfEntry) SportsSizes.rowsUp(pipOn) else 0f) }
+            else -> null
+        }
+        if (next == painted) return
+        painted = next
+        art.setImage(if (next == null) CLEAR else TeamArt.bitmap(next), fromMemory = false)
+    }
+
+    /** A team's two colours: its own, or as a game of its has them; null when none are known. */
+    private fun colorsOf(e: Entry): TeamColors.Pair? {
+        val team = e.team?.takeIf { !e.league.tennis } ?: return null
+        if (team.color != 0) return TeamColors.of(team.color, team.other)
+        val side = (seasons[team.key].orEmpty().asSequence() + hub.feed.games(e.league)).mapNotNull { it.sideOf(team.key) }.firstOrNull { it.color != 0 }
+        return side?.let { TeamColors.of(it.color, it.other) }
+    }
+
+    /** The art leaves the live picture's place clear: the picture is behind the window. */
+    private fun holeArt() = art.setHole(if (pipSpotNow(spot)) spot else null, if (pipOn) pipRadius() else 0f, 0f)
 
     /** Nothing to list: why, and what to do about it. */
     private fun showEmpty(here: Screen, choice: SportsChoice) {
@@ -738,7 +786,10 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         wake(at)
         val to = target(at)
         if (quiet) scroll.snap(to) else scroll.glideTo(to)
-        if (here is OfTab) hero.show(item)
+        if (here is OfTab) {
+            hero.show(item)
+            paint(now = false)
+        }
     }
 
     /** The viewer's place on the page they're on, for Back and for what comes in meanwhile: theirs once they've pressed something. */
@@ -875,7 +926,7 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         ClockLook.apply(clockPill, t)
         box.applyLook()
         for (r in rows) r.redraw()
-        hero.invalidate()
+        hero.applyLook()
     }
 
     /** Memory is short: only what's on screen keeps its pictures. */
@@ -915,8 +966,9 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
             val from = if (pipOn) top else t.dp(VodSizes.VIEWPORT_TOP)
             if (it.topMargin != from) { it.topMargin = from; empty.layoutParams = it }
         }
-        hero.art = !pipOn
+        hero.wide = !pipOn
         hero.room = if (pipOn) VodSizes.windowX(pip = true) - VodSizes.WINDOW_GAP - VodSizes.PAGE_X else SportsSizes.HERO_W
+        holeArt()
         if (rows.isNotEmpty() && shown) {
             val at = current()
             scroll.snap(target(at))
@@ -931,6 +983,7 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
             pipOn = true
             if (running) hub.calm(true)
             lay()
+            paint(now = true)
         }
         syncPip()
     }
@@ -940,6 +993,7 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         pipOn = false
         if (running) hub.calm(false)
         lay()
+        paint(now = true)
         if (box.hasFocus()) focusBack()
         pipFrom = null
         box.hideStrip()
@@ -982,6 +1036,10 @@ class SportsPage(private val ctx: Context, private val host: Host, private val t
         /** News that comes within this is shown together; a move under way is waited for, but not longer than this. */
         const val TOGETHER = 120L
         const val LONGEST_WAIT = 700L
+        /** How long the viewer stays on a card before the banner's art follows. */
+        const val ART_WAIT = 200L
+        /** No art: what it fades to. */
+        val CLEAR: Bitmap by lazy(LazyThreadSafetyMode.NONE) { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
         /** The followed teams whose whole seasons are read for My Teams and Results. */
         const val MOST_SEASONS = 20
     }

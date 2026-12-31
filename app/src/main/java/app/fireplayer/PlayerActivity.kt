@@ -596,7 +596,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
     private val deviceRetriesBack = Runnable { deviceRetries = 0 }
     // When the TV was last asked to change refresh rate; its sound output drops out while it switches. Passed on to
     // the player's sound, which waits that out (see SwitchTolerantAudioSink).
-    private val displaySwitch = DisplaySwitch()
+    private val displaySwitch = DisplaySwitch().apply { took = soundTaken }
     private var displaySwitchAt = 0L
         set(value) {
             field = value
@@ -1319,6 +1319,7 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
             asleep = false
             backdrop?.suspended = false
         }
+        lookAtSound()
         val vsync = VsyncFix(this)
         // What a play of a copy found of its HDR10+ (not on every frame, broken) starts the next one masked: held for this
         // screen, else read with the copy's kept facts, once a stream, as its frame rate is for the TV's switch.
@@ -7231,6 +7232,20 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         }
     }
 
+    /**
+     * What the TV's sound takes, read as a film's player is built: before the TV is asked for the film's rate
+     * ([switchEarly]), when its sound goes away for a moment and it seems to take none ([DisplaySwitch.took]).
+     */
+    private fun lookAtSound() {
+        if (!prefs.passthrough || soundOnDevice || !prefs.matchFrameRate || !displaySwitch.mayLook()) return
+        val app = applicationContext
+        thread(name = "FirePlayerSound", isDaemon = true) {
+            val taken = runCatching { PlayerFactory.lookAtSound(app) }.getOrNull() ?: return@thread
+            soundTaken = taken
+            displaySwitch.took = taken
+        }
+    }
+
     /** The title's details arrived for a play from Films & Shows (see [vodDetails]). */
     private fun onVodDetails(s: SourcePlayback, d: TitleDetails) {
         vodDetails = d
@@ -8525,6 +8540,8 @@ class PlayerActivity : AppCompatActivity(), Player.Listener, GlassBackdrop.Host 
         private val WARM_MIMES = listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264, MimeTypes.VIDEO_DOLBY_VISION, MimeTypes.VIDEO_AV1,
             MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_AAC)
         @Volatile private var decodersWarmed = false
+        /** The last look at the TV's sound, for the next film's screen until its own is in (see lookAtSound). */
+        @Volatile private var soundTaken: ((Format) -> Boolean)? = null
         /** The drawing cache is trimmed at most this often while a film plays (see GraphicsTrim). */
         const val GRAPHICS_TRIM_GAP_MS = 30_000L
         /** A wait to load this soon after a jump is the jump's. */

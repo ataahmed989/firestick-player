@@ -235,7 +235,8 @@ class SportsFeedTest {
         ask()
         assertEquals(listOf(listOf("a", "b") to false), heard)
         ask()
-        assertEquals(1, asked.size)
+        // Once, with the list of teams its sides' colours come from.
+        assertEquals(listOf("basketball/nba/teams/1/schedule", "basketball/nba/teams?limit=1000"), asked)
         now += 7 * 3600_000L
         heard.clear()
         answer = { throw IOException() }
@@ -259,8 +260,37 @@ class SportsFeedTest {
         var got: List<Game>? = null
         feed().schedule(League.PREMIER_LEAGUE, Team("soccer:1", "Club")) { games, _ -> got = games }
         settle()
-        assertEquals(listOf("soccer/all/teams/1/schedule", "soccer/all/teams/1/schedule?fixture=true"), asked)
+        assertEquals(listOf("soccer/all/teams/1/schedule", "soccer/all/teams/1/schedule?fixture=true"), asked.take(2))
         assertEquals(listOf("a", "b"), got!!.map { it.id })
+    }
+
+    @Test
+    fun aSeasonsColorsAreFromItsCompetitionsTeams() {
+        val season = """{"events":[${event("a", "2026-12-20T16:00Z", "post", 9)},${event("b", "2027-01-20T16:00Z")}]}"""
+        var list = """{"sports":[{"leagues":[{"teams":[{"team":{"id":"1","displayName":"Home Team","color":"860038","alternateColor":"bc945c"}}]}]}]}"""
+        answer = { url -> if ("schedule" in url) season else list.ifEmpty { throw IOException() } }
+        val feed = feed()
+        var got: List<Game> = emptyList()
+        fun ask(id: String) { asked.clear(); feed.schedule(League.NBA, Team("nba:$id", "Home Team")) { games, _ -> got = games!! }; settle() }
+        ask("1")
+        assertEquals(listOf(0xFF860038.toInt() to 0xFFBC945C.toInt(), 0 to 0), got[0].let { g -> listOf(g.home, g.away).map { it.color to it.other } })
+        // Another team's season: the list is good for days.
+        ask("2")
+        assertEquals(listOf("basketball/nba/teams/2/schedule"), asked)
+        assertEquals(0xFF860038.toInt(), got[1].home.color)
+        // Kept with its colours.
+        ask("2")
+        assertEquals(0, asked.size)
+        assertEquals(0xFF860038.toInt(), got[1].home.color)
+        // No list to be had: the season shows without, and is asked for again soon.
+        now += 8 * 24 * 3600_000L
+        list = ""
+        ask("2")
+        assertEquals(2, asked.size)
+        assertEquals(listOf("a", "b") to 0, got.map { it.id } to got[1].home.color)
+        now += 11 * 60_000L
+        ask("2")
+        assertEquals(2, asked.size)
     }
 
     @Test
@@ -269,7 +299,7 @@ class SportsFeedTest {
         val games = listOf(
             Game("1", League.MENS_TENNIS, 5, Game.State.LIVE, Side("3", "Á Player", "Á. P", logo = "l", score = "1", rank = 2, sets = sets, serving = true), Side.UNKNOWN,
                 timed = false, mark = Game.Mark.SUSPENDED, detail = "d", note = "Open", round = "Final", venue = "Court", networks = listOf("A", "B")),
-            Game("2", League.NFL, 6, Game.State.OVER, Side("1", "A", "a", "AA", "Place", null, "3", true, 0, "1-2"), Side("2", "B"), week = 3, cup = "Cup"),
+            Game("2", League.NFL, 6, Game.State.OVER, Side("1", "A", "a", "AA", "Place", null, "3", true, 0, "1-2", color = 0xFF000000.toInt(), other = 0xFF860038.toInt()), Side("2", "B"), week = 3, cup = "Cup", neutral = true),
         )
         assertEquals(games, GameJson.games(GameJson.ofGames(games)))
         val week = Espn.Week(2, 17, 1, 2)
@@ -281,7 +311,7 @@ class SportsFeedTest {
         assertEquals(read.board.days, back.board.days)
         assertEquals(read.board.weeks, back.board.weeks)
         assertEquals(week, back.board.week)
-        val teams = listOf(Team("nba:5", "Cleveland Cavaliers", "Cavaliers", "CLE", "x"), Team("atp:1", "One"))
+        val teams = listOf(Team("nba:5", "Cleveland Cavaliers", "Cavaliers", "CLE", "x", 0xFF860038.toInt(), 0xFFBC945C.toInt()), Team("atp:1", "One"))
         assertEquals(teams, GameJson.teams(GameJson.ofTeams(teams)))
     }
 
