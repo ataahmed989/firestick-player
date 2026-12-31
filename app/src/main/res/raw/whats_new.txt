@@ -1,3 +1,10 @@
+Games in team colors, and on Home
+- Games show in their two teams' colors: on Sports' banner and cards, and on the pages of games and teams.
+- Home has a new row, Live & Upcoming, with the games of the sports you chose in Sports. Those on now come first.
+- Settings › Rows › Home has its choices: all your sports or only your teams, and live games only.
+- The first film after opening FirePlayer no longer drops to a simpler sound track while the TV changes its refresh rate.
+- A playlist update that breaks off halfway no longer replaces your channels with part of the list.
+---
 Sports and channel groups
 - New Sports page: scores, schedules and results of 17 competitions, with the teams and players you follow first.
 - Choose a game to see which of your channels may show it. Nothing plays until you choose one.
