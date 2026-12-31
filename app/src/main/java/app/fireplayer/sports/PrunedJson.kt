@@ -23,13 +23,14 @@ class PrunedJson(
 
     /**
      * The names of the fields kept, found by hash so a name that isn't kept is never made into a String. Of a list in
-     * [firstOnly] only the first entry is kept.
+     * [firstOnly] only the first entry is kept. [every]: all of them are kept, whatever they're called.
      */
-    class Fields(vararg names: String, internal val firstOnly: Set<String> = emptySet()) {
+    class Fields(vararg names: String, internal val firstOnly: Set<String> = emptySet(), private val every: Boolean = false) {
         private val sorted = names.distinct().sortedBy { it.hashCode() }
         private val hashes = IntArray(sorted.size) { sorted[it].hashCode() }
 
         internal fun find(hash: Int, text: StringBuilder): String? {
+            if (every) return text.toString()
             var i = hashes.binarySearch(hash)
             if (i < 0) return null
             while (i > 0 && hashes[i - 1] == hash) i--
