@@ -6,22 +6,29 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
 import android.text.TextUtils
-import android.view.View
+import android.widget.FrameLayout
+import app.fireplayer.shell.TextStyle
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.GameWords
 import app.fireplayer.sports.Side
+import app.fireplayer.ui.InfoPods
+import app.fireplayer.vod.ui.HeaderName
 import app.fireplayer.vod.ui.VodSizes
 
 /**
- * The scoreboard over the rows: the game chosen in them, larger, or what a team's, player's or competition's page is
- * of; at the right, faint, its sport's line drawing. It stays where it is while the rows move under it. With the live
- * picture in the corner its words end beside the picture and the drawing gives way ([room]).
+ * The banner over the rows: the game chosen in them, or what a team's, player's or competition's page is of. It stays
+ * where it is while the rows move under it, over the page's art in the two sides' colours ([TeamArt]).
  *
- * One view that draws itself: a new choice or a new score is a redraw, nothing is fetched or laid out for it but the
- * crests, which the cards have already.
+ * A game has it as a title has the film pages': who plays, in the title's box, its facts in pods and a line under them;
+ * at the right its two crests with the score between ([pair]). Beside the live picture in the corner there's no room
+ * for those: a scoreboard of two lines then, its words ending beside the picture ([room]), as a tennis match's always
+ * is. A team or competition has its crest and name.
+ *
+ * It draws itself: a new choice or a new score is a redraw, and nothing is fetched for it but the crests, which the
+ * cards have already; once the choice has stood a moment the two are read larger ([settle]).
  */
 @SuppressLint("ViewConstructor")
-class SportsHero(context: Context, private val look: SportsLook) : View(context) {
+class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(context) {
 
     private val p = look.paints
     private val t = p.t
@@ -29,20 +36,34 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
     private val long = p.text(SportsSizes.HERO_LONG)
     private val score = p.text(SportsSizes.HERO_SCORE).apply { textAlign = Paint.Align.RIGHT }
     private val state = p.text(SportsSizes.HERO_STATE)
-    private val facts = p.text(VodSizes.FACTS)
+    private val facts = p.text(SportsSizes.HERO_FACTS)
+    private val liveWord = p.text(SportsSizes.HERO_LIVE)
+    private val heading = p.text(VodSizes.HEADER_TITLE)
+    private val headingLong = p.text(VodSizes.HEADER_TITLE_LONG)
+    private val who = p.text(SportsSizes.PAIR_NAME).apply { textAlign = Paint.Align.CENTER }
+    private val record = p.text(SportsSizes.HERO_FACTS).apply { textAlign = Paint.Align.CENTER }
+    private val result = p.text(SportsSizes.PAIR_SCORE)
+    private val between = p.text(SportsSizes.PAIR_BETWEEN).apply { textAlign = Paint.Align.CENTER }
     private val tile = SportsIcon(context)
     private val ground = SportsIcon(context)
     private val one = Crest(this)
     private val two = Crest(this)
+    private val bigOne = Crest(this, Crests.BIG_PX)
+    private val bigTwo = Crest(this, Crests.BIG_PX)
+    private val pods = InfoPods(context, t, VodSizes.HEADER_PODS, solid = true)
 
-    private var item: Item? = null
+    var item: Item? = null
+        private set
     private var live = false
+    /** The game is shown as the film pages show a title, its crests at the right. */
+    private var pair = false
+    private var title: List<String> = emptyList()
     /** Its name is written smaller, to be whole. */
     private var small = false
     private val lines = arrayOfNulls<CharSequence>(5)
     private var scoreX = 0f
 
-    /** Where its words end, dp from its left edge; narrower with the picture in the corner, which hides the drawing. */
+    /** Where its words end, dp from its left edge; narrower with the picture in the corner. */
     var room = SportsSizes.HERO_W
         set(v) {
             if (field == v) return
@@ -50,24 +71,36 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
             fit()
             invalidate()
         }
-    var art = true
+
+    /** No live picture stands at its right. */
+    var wide = true
         set(v) {
             if (field == v) return
             field = v
-            invalidate()
+            show(item)
         }
 
     /** Room its buttons take at the bottom, on a page that has some. */
     var buttons = false
 
+    init {
+        setWillNotDraw(false)
+        pods.visibility = INVISIBLE
+        addView(pods, LayoutParams(t.dp(SportsSizes.PAIR_ROOM), t.dp(VodSizes.HEADER_PODS_H)).apply { topMargin = t.dp(PODS_TOP) })
+    }
+
     /** Shows [item] (null: nothing). */
     fun show(item: Item?) {
         this.item = item
         live = item is Item.OfGame && look.live(item.game)
+        pair = wide && item is Item.OfGame && !item.game.league.tennis
         when (item) {
             is Item.OfGame -> {
-                one.bind(item.game.first.logo, item.game.first.short)
-                two.bind(item.game.second.logo, item.game.second.short)
+                val g = item.game
+                one.bind(g.first.logo, g.first.short, colored = pair)
+                two.bind(g.second.logo, g.second.short, colored = pair)
+                bigOne.bind(g.first.logo.takeIf { pair }, g.first.short, colored = true)
+                bigTwo.bind(g.second.logo.takeIf { pair }, g.second.short, colored = true)
             }
             is Item.OfEntry -> {
                 one.bind(item.entry.team?.logo, item.entry.name)
@@ -78,16 +111,27 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
                 two.release()
             }
         }
+        if (!pair) {
+            bigOne.release()
+            bigTwo.release()
+        }
         fit()
+        pods.visibility = if (pair) VISIBLE else INVISIBLE
         pictures(true)
-        contentDescription = lines.filterNotNull().joinToString(", ")
+        contentDescription = (title + lines.filterNotNull()).joinToString(", ")
         invalidate()
+    }
+
+    /** The viewer has stayed on what it shows: its two crests come sharp. */
+    fun settle() {
+        if (!pair) return
+        bigOne.load()
+        bigTwo.load()
     }
 
     fun pictures(on: Boolean) {
         if (!on) {
-            one.release()
-            two.release()
+            for (c in listOf(one, two, bigOne, bigTwo)) c.release()
         } else when (item) {
             is Item.OfGame -> { one.load(); two.load() }
             is Item.OfEntry -> one.load()
@@ -95,26 +139,19 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
         }
     }
 
+    fun applyLook() {
+        pods.applyLook()
+        invalidate()
+    }
+
     private fun cut(text: String, paint: TextPaint, room: Float): CharSequence = TextUtils.ellipsize(text, paint, room.coerceAtLeast(1f), TextUtils.TruncateAt.END)
 
     private fun fit() {
         lines.fill(null)
+        title = emptyList()
         val w = t.dpf(room)
         when (val it = item) {
-            is Item.OfGame -> {
-                val g = it.game
-                val from = t.dpf(SportsSizes.HERO_CREST + GAP)
-                val need = maxOf(scoreW(g, g.first), scoreW(g, g.second))
-                val names = w - from - if (need > 0) need + t.dpf(SCORE_GAP) else 0f
-                lines[0] = cut(GameWords.side(g.first), name, names)
-                lines[1] = cut(GameWords.side(g.second), name, names)
-                // The scores stand one under the other, just after the longer name.
-                scoreX = from + maxOf(widthOf(name, lines[0]), widthOf(name, lines[1])) + t.dpf(SCORE_GAP) + need
-                val before = if (live) t.dpf(DOT + DOT_GAP) + state.measureText(SportsCard.LIVE) + t.dpf(DOT_GAP) else 0f
-                lines[2] = cut(look.state(g), state, w - before)
-                lines[3] = cut(GameWords.of(g), facts, w - before - widthOf(state, lines[2]) - t.dpf(STATE_GAP))
-                lines[4] = cut(GameWords.join(g.venue, g.networks.take(NETWORKS).joinToString(", ")), facts, w)
-            }
+            is Item.OfGame -> if (pair) fitPair(it.game) else fitLines(it.game, w)
             is Item.OfEntry -> {
                 val beside = w - t.dpf(SportsSizes.HERO_TILE + GAP * 2)
                 val said = it.entry.team?.name ?: it.entry.name
@@ -132,6 +169,37 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
         }
     }
 
+    private fun fitPair(g: Game) {
+        val w = t.dpf(SportsSizes.PAIR_ROOM)
+        val said = GameWords.title(g)
+        small = heading.measureText(said) > w
+        val paint = if (small) headingLong else heading
+        title = HeaderName.lines(said, w, if (small) VodSizes.HEADER_TITLE_LINES else 1) { paint.measureText(it) }
+        val week = if (g.week > 0 && g.note.isEmpty()) "Week ${g.week}" else ""
+        val said2 = listOf(look.state(g), g.competition, g.note, week).filter { it.isNotEmpty() }.map { InfoPods.Fact(it) }
+        pods.set((if (live) listOf(InfoPods.Fact(SportsCard.LIVE, live = true)) else emptyList()) + said2)
+        val each = t.dpf(SportsSizes.PAIR_TWO - SportsSizes.PAIR_ONE - PAIR_NAME_GAP)
+        lines[0] = cut(GameWords.side(g.first), who, each)
+        lines[1] = cut(GameWords.side(g.second), who, each)
+        lines[4] = cut(GameWords.join(g.venue, on(g)), facts, w)
+    }
+
+    private fun on(g: Game) = if (g.over) "" else g.networks.take(NETWORKS).joinToString(", ")
+
+    private fun fitLines(g: Game, w: Float) {
+        val from = t.dpf(SportsSizes.HERO_CREST + GAP)
+        val need = maxOf(scoreW(g, g.first), scoreW(g, g.second))
+        val names = w - from - if (need > 0) need + t.dpf(SCORE_GAP) else 0f
+        lines[0] = cut(GameWords.side(g.first), name, names)
+        lines[1] = cut(GameWords.side(g.second), name, names)
+        // The scores stand one under the other, just after the longer name.
+        scoreX = from + maxOf(widthOf(name, lines[0]), widthOf(name, lines[1])) + t.dpf(SCORE_GAP) + need
+        val before = if (live) p.liveW(t.dpf(PILL_PAD), liveWord) + t.dpf(LIVE_GAP) else 0f
+        lines[2] = cut(look.state(g), state, w - before)
+        lines[3] = cut(GameWords.of(g), facts, w - before - widthOf(state, lines[2]) - t.dpf(STATE_GAP))
+        lines[4] = cut(GameWords.join(g.venue, on(g)), facts, w)
+    }
+
     private fun widthOf(paint: TextPaint, s: CharSequence?): Float = if (s == null) 0f else paint.measureText(s, 0, s.length)
 
     private fun scoreW(g: Game, s: Side): Float = when {
@@ -143,7 +211,7 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
 
     override fun onDraw(canvas: Canvas) {
         when (val it = item) {
-            is Item.OfGame -> drawGame(canvas, it.game)
+            is Item.OfGame -> if (pair) drawPair(canvas, it.game) else drawLines(canvas, it.game)
             is Item.OfEntry -> {
                 val size = t.dpf(SportsSizes.HERO_TILE)
                 val y = t.dpf(TILE_TOP)
@@ -175,17 +243,33 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
         under?.let { canvas.drawText(it, 0, it.length, x, middle(facts, nameY + half + t.dpf(UNDER)), facts) }
     }
 
-    private fun drawGame(canvas: Canvas, g: Game) {
-        ground(canvas, g.league.sport.icon())
-        var x = 0f
-        val top = t.dpf(LINE_STATE)
-        if (live) {
-            val r = t.dpf(DOT) / 2f
-            canvas.drawCircle(r, top, r, p.dot)
-            x = 2 * r + t.dpf(DOT_GAP)
-            canvas.drawText(SportsCard.LIVE, x, middle(state, top), state)
-            x += state.measureText(SportsCard.LIVE) + t.dpf(DOT_GAP)
+    /** Who plays, where the film pages' banner has a title; the two crests at the right. */
+    private fun drawPair(canvas: Canvas, g: Game) {
+        val paint = if (small) headingLong else heading
+        val line = paint.textSize * TextStyle.LINE
+        var y = t.dpf(VodSizes.HEADER_TOP + VodSizes.HEADER_TITLE_H) - paint.descent() - (title.size - 1) * line
+        for (s in title) {
+            canvas.drawText(s, 0f, y, paint)
+            y += line
         }
+        lines[4]?.let { canvas.drawText(it, 0, it.length, 0f, middle(facts, t.dpf(PAIR_FACTS)), facts) }
+        crest(canvas, g, g.first, if (bigOne.here) bigOne else one, lines[0], t.dpf(SportsSizes.PAIR_ONE))
+        crest(canvas, g, g.second, if (bigTwo.here) bigTwo else two, lines[1], t.dpf(SportsSizes.PAIR_TWO))
+        p.middle(canvas, g, GameWords.between(g), t.dpf((SportsSizes.PAIR_ONE + SportsSizes.PAIR_TWO) / 2f), t.dpf(SportsSizes.PAIR_Y), t.dpf(PAIR_GAP), result, between)
+    }
+
+    private fun crest(canvas: Canvas, g: Game, s: Side, crest: Crest, words: CharSequence?, x: Float) {
+        val size = t.dpf(SportsSizes.PAIR_CREST)
+        crest.draw(canvas, x - size / 2f, t.dpf(SportsSizes.PAIR_Y) - size / 2f, size, p)
+        who.alpha = if (SportsPaints.lost(g, s)) SportsPaints.LOST else 255
+        words?.let { canvas.drawText(it, 0, it.length, x, middle(who, t.dpf(PAIR_NAME)), who) }
+        if (s.record.isNotEmpty()) canvas.drawText(s.record, x, middle(record, t.dpf(PAIR_RECORD)), record)
+    }
+
+    private fun drawLines(canvas: Canvas, g: Game) {
+        ground(canvas, g.league.sport.icon())
+        val top = t.dpf(LINE_STATE)
+        var x = if (live) p.live(canvas, 0f, top, t.dpf(VodSizes.HEADER_PODS_H), t.dpf(PILL_PAD), liveWord) + t.dpf(LIVE_GAP) else 0f
         lines[2]?.let {
             canvas.drawText(it, 0, it.length, x, middle(state, top), state)
             if (it.isNotEmpty()) x += widthOf(state, it) + t.dpf(STATE_GAP)
@@ -199,7 +283,7 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
 
     private fun side(canvas: Canvas, g: Game, s: Side, crest: Crest, words: CharSequence?, y: Float, size: Float) {
         crest.draw(canvas, 0f, y - size / 2f, size, p)
-        val a = if (g.over && !s.winner && (g.first.winner || g.second.winner)) SportsPaints.LOST else 255
+        val a = if (SportsPaints.lost(g, s)) SportsPaints.LOST else 255
         name.alpha = a
         score.alpha = a
         words?.let { canvas.drawText(it, 0, it.length, size + t.dpf(GAP), middle(name, y), name) }
@@ -211,7 +295,7 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
 
     /** The sport's drawing, large and faint at the right. */
     private fun ground(canvas: Canvas, id: Int) {
-        if (!art) return
+        if (!wide) return
         val size = minOf(t.dpf(SportsSizes.HERO_ART), height.toFloat())
         ground.draw(canvas, id, width - t.dpf(VodSizes.RIGHT_MARGIN + ART_IN) - size, (height - size) / 2f, size, t.text, ART_ALPHA)
     }
@@ -222,13 +306,21 @@ class SportsHero(context: Context, private val look: SportsLook) : View(context)
         private const val LINE_ONE = 58f
         private const val LINE_TWO = 102f
         private const val LINE_FACTS = 142f
-        private const val DOT = 9f
-        private const val DOT_GAP = 7f
+        private const val PILL_PAD = 9f
+        private const val LIVE_GAP = 8f
         private const val STATE_GAP = 12f
         private const val SCORE_GAP = 26f
         private const val SET_W = 26f
         private const val BALL = 14f
         private const val NETWORKS = 3
+        private const val PODS_TOP = VodSizes.HEADER_TOP + VodSizes.HEADER_TITLE_H + VodSizes.HEADER_FACTS_GAP
+        private const val PAIR_FACTS = PODS_TOP + VodSizes.HEADER_PODS_H + VodSizes.HEADER_STORY_GAP + 10f
+        /** Under a crest. */
+        private const val PAIR_NAME = SportsSizes.PAIR_Y + SportsSizes.PAIR_CREST / 2 + 17f
+        private const val PAIR_RECORD = PAIR_NAME + 18f
+        private const val PAIR_NAME_GAP = 20f
+        /** From the middle to a score. */
+        private const val PAIR_GAP = 14f
         private const val TILE_TOP = 14f
         private const val SUBJECT_UP = 20f
         private const val NAME_UP = 13f

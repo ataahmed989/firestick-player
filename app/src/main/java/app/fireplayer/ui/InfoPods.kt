@@ -26,7 +26,7 @@ import kotlin.math.max
  * corners): in the glass look Rail, cards & header's glass (the rail's colour layer, [Glass.railShade]) with the glass
  * hairline round it, in the classic look the dark translucent matte with its light hairline, the classic buttons'
  * resting surface (colors.xml's matte_fill and matte_rim). The parental rating ([Fact.badge]) is the details window's
- * badge ([DetailsLook]): no fill, its outline, its words bold. A rating's star is a small drawing in the words' own
+ * badge ([DetailsLook]): no fill, its outline, its words bold. "LIVE" ([Fact.live]) is bold white words on red. A rating's star is a small drawing in the words' own
  * colour: the star character isn't in the app's font, and the one the TV draws in its place comes in colour. Not
  * focusable.
  *
@@ -59,9 +59,10 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
 
     /**
      * One pod's words; [star]: a rating, its number after a small star ("★ 7.2" in a plain facts line); [badge]: the
-     * parental rating ("TV-14"), drawn as the details window's badge. A plain line reads a badge as any fact.
+     * parental rating ("TV-14"), drawn as the details window's badge. A plain line reads a badge as any fact. [live]: a
+     * game that's on now.
      */
-    data class Fact(val text: String, val star: Boolean = false, val badge: Boolean = false) {
+    data class Fact(val text: String, val star: Boolean = false, val badge: Boolean = false, val live: Boolean = false) {
         /** As a plain facts line writes it. */
         val line: String get() = if (star) "$STAR $text" else text
 
@@ -109,6 +110,7 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
         strokeWidth = max(1f, t.dpf(BADGE_RIM_DP))
         color = BADGE_RIM
     }
+    private val live = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIVE_RED }
     private val matteFill = ContextCompat.getColor(context, if (solid) R.color.matte_solid else R.color.matte_fill)
     private val matteRim = ContextCompat.getColor(context, R.color.matte_rim)
     private val cornerPx = t.dpf(spec.corner)
@@ -154,7 +156,7 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
         podX = FloatArray(n)
         for (i in 0 until n) {
             val f = facts[i]
-            val words = (if (f.badge) badgePaint else paint).measureText(f.text)
+            val words = (if (f.badge || f.live) badgePaint else paint).measureText(f.text)
             val star = if (f.star) starPx.toFloat() else 0f
             contentW[i] = words + if (f.star) star + starGapPx else 0f
             podW[i] = ceil(InfoPodsFit.podWidth(words, padPx, star, starGapPx))
@@ -210,7 +212,7 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
         rim.color = if (glass) GlassStyle.HAIRLINE else matteRim
         for (i in 0 until shown) {
             val f = facts[i]
-            drawPod(canvas, podX[i], podW[i], if (f.badge) null else fill, if (f.badge) badgeRim else rim)
+            drawPod(canvas, podX[i], podW[i], if (f.live) live else if (f.badge) null else fill, if (f.live) null else if (f.badge) badgeRim else rim)
             // What's in the pod is centred in it: the star, then the words.
             var x = podX[i] + (podW[i] - contentW[i]) / 2f
             if (f.star) {
@@ -220,16 +222,18 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
                 canvas.restore()
                 x += starPx + starGapPx
             }
-            canvas.drawText(f.text, x, baseline, if (f.badge) badgePaint else paint)
+            canvas.drawText(f.text, x, baseline, if (f.badge || f.live) badgePaint else paint)
         }
     }
 
     /**
-     * One pod's box at [x], [w] wide: its [surface] (none for a badge) and its [outline], the outline inside its edge.
+     * One pod's box at [x], [w] wide: its [surface] (none for a badge) and its [outline] (none for LIVE), the outline
+     * inside its edge.
      */
-    private fun drawPod(canvas: Canvas, x: Float, w: Float, surface: Paint?, outline: Paint) {
+    private fun drawPod(canvas: Canvas, x: Float, w: Float, surface: Paint?, outline: Paint?) {
         box.set(x, podTop.toFloat(), x + w, (podTop + podH).toFloat())
         if (surface != null && surface.alpha > 0) canvas.drawRoundRect(box, cornerPx, cornerPx, surface)
+        if (outline == null) return
         val half = outline.strokeWidth / 2f
         box.inset(half, half)
         val r = (cornerPx - half).coerceAtLeast(0f)
@@ -240,6 +244,8 @@ class InfoPods(context: Context, private val t: Tokens, private val spec: Spec, 
         /** The parental rating's outline: the details window's badge's colour and width ([DetailsLook]). */
         const val BADGE_RIM = DetailsLook.BADGE_STROKE
         const val BADGE_RIM_DP = DetailsLook.BADGE_STROKE_DP
+        /** Behind a game's "LIVE". */
+        const val LIVE_RED = 0xFFE5383B.toInt()
     }
 }
 

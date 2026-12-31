@@ -65,4 +65,14 @@ class GameWordsTest {
         assertEquals("FA Cup", GameWords.of(game("2027-01-01T00:30Z", league = League.PREMIER_LEAGUE).copy(cup = "FA Cup")))
         assertEquals("4 Duke", GameWords.side(Side("150", "Duke Blue Devils", "Duke", rank = 4)))
     }
+
+    @Test
+    fun whoIsAtHome() {
+        val g = game("2027-01-01T00:30Z")
+        assertEquals("Cavaliers at Lakers" to "@", GameWords.title(g) to GameWords.between(g))
+        // Nobody is on neutral ground, and soccer names the home side first anyway.
+        assertEquals("Cavaliers vs Lakers" to "vs", g.copy(neutral = true).let { GameWords.title(it) to GameWords.between(it) })
+        assertEquals("Lakers vs Cavaliers" to "vs", g.copy(league = League.PREMIER_LEAGUE).let { GameWords.title(it) to GameWords.between(it) })
+        assertEquals("Cavaliers vs Lakers" to "vs", g.copy(league = League.MENS_TENNIS).let { GameWords.title(it) to GameWords.between(it) })
+    }
 }

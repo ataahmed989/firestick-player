@@ -54,6 +54,20 @@ class EspnTest {
     }
 
     @Test
+    fun theSidesColorsAndWhetherOneIsAtHome() {
+        val sides = cavsLakers.replace("\"location\":\"Los Angeles\"", "\"location\":\"Los Angeles\",\"color\":\"552583\",\"alternateColor\":\"fdb927\"")
+            .replace("\"location\":\"Cleveland\"", "\"location\":\"Cleveland\",\"color\":\"000000\",\"alternateColor\":null")
+        fun game(inner: String) = board("""{"events":[${event("1", "2027-01-03T03:00Z", "pre", "STATUS_SCHEDULED", "x", sides, inner = inner)}]}""", League.NBA).games.single()
+        val g = game(""","neutralSite":true""")
+        assertEquals(0xFF552583.toInt() to 0xFFFDB927.toInt(), g.home.color to g.home.other)
+        // Black is a colour; none given is none.
+        assertEquals(0xFF000000.toInt() to 0, g.away.color to g.away.other)
+        assertTrue(g.neutral)
+        assertFalse(game(""","neutralSite":false""").neutral)
+        assertFalse(game("").neutral)
+    }
+
+    @Test
     fun noScoreBeforeTheStartNorWhenOneIsMissing() {
         val sides = { s: String -> team("13", "Los Angeles Lakers", "Lakers", "LAL", "home", s) + "," + team("5", "Cleveland Cavaliers", "Cavaliers", "CLE", "away", s) }
         val soon = board("""{"events":[${event("1", "2027-01-03T03:00Z", "pre", "STATUS_SCHEDULED", "1/2 - 10:00 PM EST", sides(""","score":"0""""))}]}""", League.NBA).games.single()
@@ -232,10 +246,10 @@ class EspnTest {
     @Test
     fun teamsAndPlayers() {
         val teams = Espn.readTeams(
-            read("""{"sports":[{"leagues":[{"teams":[{"team":{"id":"13","displayName":"Los Angeles Lakers","shortDisplayName":"Lakers","abbreviation":"LAL","logos":[{"href":"https://a.espncdn.com/i/lal.png"}]}},{"team":{"id":"","displayName":"Nobody"}},{"x":1}]}]}]}"""),
+            read("""{"sports":[{"leagues":[{"teams":[{"team":{"id":"13","displayName":"Los Angeles Lakers","shortDisplayName":"Lakers","abbreviation":"LAL","color":"552583","alternateColor":"fdb927","logos":[{"href":"https://a.espncdn.com/i/lal.png"}]}},{"team":{"id":"","displayName":"Nobody"}},{"x":1}]}]}]}"""),
             League.NBA,
         )
-        assertEquals(listOf(Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL", "https://a.espncdn.com/i/lal.png")), teams)
+        assertEquals(listOf(Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL", "https://a.espncdn.com/i/lal.png", 0xFF552583.toInt(), 0xFFFDB927.toInt())), teams)
         val players = Espn.readPlayers(
             read("""{"rankings":[{"name":"ATP","ranks":[{"current":1,"athlete":{"id":"7","displayName":"Ánd Player","shortname":"Á. Player","flag":"https://a.espncdn.com/i/x.png"}},{"current":2,"athlete":{"id":"7","displayName":"Ánd Player"}}]}]}"""),
             League.MENS_TENNIS,

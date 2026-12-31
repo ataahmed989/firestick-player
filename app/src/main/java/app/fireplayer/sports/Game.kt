@@ -26,6 +26,9 @@ data class Side(
     val sets: List<SetScore> = emptyList(),
     /** Whether it's known to be serving. */
     val serving: Boolean = false,
+    /** Its own colour, and its second, opaque; 0: not given ([TeamColors]). */
+    val color: Int = 0,
+    val other: Int = 0,
 ) {
     /** Who it will be is known. */
     val known: Boolean get() = id.isNotEmpty() && name.isNotEmpty() && !name.equals(TBD, ignoreCase = true)
@@ -64,6 +67,8 @@ data class Game(
     val networks: List<String> = emptyList(),
     /** The competition's own name when it's a game of one that isn't in [League] (a cup, on a club's page). */
     val cup: String = "",
+    /** Played on neither side's ground (a bowl, a cup's final). */
+    val neutral: Boolean = false,
 ) {
     enum class State { SOON, LIVE, OVER }
 
@@ -98,7 +103,15 @@ data class Team(
     val short: String = name,
     val abbr: String = "",
     val logo: String? = null,
+    /** As [Side.color] and [Side.other]. */
+    val color: Int = 0,
+    val other: Int = 0,
 ) {
     val space: String get() = key.substringBefore(':')
     val id: String get() = key.substringAfter(':')
+
+    companion object {
+        /** [s], a side of a game in [league], to follow or look at. */
+        fun of(league: League, s: Side) = Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.logo, s.color, s.other)
+    }
 }

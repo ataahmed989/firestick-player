@@ -55,7 +55,7 @@ object Espn {
         "curatedRank", "current", "status", "type", "name", "state", "shortDetail", "notes", "headline", "venue", "fullName",
         "broadcasts", "names", "media", "shortName", "week", "number", "season", "day", "groupings", "grouping", "round", "athlete",
         "shortname", "flag", "linescores", "value", "tiebreak", "possession", "serving", "league", "slug", "sports", "leagues", "teams",
-        "rankings", "ranks", "court", "calendar", "calendarIsWhitelist", "entries", "startDate", "endDate",
+        "rankings", "ranks", "court", "calendar", "calendarIsWhitelist", "entries", "startDate", "endDate", "color", "alternateColor", "neutralSite",
         firstOnly = setOf("logos", "records", "record", "notes"),
     )
 
@@ -119,7 +119,7 @@ object Espn {
 
     private fun team(t: JSONObject, league: League): Team? {
         val s = side(JSONObject().put("team", t), State.SOON)
-        return if (s.known) Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.logo) else null
+        return if (s.known) Team.of(league, s) else null
     }
 
     private fun game(e: JSONObject, league: League, week: Int, cup: String = ""): Game? {
@@ -143,7 +143,7 @@ object Espn {
             timed = e.optBoolean("timeValid", c.optBoolean("timeValid", true)) && !detail.equals(Side.TBD, ignoreCase = true),
             mark = mark, detail = detail,
             note = noteOf(c), venue = c.optJSONObject("venue")?.text("fullName").orEmpty(),
-            week = week, networks = networks(c), cup = cup,
+            week = week, networks = networks(c), cup = cup, neutral = c.optBoolean("neutralSite"),
         )
     }
 
@@ -160,6 +160,7 @@ object Espn {
             winner = s.optBoolean("winner"),
             rank = rankOf(s),
             record = (s.optJSONArray("records") ?: s.optJSONArray("record"))?.optJSONObject(0)?.let { r -> r.text("summary").ifEmpty { r.text("displayValue") } }.orEmpty(),
+            color = TeamColors.read(t.text("color")), other = TeamColors.read(t.text("alternateColor")),
         )
     }
 

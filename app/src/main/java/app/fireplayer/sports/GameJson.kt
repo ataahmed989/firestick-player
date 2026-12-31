@@ -41,6 +41,7 @@ internal object GameJson {
             if (!g.timed) put("untimed", true)
             text("detail", g.detail); text("note", g.note); text("round", g.round); text("venue", g.venue); text("cup", g.cup)
             if (g.week != 0) put("week", g.week)
+            if (g.neutral) put("neutral", true)
             if (g.networks.isNotEmpty()) put("on", JSONArray(g.networks))
         }
 
@@ -53,6 +54,7 @@ internal object GameJson {
             mark = Game.Mark.entries.firstOrNull { it.name == o.optString("mark") } ?: Game.Mark.NONE,
             detail = o.optString("detail"), note = o.optString("note"), round = o.optString("round"), venue = o.optString("venue"),
             week = o.optInt("week"), networks = if (on == null) emptyList() else List(on.length()) { on.optString(it) }, cup = o.optString("cup"),
+            neutral = o.optBoolean("neutral"),
         )
     }
 
@@ -62,6 +64,7 @@ internal object GameJson {
         if (s.winner) put("won", true)
         if (s.rank != 0) put("rank", s.rank)
         if (s.serving) put("serving", true)
+        color("color", s.color); color("other", s.other)
         // A set: games won, whether it was won (1 or 0), and the tiebreak's points when there was one.
         if (s.sets.isNotEmpty()) put("sets", JSONArray().also { a ->
             for (x in s.sets) a.put(JSONArray().put(x.games).put(if (x.won) 1 else 0).also { if (x.tiebreak != null) it.put(x.tiebreak) })
@@ -75,7 +78,7 @@ internal object GameJson {
             o.optString("id"), name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optString("place"),
             o.optString("logo").ifEmpty { null }, o.optString("score").ifEmpty { null }, o.optBoolean("won"), o.optInt("rank"), o.optString("record"),
             o.optJSONArray("sets").map { a: JSONArray -> SetScore(a.optInt(0), if (a.length() > 2) a.optInt(2) else null, a.optInt(1) == 1) },
-            o.optBoolean("serving"),
+            o.optBoolean("serving"), o.optInt("color"), o.optInt("other"),
         )
     }
 
@@ -84,6 +87,7 @@ internal object GameJson {
     fun of(t: Team): JSONObject = JSONObject().put("key", t.key).put("name", t.name).apply {
         if (t.short != t.name) put("short", t.short)
         text("abbr", t.abbr); text("logo", t.logo)
+        color("color", t.color); color("other", t.other)
     }
 
     fun teams(a: JSONArray?): List<Team> = a.map { o: JSONObject -> team(o) }
@@ -92,11 +96,15 @@ internal object GameJson {
         val key = o.optString("key")
         val name = o.optString("name")
         if (key.substringAfter(':', "").isEmpty() || name.isEmpty()) return null
-        return Team(key, name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optString("logo").ifEmpty { null })
+        return Team(key, name, o.optString("short").ifEmpty { name }, o.optString("abbr"), o.optString("logo").ifEmpty { null }, o.optInt("color"), o.optInt("other"))
     }
 
     private fun JSONObject.text(name: String, value: String?) {
         if (!value.isNullOrEmpty()) put(name, value)
+    }
+
+    private fun JSONObject.color(name: String, value: Int) {
+        if (value != 0) put(name, value)
     }
 
     /** What [make] makes of each entry of its kind; the others, and those it makes nothing of, are left out. */

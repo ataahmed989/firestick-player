@@ -13,20 +13,24 @@ import app.fireplayer.ui.ImageTarget
 /** Where a crest is read from and what stands in for one (pure, unit-tested). */
 object Crests {
     private const val HOST = "https://a.espncdn.com"
-    /** One size for all the pages, px: read and kept once however large it's shown. */
-    const val PX = 96
+    /** One size for all the cards, px: read and kept once however large it's shown. */
+    const val PX = 112
+    /** The banner's two. */
+    const val BIG_PX = 208
     /** What the keys of the pictures kept in memory say, for all of them to go at once ([ImageLoader.dropAll]). */
     const val KEY = "|crest"
+    /** Of one that never has a plate. */
+    const val BARE = "$KEY-bare"
 
     /**
      * [logo], one of the feed's pictures, at the size it's shown at and, where there is one, the version made for dark
      * grounds ([dark]). Any other address as it is.
      */
-    fun address(logo: String, dark: Boolean = true): String {
+    fun address(logo: String, dark: Boolean = true, px: Int = PX): String {
         val path = logo.substringAfter("://").substringAfter('/', "").substringBefore('?')
         if (!logo.substringAfter("://").startsWith("a.espncdn.com/i/")) return logo
         val shown = if (dark && hasDark(logo)) path.replace("/500/", "/500-dark/") else path
-        return "$HOST/combiner/i?img=/$shown&w=$PX&h=$PX"
+        return "$HOST/combiner/i?img=/$shown&w=$px&h=$px"
     }
 
     /** Flags are the same on any ground. */
@@ -43,16 +47,20 @@ object Crests {
 /**
  * A crest, a flag or a competition's sign in one of the pages' drawn views ([owner]): the feed's picture, its initials
  * until it has come or when there is none. A picture too dark for the pages comes on a light plate of its own, made
- * once as it's read. Main thread.
+ * once as it's read; on its side's own colour ([bind]) none does: it stands out from that. Read [px] large. Main thread.
  */
-class Crest(private val owner: View) : ImageTarget {
+class Crest(private val owner: View, private val px: Int = Crests.PX) : ImageTarget {
 
     private var logo: String? = null
+    private var plate = true
     private var plain = false
     private var name = ""
     private var letters = ""
     private var bitmap: Bitmap? = null
     private val at = RectF()
+
+    /** Its picture has come. */
+    val here: Boolean get() = bitmap != null
 
     override var imageKey: String? = null
         set(v) {
@@ -65,16 +73,17 @@ class Crest(private val owner: View) : ImageTarget {
             }
         }
 
-    /** Shows [logo]'s picture, or [name]'s initials. The picture is asked for by [load]. */
-    fun bind(logo: String?, name: String) {
+    /** Shows [logo]'s picture, or [name]'s initials. The picture is asked for by [load]. [colored]: on its side's colour. */
+    fun bind(logo: String?, name: String, colored: Boolean = false) {
         if (name != this.name) {
             this.name = name
             letters = Crests.initials(name)
             owner.invalidate()
         }
-        if (logo == this.logo) return
+        if (logo == this.logo && plate == !colored) return
         release()
         this.logo = logo
+        plate = !colored
         owner.invalidate()
     }
 
@@ -87,7 +96,8 @@ class Crest(private val owner: View) : ImageTarget {
     private fun ask() {
         val from = logo ?: return
         ImageLoader.load(
-            Crests.address(from, dark = !plain), this, Crests.PX, Crests.PX, Bitmap.Config.ARGB_8888, ::readable, Crests.KEY, fit = ImageLoader.Fit.INSIDE,
+            Crests.address(from, dark = !plain, px), this, px, px, Bitmap.Config.ARGB_8888,
+            if (plate) ::readable else ::smooth, if (plate) Crests.KEY else Crests.BARE, fit = ImageLoader.Fit.INSIDE,
         )
     }
 
@@ -129,7 +139,10 @@ class Crest(private val owner: View) : ImageTarget {
         const val ROUND = 0.24f
         const val INSET = 0.12f
 
-        /** [b] as the pages can show it: small copies of it stay smooth, and one of dark ink has a light plate. Image threads. */
+        /** Small copies of [b] stay smooth. Image threads. */
+        fun smooth(b: Bitmap): Bitmap = b.apply { setHasMipMap(true) }
+
+        /** [b] as a dark page can show it: one of dark ink has a light plate. Image threads. */
         fun readable(b: Bitmap): Bitmap {
             val n = b.width * b.height
             val px = IntArray(n)
@@ -148,8 +161,7 @@ class Crest(private val owner: View) : ImageTarget {
                 val h = b.height * s
                 c.drawBitmap(b, null, RectF((side - w) / 2f, (side - h) / 2f, (side + w) / 2f, (side + h) / 2f), p)
             }
-            out.setHasMipMap(true)
-            return out
+            return smooth(out)
         }
     }
 }
