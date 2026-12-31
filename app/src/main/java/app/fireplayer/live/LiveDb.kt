@@ -155,6 +155,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             for (t in listOf("channel", "channel_group", "group_pref", "favorite", "recent")) db.delete(t, "playlist_id = ?", arrayOf(id))
             if (hasRecentProfile(db)) db.delete(RECENT_PROFILE, "playlist_id = ?", arrayOf(id))
             if (hasStalker(db)) db.delete(STALKER_PORTAL, "playlist_id = ?", arrayOf(id))
+            if (hasSaved(db)) db.delete(SAVED_MEMBER, "playlist_id = ?", arrayOf(id))
             // Every generation of its listings (and an interrupted import's).
             db.delete("program", "source = ? OR source = ? OR (source >= ? AND source < ?)", arrayOf(id, id + STAGING, "$id@", "${id}A"))
             db.delete("epg_status", "source = ?", arrayOf(id))
@@ -567,6 +568,8 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             val favs = channels(GuideScope.Favorites(p.id), cancel)
             if (favs.size < 2) favs else FavoritesOrder.arrange(favs, groups(p.id))
         }
+        // One of the viewer's own groups, before any was ever changed: it has no channels yet.
+        if (scope is GuideScope.Saved && !hasSaved(readableDatabase)) return emptyList()
         val (sql, args) = when (scope) {
             GuideScope.AllPlaylists, GuideScope.AllFavorites -> error("handled above")
             is GuideScope.AllChannels ->
@@ -580,6 +583,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
                     "WHERE f.playlist_id = ? AND c.blocked = 0 ORDER BY f.added, c.position") to arrayOf(scope.playlistId)
             is GuideScope.Group ->
                 (CHANNEL_SELECT + "WHERE c.playlist_id = ? AND c.group_id = ? AND c.blocked = 0 ORDER BY c.position") to arrayOf(scope.playlistId, scope.groupId)
+            is GuideScope.Saved -> SAVED_CHANNELS to arrayOf(scope.id)
         }
         return readableDatabase.rawQuery(sql, args, cancel).wholeWindow().use { c -> channelsOf(c, cancel) }
     }
@@ -594,7 +598,7 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         val ids = when (scope) {
             GuideScope.AllPlaylists -> playlists().map { it.id }
             is GuideScope.AllChannels -> listOf(scope.playlistId)
-            GuideScope.AllFavorites, is GuideScope.Favorites, is GuideScope.Group -> return channels(scope)
+            GuideScope.AllFavorites, is GuideScope.Favorites, is GuideScope.Group, is GuideScope.Saved -> return channels(scope)
         }
         val db = readableDatabase
         if (around != null && around.playlistId in ids) {
@@ -654,6 +658,15 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
     fun channel(key: ChannelKey): Channel? =
         readableDatabase.rawQuery(CHANNEL_SELECT + "WHERE c.playlist_id = ? AND c.id = ?", arrayOf(key.playlistId, key.channelId))
             .use { c -> if (c.moveToFirst()) channelAt(c) else null }
+
+    /**
+     * [keys]' channels in their order (a short list: a lookup by key for each), those All channels would show: one no
+     * longer listed, blocked or in a hidden group is left out.
+     */
+    fun channels(keys: List<ChannelKey>): List<Channel> = keys.mapNotNull { key ->
+        readableDatabase.rawQuery(CHANNEL_SELECT + "WHERE c.playlist_id = ? AND c.id = ? AND $SHOWN", arrayOf(key.playlistId, key.channelId, key.playlistId))
+            .use { c -> if (c.moveToFirst()) channelAt(c) else null }
+    }
 
     /** A playlist's channel ids with the EPG ref each one's programmes are stored under (channels without one left out). */
     fun channelEpgRefs(playlistId: String): Map<String, String> =
@@ -800,6 +813,122 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
             .also { recentProfileMade = it }
     }
 
+    // ---- The viewer's own groups ([SavedGroup]; every profile's, as favorites are) -----------------------------------
+
+    /** The groups in the viewer's order; until one is changed, Sports alone ([SavedGroups.START]). */
+    fun savedGroups(): List<SavedGroup> {
+        val db = readableDatabase
+        if (!hasSaved(db)) return SavedGroups.START
+        return db.rawQuery("SELECT id, name FROM $SAVED_GROUP ORDER BY position, name", null).use { c ->
+            buildList { while (c.moveToNext()) add(SavedGroup(c.getString(0), c.getString(1))) }
+        }
+    }
+
+    /** Group [id]'s channels as stored, in its order: ones not listed just now too ([channels] gives those that are). */
+    fun savedMembers(id: String): List<ChannelKey> {
+        val db = readableDatabase
+        if (!hasSaved(db)) return emptyList()
+        return db.rawQuery("SELECT playlist_id, channel_id FROM $SAVED_MEMBER WHERE group_id = ? ORDER BY position", arrayOf(id)).use { c ->
+            buildList { while (c.moveToNext()) add(ChannelKey(c.getString(0), c.getString(1))) }
+        }
+    }
+
+    /** How many channels each group lists now, by group id. */
+    fun savedCounts(): Map<String, Int> {
+        val db = readableDatabase
+        if (!hasSaved(db)) return emptyMap()
+        return db.rawQuery(
+            "SELECT m.group_id, COUNT(*) FROM $SAVED_MEMBER m JOIN channel c ON c.playlist_id = m.playlist_id AND c.id = m.channel_id " +
+                "WHERE c.blocked = 0 GROUP BY m.group_id", null,
+        ).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
+    }
+
+    /** The ids of the groups [key] is in. */
+    fun savedGroupsOf(key: ChannelKey): Set<String> {
+        val db = readableDatabase
+        if (!hasSaved(db)) return emptySet()
+        return db.rawQuery("SELECT group_id FROM $SAVED_MEMBER WHERE playlist_id = ? AND channel_id = ?", arrayOf(key.playlistId, key.channelId)).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
+    }
+
+    /** Adds [group] after the others, or gives it its new name. */
+    fun saveGroup(group: SavedGroup) = changeSaved { db ->
+        val v = ContentValues().apply { put("name", group.name) }
+        if (db.update(SAVED_GROUP, v, "id = ?", arrayOf(group.id)) == 0) {
+            db.execSQL("INSERT INTO $SAVED_GROUP(id, name, position) SELECT ?, ?, COALESCE(MAX(position), -1) + 1 FROM $SAVED_GROUP", arrayOf(group.id, group.name))
+        }
+    }
+
+    /** Deletes group [id] and what it listed; the channels and their stars stay as they are. */
+    fun deleteGroup(id: String) = changeSaved { db ->
+        db.delete(SAVED_MEMBER, "group_id = ?", arrayOf(id))
+        db.delete(SAVED_GROUP, "id = ?", arrayOf(id))
+    }
+
+    /** The viewer's order for the groups (top first). */
+    fun setSavedOrder(ids: List<String>) = changeSaved { db ->
+        ids.forEachIndexed { i, id -> db.update(SAVED_GROUP, ContentValues().apply { put("position", i) }, "id = ?", arrayOf(id)) }
+    }
+
+    /** Group [id] lists [members], in that order. Nothing is stored for a group deleted meanwhile. */
+    fun setSavedMembers(id: String, members: List<ChannelKey>) = changeSaved { db ->
+        db.delete(SAVED_MEMBER, "group_id = ?", arrayOf(id))
+        // An older version deletes a playlist without knowing this table: what it left goes at the next change.
+        db.execSQL("DELETE FROM $SAVED_MEMBER WHERE playlist_id NOT IN (SELECT id FROM playlist)")
+        val there = db.rawQuery("SELECT 1 FROM $SAVED_GROUP WHERE id = ?", arrayOf(id)).use { it.moveToFirst() }
+        if (there) db.compileStatement(ADD_MEMBER).use { add ->
+            members.forEachIndexed { i, key ->
+                add.bindString(1, id); add.bindString(2, key.playlistId); add.bindString(3, key.channelId); add.bindLong(4, i.toLong())
+                add.executeInsert()
+            }
+        }
+    }
+
+    /** Puts [key] in group [id], after the others, or takes it out. */
+    fun setSavedMember(id: String, key: ChannelKey, member: Boolean) {
+        val now = savedMembers(id)
+        if (key in now == member) return
+        setSavedMembers(id, if (member) now + key else now - key)
+    }
+
+    /** One change to the groups, in one transaction; their tables are made with the first ([SavedGroups.START] stored). */
+    private fun changeSaved(change: (SQLiteDatabase) -> Unit) {
+        val db = writableDatabase
+        val made = hasSaved(db)
+        db.beginTransaction()
+        try {
+            if (!made) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS $SAVED_GROUP(id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL) WITHOUT ROWID")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS $SAVED_MEMBER(group_id TEXT NOT NULL, playlist_id TEXT NOT NULL, channel_id TEXT NOT NULL, " +
+                        "position INTEGER NOT NULL, PRIMARY KEY(group_id, playlist_id, channel_id)) WITHOUT ROWID",
+                )
+                SavedGroups.START.forEachIndexed { i, g ->
+                    db.execSQL("INSERT OR IGNORE INTO $SAVED_GROUP(id, name, position) VALUES (?, ?, ?)", arrayOf<Any>(g.id, g.name, i))
+                }
+            }
+            change(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            // Counted whether or not it was stored: a list on screen may show the change already ([setFavorite]).
+            listChanges.incrementAndGet()
+        }
+        savedMade = true
+    }
+
+    /** Whether the groups' tables are known to be there ([hasSaved]). */
+    @Volatile private var savedMade = false
+
+    /** Only "yes" is kept: a "no" looked up while the first change is being stored would hide the groups it made. */
+    private fun hasSaved(db: SQLiteDatabase): Boolean {
+        if (savedMade) return true
+        val there = db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(SAVED_MEMBER)).use { it.moveToFirst() }
+        if (there) savedMade = true
+        return there
+    }
+
     // ---- Stalker portal identity values ([StalkerExtra]) -----------------------------------------------------------
 
     /** Whether [STALKER_PORTAL] is there: null until made here or looked up ([hasStalker]). */
@@ -889,12 +1018,20 @@ class LiveDb private constructor(context: Context) : SQLiteOpenHelper(context, "
         private const val RECENT_PROFILE = "recent_profile"
         /** Stalker playlists' optional identity values ([StalkerExtra]); made on the first save of one, older versions never read it. */
         private const val STALKER_PORTAL = "stalker_portal"
+        /** The viewer's own groups and their channels ([SavedGroup]); made by the first change, older versions never read them. */
+        private const val SAVED_GROUP = "saved_group"
+        private const val SAVED_MEMBER = "saved_member"
+        private const val ADD_MEMBER = "INSERT OR IGNORE INTO $SAVED_MEMBER(group_id, playlist_id, channel_id, position) VALUES (?, ?, ?, ?)"
         private const val STAGING = "#new"
         private const val BATCH = 2_000
         private const val CHANNEL_COLS = "c.playlist_id, c.id, c.number, c.name, c.logo, c.group_id, c.url, c.epg_ref, c.archive_days, c.position"
         /** A channel with its star; each list adds what it holds and its order. */
         private const val CHANNEL_SELECT = "SELECT $CHANNEL_COLS, f.channel_id IS NOT NULL, c.blocked FROM channel c " +
             "LEFT JOIN favorite f ON f.playlist_id = c.playlist_id AND f.channel_id = c.id "
+        /** A saved group's channels, looked up by key from its members, as Favorites are from the stars. */
+        private const val SAVED_CHANNELS = "SELECT $CHANNEL_COLS, f.channel_id IS NOT NULL, c.blocked FROM $SAVED_MEMBER m " +
+            "CROSS JOIN channel c ON c.playlist_id = m.playlist_id AND c.id = m.channel_id " +
+            "LEFT JOIN favorite f ON f.playlist_id = c.playlist_id AND f.channel_id = c.id WHERE m.group_id = ? AND c.blocked = 0 ORDER BY m.position"
         /** What a playlist's All channels shows: not blocked, nor in a hidden group (Manage groups). Takes the playlist's id. */
         private const val SHOWN = "c.blocked = 0 AND (c.group_id IS NULL OR c.group_id NOT IN " +
             "(SELECT group_id FROM group_pref WHERE playlist_id = ? AND hidden = 1))"

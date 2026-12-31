@@ -111,10 +111,7 @@ class LiveSearch(private val db: LiveDb) {
         val withinArgs = clause?.second ?: emptyArray()
         val keep: (ChannelHit) -> Boolean =
             if (limit != null && clause == null) { h -> limit.allows(h.key.playlistId, h.groupId) } else { _ -> true }
-        val channels = if (names != null && limit == null) channelsIn(names, q, like, cancel) else read.rawQuery(
-            CHANNEL_SELECT + "WHERE c.name LIKE ? ESCAPE '\\' AND $VISIBLE$within ORDER BY p.position, c.position LIMIT $READ_CAP",
-            arrayOf(like) + withinArgs, cancel,
-        ).use { c -> buildList { while (c.moveToNext()) channelAt(c).let { if (keep(it)) add(it) } } }
+        val channels = if (names != null && limit == null) channelsIn(names, q, like, cancel) else named(like, within, withinArgs, keep, cancel)
         val orderedChannels = LiveSearchRules.orderChannels(channels, q) { it.name }.take(MAX_CHANNELS)
         if (orderedChannels.isNotEmpty()) early?.invoke(Result(query, orderedChannels, emptyList()))
         val t1 = android.os.SystemClock.elapsedRealtime()
@@ -159,6 +156,20 @@ class LiveSearch(private val db: LiveDb) {
             orderedChannels,
             LiveSearchRules.orderProgrammes(LiveSearchRules.distinct(programmes), q, now).take(MAX_PROGRAMMES),
         )
+    }
+
+    /** The channels whose name holds the words of [like], [within] the groups given, in the playlists' order. */
+    private fun named(like: String, within: String, withinArgs: Array<String>, keep: (ChannelHit) -> Boolean, cancel: CancellationSignal?): List<ChannelHit> =
+        db.readableDatabase.rawQuery(
+            CHANNEL_SELECT + "WHERE c.name LIKE ? ESCAPE '\\' AND $VISIBLE$within ORDER BY p.position, c.position LIMIT $READ_CAP",
+            arrayOf(like) + withinArgs, cancel,
+        ).use { c -> buildList { while (c.moveToNext()) channelAt(c).let { if (keep(it)) add(it) } } }
+
+    /** Channels alone by name, as [find] finds and orders them, [most] at most (Assign channels to group's search). */
+    fun channels(query: String, limit: LiveLimit?, most: Int): List<ChannelHit> {
+        if (query.isBlank()) return emptyList()
+        val found = named(LiveSearchRules.likePattern(query), "", emptyArray(), { h -> limit == null || limit.allows(h.key.playlistId, h.groupId) }, null)
+        return LiveSearchRules.orderChannels(found, query) { it.name }.take(most)
     }
 
     private fun channelAt(c: android.database.Cursor) = ChannelHit(

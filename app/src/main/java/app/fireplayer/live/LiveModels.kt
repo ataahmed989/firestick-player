@@ -130,6 +130,8 @@ sealed class GuideScope {
     data class AllChannels(val playlistId: String) : GuideScope()
     data class Favorites(val playlistId: String) : GuideScope()
     data class Group(val playlistId: String, val groupId: String) : GuideScope()
+    /** One of the viewer's own groups ([SavedGroup]), of any playlists' channels. */
+    data class Saved(val id: String) : GuideScope()
 
     /** A Favorites list: a playlist's own, or every playlist's. */
     val isFavorites: Boolean get() = this is Favorites || this == AllFavorites
@@ -141,6 +143,8 @@ sealed class GuideScope {
         is AllChannels -> "p|$playlistId"
         is Favorites -> "f|$playlistId"
         is Group -> "g|$playlistId|$groupId"
+        // As for "fav": an older FirePlayer opens on All playlists.
+        is Saved -> "s|$id"
     }
 
     companion object {
@@ -152,6 +156,7 @@ sealed class GuideScope {
             return when {
                 parts.size == 2 && parts[0] == "p" -> AllChannels(parts[1])
                 parts.size == 2 && parts[0] == "f" -> Favorites(parts[1])
+                parts.size == 2 && parts[0] == "s" -> Saved(parts[1])
                 parts.size == 3 && parts[0] == "g" -> Group(parts[1], parts[2])
                 else -> null
             }

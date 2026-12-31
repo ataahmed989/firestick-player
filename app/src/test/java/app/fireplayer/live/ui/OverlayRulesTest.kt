@@ -237,6 +237,7 @@ class OverlayRulesTest {
         assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.AllPlaylists))
         assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.AllChannels("p")))
         assertEquals(OverlayRules.NO_CHANNELS, OverlayRules.emptyText(GuideScope.Group("p", "g")))
+        assertEquals(OverlayRules.NO_SAVED, OverlayRules.emptyText(GuideScope.Saved("fam")))
     }
 
     @Test fun aListOpensOnTheWantedChannelElseTheFirst() {

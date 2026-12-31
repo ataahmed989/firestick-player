@@ -30,8 +30,11 @@ import app.fireplayer.data.KeyStore
 import app.fireplayer.data.Prefs
 import app.fireplayer.data.Settings
 import app.fireplayer.live.ChannelKey
+import app.fireplayer.live.GuideScope
 import app.fireplayer.live.LiveLimit
 import app.fireplayer.live.LiveSync
+import app.fireplayer.live.ui.GroupWindows
+import app.fireplayer.live.ui.LaunchList
 import app.fireplayer.live.ui.LivePage
 import app.fireplayer.live.ui.PipRules
 import app.fireplayer.live.ui.LivePicture
@@ -693,14 +696,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     /** Live TV search: the channel plays full screen ([at] null), or the guide shows it (a later programme). */
-    override fun openLiveResult(key: ChannelKey, at: Long?) {
+    override fun openLiveResult(key: ChannelKey, at: Long?, launch: LaunchList?, from: GuideScope?) {
         if (liveHidden()) return
         // Remembered first, so Live TV's start tunes this channel and not the one watched before.
         live.openChannel(key)
         showTab(NavRail.Tab.LIVE)
         rail.focusSelected()
         focusPage()
-        live.openFromSearch(key, full = at == null)
+        live.openFromSearch(key, full = at == null, launch, from)
     }
 
     /** Back from Live TV search's starting view. */
@@ -1745,6 +1748,18 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             stepForward(live.root)
             // Back where it was. A popup it came from is gone by now, and a row of the groups column may show another
             // group after the guide read its data again: then the page puts focus back on its current entry.
+            if (back != null && back.isShown && !isInside(back, live.sidebar)) back.requestFocus() else focusPage()
+        })
+    }
+
+    /** A window of the viewer's own groups, over Live TV or Search ([GroupWindows]); focus returns as for Assign favorites. */
+    override fun openGroups(ask: GroupWindows.Ask) {
+        if (panel.isOpen) panel.close()
+        val back = currentFocus
+        val page = live.root.takeIf { rail.selected == NavRail.Tab.LIVE }
+        page?.let { stepBack(it) }
+        liveSettings.openGroups(ask, onClose = {
+            page?.let { stepForward(it) }
             if (back != null && back.isShown && !isInside(back, live.sidebar)) back.requestFocus() else focusPage()
         })
     }

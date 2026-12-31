@@ -529,7 +529,8 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
 
     /**
      * A two-line row ([ListEntry.note]): the label, the note under it (smaller, faint, up to two lines), and the value
-     * on the right (up to two lines). The texts take the row's colours (white on the selected row). Returns the label.
+     * (up to two lines) and icon on the right. The texts take the row's colours (white on the selected row). Returns the
+     * label.
      */
     private fun fillTwoLines(row: LinearLayout, e: ListEntry): TextView {
         val label = rows.text(e.label)
@@ -558,6 +559,7 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
                     .apply { marginStart = rows.dp(Rows.VALUE_GAP_DP) }
             })
         }
+        e.icon?.let { row.addView(rows.icon(it, 15)) }
         return label
     }
 

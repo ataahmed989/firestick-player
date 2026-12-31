@@ -4,6 +4,7 @@ import app.fireplayer.live.ChannelGroup
 import app.fireplayer.live.GuideScope
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.PlaylistKind
+import app.fireplayer.live.SavedGroup
 import app.fireplayer.live.ui.GroupColumn.Item
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,5 +154,35 @@ class GroupColumnTest {
         assertEquals("Home", GroupColumn.header(both, emptyMap(), GuideScope.Group("p", "news")))
         // A playlist that's gone: the list's own name.
         assertEquals("All channels", GroupColumn.header(both, groups, GuideScope.AllChannels("gone")))
+    }
+
+    private val saved = listOf(SavedGroup(SavedGroup.SPORTS, "Sports"), SavedGroup("fam", "Family"))
+
+    @Test fun theViewersGroupsComeUnderFavoritesBeforeThePlaylists() {
+        val folds = GroupColumn.Folds().apply { open(GroupColumn.ALL_KEY) }
+        val items = GroupColumn.items(listOf(home), groups, folds, saved)
+        assertEquals(
+            listOf(
+                Item.Head(GroupColumn.ALL_KEY, "All playlists", true),
+                Item.Entry(GuideScope.AllFavorites, "Favorites"),
+                Item.Entry(GuideScope.Saved(SavedGroup.SPORTS), "Sports"),
+                Item.Entry(GuideScope.Saved("fam"), "Family"),
+                Item.Entry(GuideScope.AllPlaylists, "All channels"),
+                Item.Head(home, false),
+            ),
+            items,
+        )
+        // Folded with the heading, and in no playlist's part.
+        assertEquals(listOf("All playlists", "Home"), GroupColumn.items(listOf(home), groups, GroupColumn.Folds(), saved).map { GroupColumn.labelOf(it) })
+    }
+
+    @Test fun aSavedGroupIsUnderAllPlaylists() {
+        val fam = GuideScope.Saved("fam")
+        assertNull(GroupColumn.playlistOf(fam))
+        assertEquals(GroupColumn.ALL_KEY, GroupColumn.foldOf(fam))
+        assertTrue(GroupColumn.Folds().apply { starting(listOf(home, sports), fam) }.isOpen(GroupColumn.ALL_KEY))
+        assertEquals("All playlists · Family", GroupColumn.header(listOf(home), groups, fam, saved))
+        // Deleted meanwhile: the heading alone.
+        assertEquals("All playlists", GroupColumn.header(listOf(home), groups, GuideScope.Saved("gone"), saved))
     }
 }

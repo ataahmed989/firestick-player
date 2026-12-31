@@ -27,6 +27,7 @@ import app.fireplayer.live.LiveSearch
 import app.fireplayer.live.LiveSync
 import app.fireplayer.live.Playlist
 import app.fireplayer.live.Programme
+import app.fireplayer.live.SavedGroup
 import app.fireplayer.live.ScopeLists
 import app.fireplayer.playback.LiveSession
 import app.fireplayer.playback.PlayerHost
@@ -99,6 +100,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
         fun openAssignFavorites(playlistId: String, groupId: String?, channel: ChannelKey?)
         /** Manage groups over this page (a group's held window): [playlistId]'s groups, [groupId]'s row selected. */
         fun openManageGroups(playlistId: String, groupId: String?)
+        /** A window of the viewer's own groups over this page ([GroupWindows]). */
+        fun openGroups(ask: GroupWindows.Ask)
         /** The settings window on the right, where the full-screen extra row's windows open. */
         val sidePanel: SidePanel
         /** Display size or the screen dimmer changed: the full-screen picture is laid out and dimmed again. */
@@ -261,27 +264,35 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private val overlayIo = object : LiveOverlay.Io {
         override fun logo(url: String): Logo? = logos.get(url)
 
-        override fun groupOf(channel: Channel, then: (GuideScope, List<Channel>) -> Unit) {
+        override fun groupOf(channel: Channel, picking: Boolean, then: (GuideScope?, List<Channel>, String?) -> Unit) {
             val key = channel.key
+            val plays = player.currentKey == key.toString()
             // The playing channel's group as Channel ▲ / ▼ move through it, when it's read and still current.
-            val started = zapScope.takeIf { player.currentKey == key.toString() }
+            val started = zapScope.takeIf { plays }
+            // The list it was launched from comes before any group (never for a Multiview picture's pick).
+            val launch = launched.active.takeIf { plays && !picking }
             val zl = zapList
-            if (started != null && zl != null && zapLists == db.listChanges.get() && zl.holds(key)) {
-                then(started, zl)
+            if ((started != null || launch != null) && zl != null && zapLists == db.listChanges.get() && zl.holds(key)) {
+                then(started, zl, launch?.header)
                 return
             }
             val last = prefs.zapGroupOf(key)
             bg {
+                val launchList = launch?.let { launchChannels(it) }?.takeIf { it.holds(key) }
+                if (launchList != null) {
+                    main.post { if (!released) then(null, launchList, launch.header) }
+                    return@bg
+                }
                 for (s in ZapOrder.candidates(started, last, key.playlistId, channel.groupId)) {
                     val (list, _) = runCatching { listFor(s) }.getOrNull() ?: continue
                     if (!list.holds(key)) continue
-                    main.post { if (!released) then(s, list) }
+                    main.post { if (!released) then(s, list, null) }
                     return@bg
                 }
                 // Gone from its playlist meanwhile: the playlist's channels, without it.
                 val all = GuideScope.AllChannels(key.playlistId)
                 val list = runCatching { listFor(all).first }.getOrDefault(emptyList())
-                main.post { if (!released) then(all, list) }
+                main.post { if (!released) then(all, list, null) }
             }
         }
 
@@ -290,12 +301,14 @@ class LivePage(private val activity: Activity, private val host: Host) {
             main.post { if (!released) then(list) }
         }
 
-        // The guide's own read for its groups column ([reload]): every playlist, each one's shown groups in order.
-        override fun column(then: (List<Playlist>, Map<String, List<ChannelGroup>>) -> Unit) = bg {
+        // The guide's own read for its groups column ([reload]): every playlist, each one's shown groups in order, and
+        // the viewer's own.
+        override fun column(then: (List<Playlist>, Map<String, List<ChannelGroup>>, List<SavedGroup>) -> Unit) = bg {
             val pls = runCatching { db.playlists() }.getOrDefault(emptyList())
             val groups = runCatching { pls.associate { it.id to db.groups(it.id) } }.getOrDefault(emptyMap())
+            val own = runCatching { savedGroups() }.getOrDefault(emptyList())
             val (shownPls, shownGroups) = limit?.column(pls, groups) ?: (pls to groups)
-            main.post { if (!released) then(shownPls, shownGroups) }
+            main.post { if (!released) then(shownPls, shownGroups, own) }
         }
 
         override fun folds(): GroupColumn.Folds = sidebar.folds
@@ -361,6 +374,8 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private var playlists: List<Playlist> = emptyList()
     /** Group names by (playlist, group), for the details' "Playlist • Group" line. */
     private var groupNames: Map<Pair<String, String>, String> = emptyMap()
+    /** The viewer's own groups, as the column lists them. */
+    private var saved: List<SavedGroup> = emptyList()
     private var scope: GuideScope = prefs.scope ?: GuideScope.AllPlaylists
     /**
      * A kids profile's chosen groups ([LiveLimit]): the column, every list and every channel opened go by it. Null for
@@ -719,7 +734,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 }
             }
 
-            override fun onHold(scope: GuideScope.Group, name: String, row: View) = openGroupPopup(scope, name, row)
+            override fun onHold(scope: GuideScope, name: String, row: View) = openGroupPopup(scope, name, row)
         }
         controls.onHistoryPick = { key -> pickHistory(key) }
         controls.actions = object : LiveControls.Actions {
@@ -930,6 +945,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         overlay?.close(animate = false)
         ++motionSerial
         dropZap()
+        dropLaunch()
         fullScreen = false
         revealKey = 0
         shrinkPending = false
@@ -966,6 +982,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         popup.close(fade = false)
         backClosedPopup = false
         dropZap()
+        dropLaunch()
         // Every Multiview picture's stream, player and connection go too (the pictures come back with the screen).
         multiview.suspend()
         multiviewFrom = null
@@ -1050,12 +1067,14 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val allGroups = allPls.associate { it.id to db.groups(it.id) }
             // A kids profile's column: its chosen groups only (an unchosen scope is then not valid, so All playlists).
             val (pls, groups) = limit?.column(allPls, allGroups) ?: (allPls to allGroups)
+            val own = savedGroups()
             // A guide counts as loading until its first import was attempted (worked or not).
             val withGuide = db.epgStatuses().map { it.source }.toSet()
             val readMs = android.os.SystemClock.uptimeMillis() - t0
             main.post {
                 if (serial != reloadSerial || released) return@post
                 playlists = pls
+                saved = own
                 // A first guide import can take minutes on a big provider: until it lands, empty rows say so.
                 guide.loadingPlaylists = if (sync.busy) pls.map { it.id }.filter { it !in withGuide }.toSet() else emptySet()
                 val first = !loaded
@@ -1064,7 +1083,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
                 showEmpty(pls.isEmpty(), limited = pls.isEmpty() && allPls.isNotEmpty())
                 if (pls.isNotEmpty()) {
                     if (!scopeValid(scope, pls, groups)) scope = GuideScope.AllPlaylists
-                    sidebar.setData(pls, groups, scope)
+                    sidebar.setData(pls, groups, scope, own)
                     groupNames = groups.values.flatten().associate { (it.playlistId to it.id) to it.name }
                     sinceOpening(openGroupsAt)?.let { ms ->
                         Log.i(TAG, "Live TV: groups listed (${pls.size} playlists, ${groupNames.size} groups) $ms ms after opening (read $readMs ms)")
@@ -1093,7 +1112,20 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val written = db.listChanges.get()
         if (written == zapChecked) return@bg
         zapChecked = written
-        prefs.pruneZapGroups(db.playlists().associate { p -> p.id to db.allGroups(p.id).mapTo(HashSet()) { it.id } })
+        prefs.pruneZapGroups(
+            db.playlists().associate { p -> p.id to db.allGroups(p.id).mapTo(HashSet()) { it.id } },
+            db.savedGroups().mapTo(HashSet()) { it.id },
+        )
+    }
+
+    /**
+     * The viewer's own groups for the column. In a kids profile only those with a channel it may watch (a group's name
+     * alone would only say what else there is). Background thread.
+     */
+    private fun savedGroups(): List<SavedGroup> {
+        val all = db.savedGroups()
+        val l = limit ?: return all
+        return all.filter { g -> db.channels(GuideScope.Saved(g.id)).any(l::allows) }
     }
 
     private fun scopeValid(s: GuideScope, pls: List<Playlist>, groups: Map<String, List<ChannelGroup>>): Boolean = when (s) {
@@ -1101,6 +1133,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         is GuideScope.AllChannels -> pls.any { it.id == s.playlistId }
         is GuideScope.Favorites -> pls.any { it.id == s.playlistId }
         is GuideScope.Group -> groups[s.playlistId].orEmpty().any { it.id == s.groupId }
+        is GuideScope.Saved -> saved.any { it.id == s.id }
     }
 
     /**
@@ -1160,7 +1193,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (l == null) return db.channels(s, cancel)
         return when (s) {
             GuideScope.AllPlaylists -> error("listFor reads every playlist's by its parts")
-            GuideScope.AllFavorites, is GuideScope.Favorites -> db.channels(s, cancel).filter(l::allows)
+            GuideScope.AllFavorites, is GuideScope.Favorites, is GuideScope.Saved -> db.channels(s, cancel).filter(l::allows)
             is GuideScope.AllChannels -> {
                 val chosen = l.groupsOf(s.playlistId)
                 val shown = db.groups(s.playlistId).map { it.id }.filter { it in chosen }
@@ -1283,8 +1316,12 @@ class LivePage(private val activity: Activity, private val host: Host) {
         if (extend && (target == null || target == guide.focusedChannel()?.key)) guide.extendChannels(list, index)
         else guide.setChannels(list, target, reload, fade = !reload, index = index)
         if (list.isEmpty()) {
-            showDetailsEmpty(if (s.isFavorites) "No favorites yet. Add one with the Favorite button in full screen." else
-                if (sync.busy) "Updating the playlist…" else "No channels here.")
+            showDetailsEmpty(when {
+                s.isFavorites -> "No favorites yet. Add one with the Favorite button in full screen."
+                s is GuideScope.Saved -> "No channels in this group yet. Hold OK on a channel and choose Add to Group."
+                sync.busy -> "Updating the playlist…"
+                else -> "No channels here."
+            })
         }
         if ((enterGrid || pendingEnter) && list.isNotEmpty()) guide.requestFocus()
         pendingEnter = false
@@ -1641,8 +1678,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * From Live TV search (the tab shown just before, with [key] remembered through [openChannel]): [key] plays, then
      * full screen once its picture comes ([full]: a channel, or a programme on now), else the guide shows it focused
      * (a programme still to come). Waits for the picture at most 20 s; another channel, or leaving the tab, stops the wait.
+     * [launch]: the list it was chosen from, which full screen follows from there until the guide opens ([LaunchNav]:
+     * the one way in for Search's channels and a game's); [from]: the guide's list it was started from, if one.
      */
-    fun openFromSearch(key: ChannelKey, full: Boolean) {
+    fun openFromSearch(key: ChannelKey, full: Boolean, launch: LaunchList? = null, from: GuideScope? = null) {
         prefs.lastChannel = key
         if (!started) return
         bg {
@@ -1651,13 +1690,18 @@ class LivePage(private val activity: Activity, private val host: Host) {
             val pl = db.playlist(ch.playlistId) ?: return@bg
             main.post {
                 if (!started || released) return@post
-                if (player.currentKey != key.toString() && !tune(ch, pl, pressedAt = openedAtForTune())) return@post
+                if (player.currentKey != key.toString()) {
+                    if (!tune(ch, pl, pressedAt = openedAtForTune(), from = from)) return@post
+                } else if (from != null) noteZapGroup(ch, from)
                 if (!full) { focusPlaying(); return@post }
                 val until = android.os.SystemClock.uptimeMillis() + 20_000L
                 val wait = object : Runnable {
                     override fun run() {
                         if (!started || released || fullScreen || player.currentKey != key.toString()) return
-                        if (player.playingKey == key.toString()) toFull()
+                        if (player.playingKey == key.toString()) {
+                            if (launch != null) noteZapGroup(ch, null, launch)
+                            toFull()
+                        }
                         else if (android.os.SystemClock.uptimeMillis() < until) main.postDelayed(this, 150L)
                     }
                 }
@@ -1672,6 +1716,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * a channel playing, or kept to come back, that the new limit doesn't allow stops.
      */
     fun profileChanged() {
+        dropLaunch()
         val next = LiveLimit.of(Profiles.of(ctx).current())
         if (next == limit) return
         limit = next
@@ -1698,8 +1743,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
         } else {
             // The last profile's channels and groups don't show (nor can be picked) until the next start reads them.
             guide.setChannels(emptyList(), null)
-            sidebar.setData(emptyList(), emptyMap(), scope)
+            sidebar.setData(emptyList(), emptyMap(), scope, emptyList())
             groupNames = emptyMap()
+            saved = emptyList()
         }
     }
 
@@ -1828,12 +1874,14 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /**
      * Back to the guide from full screen. [toPlaying] (TV Guide): focus on the channel playing, on what's on now
-     * ([focusPlaying]); otherwise (Back) where the guide was, unless the channel changed in full screen.
+     * ([focusPlaying]); otherwise (Back) where the guide was, unless the channel changed in full screen. Either way a
+     * launch's list ends here, and the guide opens on the playing channel in its own provider's group.
      */
     fun toGuide(toPlaying: Boolean = false) {
         if (!fullScreen) return
         overlay?.close(animate = false)
         dropZap()
+        val launch = dropLaunch()
         fullScreen = false
         revealKey = 0
         controls.hideAll()
@@ -1856,8 +1904,9 @@ class LivePage(private val activity: Activity, private val host: Host) {
             if (rectOf(videoSlot) == null) shrinkPending = true else placeMini(SHRINK_MS)
         }
         // TV Guide: on the channel playing. Back (or the playing channel is in another list, which takes a moment to
-        // read): where the guide was, unless the channel changed in full screen: then to that channel.
-        if (!(toPlaying && focusPlaying())) {
+        // read): where the guide was, unless the channel changed in full screen: then to that channel (in the viewer's
+        // own group, when it was picked there).
+        if (!((toPlaying || launch || zappedInFull && zapScope is GuideScope.Saved) && focusPlaying(own = launch))) {
             val playing = ChannelKey.parse(player.currentKey)
             if (zappedInFull && playing != null) guide.focusChannel(playing)
             else focusBeforeFull?.let { k -> if (guide.focusedChannel()?.key != k) guide.focusChannel(k) }
@@ -1875,21 +1924,31 @@ class LivePage(private val activity: Activity, private val host: Host) {
      * there now. When the list the guide shows hasn't got it (a channel from Channel History, say), the guide shows its
      * group instead, else its playlist's All channels, with it focused there, once read; the groups column marks that
      * entry and stays as it was. A list the viewer asks for meanwhile wins (one asked for before this doesn't).
+     * A channel played from one of the viewer's own groups goes back to that one, whatever list the guide shows.
+     * [own]: its provider's group, whatever list the guide shows (a launch's list just ended).
      */
-    private fun focusPlaying(): Boolean {
+    private fun focusPlaying(own: Boolean = false): Boolean {
         val key = ChannelKey.parse(player.currentKey) ?: return false
-        if (guide.channelOf(key) != null) { guide.focusChannel(key); return true }
         val known = playingChannel?.takeIf { it.key == key }
         // The groups the column lists (a hidden group isn't one to show).
         val shown = groupNames.keys
+        val home = when {
+            own -> known?.let { ownGroup(it, shown) } ?: GuideScope.AllChannels(key.playlistId)
+            else -> zapScope as? GuideScope.Saved
+        }
+        if ((home == null || home == shownScope) && guide.channelOf(key) != null) {
+            guide.focusChannel(key)
+            // Channel ▲ / ▼ go on in the list the guide shows, once a launch's has ended.
+            if (own) { zapScope = home; zapList = guide.channelList(); zapLists = shownLists; zapReading = null; ++zapSerial }
+            return true
+        }
         val serial = loadSerial
         // The list Channel ▲ / ▼ moves through first (the one the channel was started from), so the guide shows the
         // same order the channel buttons follow; a hidden group isn't one to show.
         val zapIn = zapScope?.takeIf { it !is GuideScope.Group || (it.playlistId to it.groupId) in shown }
         bg {
             val ch = known ?: db.channel(key) ?: return@bg
-            val group = ch.groupId?.takeIf { (ch.playlistId to it) in shown }?.let { GuideScope.Group(ch.playlistId, it) }
-            for (s in listOfNotNull(zapIn, group, GuideScope.AllChannels(ch.playlistId)).distinct()) {
+            for (s in listOfNotNull(zapIn.takeIf { !own }, ownGroup(ch, shown), GuideScope.AllChannels(ch.playlistId)).distinct()) {
                 val (list, read) = listFor(s)
                 if (!list.holds(key)) continue
                 main.post {
@@ -1901,6 +1960,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
                     scope = s
                     prefs.scope = s
                     sidebar.select(s)
+                    if (own) { zapScope = s; ++zapSerial }
                     showChannels(s, list, read, key, enterGrid = false)
                     guide.focusChannel(key)
                 }
@@ -1909,6 +1969,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
         }
         return false
     }
+
+    /** [ch]'s group in its playlist, when it's one of the [shown] ones the column lists. */
+    private fun ownGroup(ch: Channel, shown: Set<Pair<String, String>>): GuideScope? =
+        ch.groupId?.takeIf { (ch.playlistId to it) in shown }?.let { GuideScope.Group(ch.playlistId, it) }
 
     private fun refreshControls() {
         // The channel a held key has reached is named at once, before it's opened ([zap]).
@@ -1970,11 +2034,44 @@ class LivePage(private val activity: Activity, private val host: Host) {
     private var zapQueued = 0
     private var zapSerial = 0
 
+    /** The list a channel was launched from (Search's channels, a game's), while full screen follows it. */
+    private val launched = LaunchNav()
+
+    /**
+     * The launch's list is over (the guide opens, Live TV or the profile is left, Multiview takes over); the playing
+     * channel's group is read again as for any other. True when there was one.
+     */
+    private fun dropLaunch(): Boolean {
+        if (!launched.clear()) return false
+        zapScope = null
+        zapList = null
+        zapQueued = 0
+        playingChannel?.takeIf { it.key.toString() == player.currentKey && playsHere }?.let { resolveZap(it, null) }
+        return true
+    }
+
+    /** [launch]'s channels in its order: those still there that this profile may watch. Background thread. */
+    private fun launchChannels(launch: LaunchList): List<Channel> {
+        val l = limit
+        return runCatching { db.channels(launch.keys) }.getOrDefault(emptyList()).filter { l == null || l.allows(it) }
+    }
+
     /**
      * [channel] plays, started from the guide's list [from] (null: from somewhere without a list). Its group is that
-     * list; else the one it was last played from; else its own group in its playlist.
+     * list; else the one it was last played from; else its own group in its playlist. With a launch's list ([launch],
+     * or the one it goes on in) that list is followed instead, and nothing is kept for the channel.
      */
-    private fun noteZapGroup(channel: Channel, from: GuideScope?) {
+    private fun noteZapGroup(channel: Channel, from: GuideScope?, launch: LaunchList? = null) {
+        val was = launched.active
+        launched.tuned(channel.key, launch, elsewhere = from != null)
+        launched.active?.let { now ->
+            // Moving within it: already read.
+            if (now === was && zapList?.holds(channel.key) == true) return
+            zapScope = null
+            zapList = null
+            resolveZap(channel, null)
+            return
+        }
         val list = zapList
         when {
             // Picked in the guide's list: that list is the group, already read.
@@ -1997,29 +2094,43 @@ class LivePage(private val activity: Activity, private val host: Host) {
         resolveZap(ch, zapScope)
     }
 
-    /** Reads [channel]'s group off the key path: the first of [ZapOrder.candidates] that still holds it. */
+    /**
+     * Reads [channel]'s group off the key path: the launch's list while there's one that still holds it, else the first
+     * of [ZapOrder.candidates] that does.
+     */
     private fun resolveZap(channel: Channel, from: GuideScope?) {
         val serial = ++zapSerial
         zapReading = channel.key
         val last = prefs.zapGroupOf(channel.key)
         val key = channel.key
+        val launch = launched.active
+        fun read(s: GuideScope?, list: List<Channel>, version: Int) = main.post {
+            if (serial != zapSerial || released) return@post
+            zapReading = null
+            zapScope = s
+            zapList = list
+            zapLists = version
+            if (s != null) {
+                // The launch's list lost the channel (its playlist changed): it's over.
+                launched.clear()
+                prefs.setZapGroupOf(key, s)
+            }
+            // Presses that came while it was read now act, from the channel playing.
+            val q = zapQueued
+            zapQueued = 0
+            if (q != 0 && playsHere && player.currentKey == key.toString()) zap(q)
+        }
         bg {
+            if (launch != null) {
+                val version = db.listChanges.get()
+                val list = launchChannels(launch)
+                if (list.holds(key)) { read(null, list, version); return@bg }
+            }
             for (s in ZapOrder.candidates(from, last, key.playlistId, channel.groupId)) {
                 // The guide's own copy when it has just read the same list.
-                val (list, read) = runCatching { listFor(s) }.getOrNull() ?: continue
+                val (list, version) = runCatching { listFor(s) }.getOrNull() ?: continue
                 if (!list.holds(key)) continue
-                main.post {
-                    if (serial != zapSerial || released) return@post
-                    zapReading = null
-                    zapScope = s
-                    zapList = list
-                    zapLists = read
-                    prefs.setZapGroupOf(key, s)
-                    // Presses that came while it was read now act, from the channel playing.
-                    val q = zapQueued
-                    zapQueued = 0
-                    if (q != 0 && playsHere && player.currentKey == key.toString()) zap(q)
-                }
+                read(s, list, version)
                 return@bg
             }
             main.post { if (serial == zapSerial) { zapReading = null; zapQueued = 0 } }
@@ -2045,7 +2156,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
         }
         val from = zapPending?.key ?: ChannelKey.parse(player.currentKey)
         val next = ZapOrder.next(list, from, delta) { it.key } ?: return
-        Log.i(TAG, "Live TV: channel ${if (delta > 0) "up" else "down"} to ${next.number} in ${zapScope?.javaClass?.simpleName ?: "the guide's list"} (${list.size} channels)")
+        Log.i(TAG, "Live TV: channel ${if (delta > 0) "up" else "down"} to ${next.number} in ${zapScope?.javaClass?.simpleName ?: launched.active?.source ?: "the guide's list"} (${list.size} channels)")
         main.removeCallbacks(tunePending)
         if (held) {
             zapPending = next
@@ -2287,7 +2398,10 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     // ---- Small windows (Center held) ------------------------------------------------------------------------------
 
-    /** Center held on [channel] in the guide: its star (selected), its full name and Assign favorites, beside its row. */
+    /**
+     * Center held on [channel] in the guide: its star (selected), its full name, Add to Group and the two windows that
+     * assign many channels at once, beside its row.
+     */
     private fun openChannelPopup(channel: Channel) {
         if (fullScreen || popup.isOpen) return
         val row = RectF()
@@ -2298,7 +2412,14 @@ class LivePage(private val activity: Activity, private val host: Host) {
         val area = inRoot(guide, RectF(0f, 0f, guide.width.toFloat(), guide.height.toFloat()))
         // The guide runs down to the screen's edge: the window keeps a margin from it.
         area.intersect(0f, 0f, root.width.toFloat(), root.height - gap.toFloat())
-        popup.open(channel.name, listOf(starButton(channel.favorite), HoldPopup.Button("Assign favorites", app.fireplayer.R.drawable.ic_playlist_add) { popupAssign() }), inRoot(guide, row), area)
+        popup.open(
+            channel.name,
+            listOf(starButton(channel.favorite)) + GroupWindows.channelButtons(
+                channel.key, channel.name, channel.groupId, favorites = { popupAssign() },
+                groups = { ask -> popup.close(fade = false); host.openGroups(ask) },
+            ),
+            inRoot(guide, row), area,
+        )
     }
 
     private fun starButton(favorite: Boolean) = HoldPopup.Button(
@@ -2327,18 +2448,41 @@ class LivePage(private val activity: Activity, private val host: Host) {
 
     /**
      * Center held on a group in the column: its full name, Move to top (selected) and Hide category, beside its row, and
-     * Manage groups under them.
+     * Manage groups under them. One of the viewer's own: Move to top and Assign channels, Manage group under them.
      */
-    private fun openGroupPopup(scope: GuideScope.Group, name: String, row: View) {
+    private fun openGroupPopup(scope: GuideScope, name: String, row: View) {
         if (fullScreen || popup.isOpen || row.width == 0) return
         popupFocusBack = { sidebar.focusScope(scope) }
         val m = gap.toFloat()
         val area = RectF(m, m, root.width - m, root.height - m)
-        popup.open(name, listOf(
-            HoldPopup.Button("Move to top", app.fireplayer.R.drawable.ic_move_top) { moveGroupToTop(scope) },
-            HoldPopup.Button("Hide category") { hideGroup(scope) },
-        ), inRoot(row, RectF(0f, 0f, row.width.toFloat(), row.height.toFloat())), area,
-            under = HoldPopup.Button("Manage groups", app.fireplayer.R.drawable.ic_settings) { popupManage(scope) })
+        val anchor = inRoot(row, RectF(0f, 0f, row.width.toFloat(), row.height.toFloat()))
+        when (scope) {
+            is GuideScope.Group -> popup.open(name, listOf(
+                HoldPopup.Button("Move to top", app.fireplayer.R.drawable.ic_move_top) { moveGroupToTop(scope) },
+                HoldPopup.Button("Hide category") { hideGroup(scope) },
+            ), anchor, area, under = HoldPopup.Button("Manage groups", app.fireplayer.R.drawable.ic_settings) { popupManage(scope) })
+            is GuideScope.Saved -> {
+                fun window(ask: GroupWindows.Ask) { popup.close(fade = false); host.openGroups(ask) }
+                popup.open(name, listOf(
+                    HoldPopup.Button("Move to top", app.fireplayer.R.drawable.ic_move_top) { moveSavedToTop(scope) },
+                    HoldPopup.Button("Assign channels", app.fireplayer.R.drawable.ic_playlist_add) { window(GroupWindows.Ask.Assign(null, null, null, into = scope.id)) },
+                ), anchor, area, under = HoldPopup.Button("Manage group", app.fireplayer.R.drawable.ic_settings) { window(GroupWindows.Ask.Manage(scope.id)) })
+            }
+            else -> Unit
+        }
+    }
+
+    /** Move to top on one of the viewer's own groups: first under Favorites, in the column at once; stored behind it. */
+    private fun moveSavedToTop(scope: GuideScope.Saved) {
+        val moved = sidebar.moveSavedToTop(scope.id)
+        popup.close()
+        if (!moved) return
+        saved = GroupEdits.toTop(saved, scope.id) { it.id }
+        writes.execute {
+            val stored = runCatching { db.setSavedOrder(GroupEdits.toTop(db.savedGroups().map { it.id }, scope.id)) }
+                .onFailure { Log.w(TAG, "Group order not stored: ${it.javaClass.simpleName}") }.isSuccess
+            main.post { if (!released) announce("", stored) }
+        }
     }
 
     /** Manage groups: the window gives way to Manage groups for the group's playlist, that group's row selected. */
@@ -2728,6 +2872,7 @@ class LivePage(private val activity: Activity, private val host: Host) {
     /** Multiview opens: the one live player stops (its connection is the first picture's now) and steps aside. */
     private fun enterMultiview() {
         dropZap()
+        dropLaunch()
         hideControlsNow()
         multiviewFrom = null
         player.stop()
@@ -2928,10 +3073,10 @@ class LivePrefs(context: Context) {
 
     /**
      * Forgets the lists [zapGroupOf] remembers that are gone ([ZapOrder.gone]; [groups]: every playlist's group ids,
-     * hidden ones too), so they don't pile up as playlists change. Any thread.
+     * hidden ones too; [saved]: the viewer's own groups' ids), so they don't pile up as playlists change. Any thread.
      */
-    fun pruneZapGroups(groups: Map<String, Set<String>>) = synchronized(zapLock) {
-        val gone = ZapOrder.gone(sp.all, groups)
+    fun pruneZapGroups(groups: Map<String, Set<String>>, saved: Set<String> = emptySet()) = synchronized(zapLock) {
+        val gone = ZapOrder.gone(sp.all, groups, saved)
         if (gone.isNotEmpty()) sp.edit().apply { gone.forEach { remove(it) } }.apply()
     }
 

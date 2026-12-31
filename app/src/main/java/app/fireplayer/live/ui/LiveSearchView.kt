@@ -57,6 +57,11 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     var onLeft: (() -> Unit)? = null
     /** OK on a channel, or on a programme on now: it plays full screen on Live TV. */
     var onPlay: ((ChannelKey) -> Unit)? = null
+    /**
+     * OK on a channel's tile, with the channels shown in their order and the words searched; [onPlay] unless it's set
+     * (Multiview's picker takes just the channel).
+     */
+    var onChannel: ((key: ChannelKey, found: List<ChannelKey>, words: String) -> Unit)? = null
     /** OK on a programme still to come: the guide on its channel ([at]: its start). */
     var onGuide: ((ChannelKey, Long) -> Unit)? = null
     /** OK held on a channel: its small window (full name, the guide's channel options). */
@@ -325,6 +330,11 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         return true
     }
 
+    private fun picked(key: ChannelKey) {
+        val withList = onChannel
+        if (withList == null) onPlay?.invoke(key) else withList(key, result?.channels.orEmpty().map { it.key }, query)
+    }
+
     private fun isOk(keyCode: Int) =
         keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
 
@@ -491,7 +501,7 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
         }
 
         private fun key(keyCode: Int, event: KeyEvent): Boolean {
-            if (isOk(keyCode)) return ok(event, { hit?.let { onPlay?.invoke(it.key) } }, { hit?.let { onHold?.invoke(it, plate) } })
+            if (isOk(keyCode)) return ok(event, { hit?.let { picked(it.key) } }, { hit?.let { onHold?.invoke(it, plate) } })
             if (event.action != KeyEvent.ACTION_DOWN) return keyCode in ARROWS
             val i = tiles.indexOf(this)
             when (keyCode) {

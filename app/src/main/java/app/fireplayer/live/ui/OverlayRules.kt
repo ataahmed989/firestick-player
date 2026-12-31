@@ -152,11 +152,13 @@ object OverlayRules {
 
     /**
      * What the channels column says when [scope] has no channels: a playlist's Favorites names that playlist, All
-     * playlists' Favorites covers every playlist, anything else has no channels.
+     * playlists' Favorites covers every playlist, one of the viewer's own groups is still empty, anything else has no
+     * channels.
      */
     fun emptyText(scope: GuideScope): String = when {
         scope == GuideScope.AllFavorites -> NO_FAVORITES_ANYWHERE
         scope.isFavorites -> NO_FAVORITES
+        scope is GuideScope.Saved -> NO_SAVED
         else -> NO_CHANNELS
     }
 
@@ -242,4 +244,5 @@ object OverlayRules {
     const val NO_CHANNELS = "No channels"
     const val NO_FAVORITES = "No favorites in this playlist"
     const val NO_FAVORITES_ANYWHERE = "No favorites in any playlist"
+    const val NO_SAVED = "No channels in this group yet"
 }

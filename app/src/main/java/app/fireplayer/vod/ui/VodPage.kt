@@ -19,8 +19,11 @@ import android.widget.LinearLayout
 import app.fireplayer.R
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.ChannelKey
+import app.fireplayer.live.GuideScope
 import app.fireplayer.live.LiveDb
 import app.fireplayer.live.LiveSearch
+import app.fireplayer.live.ui.GroupWindows
+import app.fireplayer.live.ui.LaunchList
 import app.fireplayer.live.ui.LiveSearchView
 import app.fireplayer.live.ui.HoldPopup
 import app.fireplayer.live.ui.PipRules
@@ -141,12 +144,18 @@ class VodPage(
          * shortcuts now (top first), and [show] whether the rail shows its shortcuts.
          */
         fun pinServices(pins: List<Service>, show: Boolean) {}
-        /** Live TV search: [key] plays full screen on Live TV ([at] null), or the guide shows it ([at]: a later programme's start). */
-        fun openLiveResult(key: ChannelKey, at: Long?) {}
+        /**
+         * [key] plays full screen on Live TV ([at] null), or the guide shows it ([at]: a later programme's start).
+         * [launch]: the channels it was chosen among, which full screen then follows (Live TV search's, a game's);
+         * [from]: the guide's list it was started from, if one.
+         */
+        fun openLiveResult(key: ChannelKey, at: Long?, launch: LaunchList? = null, from: GuideScope? = null) {}
         /** Back from Live TV search's starting view: the Live TV tab. */
         fun backToLive() {}
         /** Assign favorites on a channel's group, the channel selected (a channel's small window in Live TV search). */
         fun openAssignFavorites(playlistId: String, groupId: String?, channel: ChannelKey?) {}
+        /** A window of the viewer's own groups of channels ([GroupWindows]; the same small window). */
+        fun openGroups(ask: GroupWindows.Ask) {}
         /** OK on one of the live picture's buttons (Volume, Full screen, Close; [PipRules]). */
         fun pipButton(button: PipRules.Button) {}
         /** The live picture's box was laid out, covered or uncovered: the picture is put there again ([pipSpot]). */
@@ -575,7 +584,7 @@ class VodPage(
             topMargin = t.dp(VodSizes.CLOCK_PILL_TOP)
             rightMargin = t.dp(VodSizes.RIGHT_MARGIN)
         })
-        applyClockLook()
+        ClockLook.apply(clockPill, t)
 
         root.addView(titleHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -589,28 +598,6 @@ class VodPage(
         applyLook()
         if (service != null) ImageLoader.init(ctx)
         updateName()
-    }
-
-    /**
-     * The clock's pill: in the glass look the rail's glass over the picture behind it, as the banner's pods and buttons
-     * (Rail, cards & header's settings), and in the classic look the rail's solid fill with a light hairline.
-     */
-    private fun applyClockLook() {
-        if (Glass.on) {
-            val l = clockPill.paddingLeft
-            val tp = clockPill.paddingTop
-            val r = clockPill.paddingRight
-            val b = clockPill.paddingBottom
-            clockPill.background = Glass.drawable(ctx, Glass.Kind.CHIP)
-            clockPill.setPadding(l, tp, r, b)
-        } else {
-            // The classic look's solid matte with its hairline, as the banner's pods and buttons at rest.
-            clockPill.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = t.dpf(VodSizes.CLOCK_PILL_H / 2f)
-                setColor(androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_solid))
-                setStroke(app.fireplayer.ui.GlassStyle.hairlinePx(t.density).roundToInt(), androidx.core.content.ContextCompat.getColor(ctx, app.fireplayer.R.color.matte_rim))
-            }
-        }
     }
 
     /** The clock's pill shows unless a title page covers the page, or Search's live picture has the top right. */
@@ -809,7 +796,7 @@ class VodPage(
     /** The look changed: surfaces made again, cards redrawn. */
     fun applyLook() {
         header.applyLook()
-        applyClockLook()
+        ClockLook.apply(clockPill, t)
         window?.applyLook()
         pipBox?.applyLook()
         searchBar?.applyLook()
@@ -2316,6 +2303,11 @@ class VodPage(
             rememberSearch()
             host.openLiveResult(key, null)
         }
+        // A channel's tile: full screen goes on through the channels found, in their order.
+        v.onChannel = { key, found, words ->
+            rememberSearch()
+            host.openLiveResult(key, null, LaunchList.of(words, found, key, LaunchList.Source.SEARCH))
+        }
         v.onGuide = { key, at ->
             rememberSearch()
             host.openLiveResult(key, at)
@@ -2355,7 +2347,7 @@ class VodPage(
         searchBar?.focusBar()
     }
 
-    /** Search > Live TV: OK held on a channel: its full name, the guide's star and Assign favorites. */
+    /** Search > Live TV: OK held on a channel: its full name and what the guide's held window has. */
     private fun openChannelHold(hit: LiveSearch.ChannelHit, anchor: View) {
         val db = LiveDb.get(ctx)
         val star = HoldPopup.Button(
@@ -2370,11 +2362,18 @@ class VodPage(
             hold.close()
             showNotice(if (fav) "Added to Favorites" else "Removed from Favorites")
         }
-        val assign = HoldPopup.Button("Assign favorites", R.drawable.ic_playlist_add) {
-            hold.close(fade = false)
-            host.openAssignFavorites(hit.key.playlistId, hit.groupId, hit.key)
-        }
-        hold.open(hit.name, listOf(star, assign), anchor, anchor, hold.area(VodSizes.VIEWPORT_TOP), otherwise = { searchBar?.focusBar() })
+        val windows = GroupWindows.channelButtons(
+            hit.key, hit.name, hit.groupId,
+            favorites = {
+                hold.close(fade = false)
+                host.openAssignFavorites(hit.key.playlistId, hit.groupId, hit.key)
+            },
+            groups = { ask ->
+                hold.close(fade = false)
+                host.openGroups(ask)
+            },
+        )
+        hold.open(hit.name, listOf(star) + windows, anchor, anchor, hold.area(VodSizes.VIEWPORT_TOP), otherwise = { searchBar?.focusBar() })
     }
 
     /**

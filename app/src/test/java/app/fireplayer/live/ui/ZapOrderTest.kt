@@ -87,4 +87,13 @@ class ZapOrderTest {
         // A playlist without groups still has its own lists.
         assertEquals(emptyList<String>(), ZapOrder.gone(mapOf("zap_group:m/1" to "p|m", "zap_group:m/2" to "f|m"), mapOf("m" to emptySet())))
     }
+
+    @Test fun aSavedGroupIsRememberedUntilItsDeleted() {
+        val fam = GuideScope.Saved("fam")
+        assertEquals(listOf(fam, GuideScope.Group("p", "g"), GuideScope.AllChannels("p")), ZapOrder.candidates(null, fam, "p", "g"))
+        val stored = mapOf("zap_group:p/1" to "s|fam", "zap_group:p/2" to "s|old", "zap_group:q/1" to "s|fam")
+        val groups = mapOf("p" to emptySet<String>())
+        // The group is gone, or the channel's playlist is.
+        assertEquals(setOf("zap_group:p/2", "zap_group:q/1"), ZapOrder.gone(stored, groups, setOf("fam")).toSet())
+    }
 }
