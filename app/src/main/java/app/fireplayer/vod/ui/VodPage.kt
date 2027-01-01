@@ -2476,8 +2476,19 @@ class VodPage(
     /** Search: a game found here was opened: its words and results wait as they are for Back ([takeFocus]). */
     private var searchKept = false
 
-    fun keepSearch() {
+    /** The words in the bar: what [searchAgain] asks for should this page not keep them. */
+    fun keepSearch(): String {
         searchKept = search
+        return if (search) searchBar?.text.orEmpty() else ""
+    }
+
+    /** Search: Back from a game that [words] had found here, if they're gone: another search was opened since, or the page made anew. */
+    fun searchAgain(words: String) {
+        if (!search || searchKept) return
+        switchKind(SearchKind.LIVE)
+        if (words.isBlank()) return
+        searchBar?.setText(words)
+        searchKind(words)
     }
 
     /** Search: chosen anew, nothing is kept for Back any more. */

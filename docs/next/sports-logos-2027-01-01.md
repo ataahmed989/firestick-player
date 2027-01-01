@@ -81,6 +81,9 @@ show the same ones, in two sizes.
   list was redrawn (`LongList`).
 - A settings window with nothing to press was tinted by Android, with square corners.
 - Sports said "No games in the next days" behind the window where the first sports are being chosen.
+- Search chosen again from the page of a game that search had found: Back through both came to an empty films search,
+  and from there never to where the first one was opened. Now the first search is back with its words, on Live TV's
+  side, and then Live TV, or Sports, as it began (`SportsTrail.searched`, `VodPage.searchAgain`).
 
 ## 6. Tested
 
@@ -107,7 +110,14 @@ show the same ones, in two sizes.
   - sixteen kinds of PNG: gray, palettes, no transparency, 16 bits a color, interlaced, 3 x 3, 224 x 10, 1100 x 700;
   - the pack removed and another one sent while its logos were on screen, and a whole league's teams run through with
     the key held down, a live channel beside it;
-  - fonts and profile pictures from a phone, as before.
+  - fonts and profile pictures from a phone, as before;
+  - the game cards in both looks and both sizes, with logos and with letters, and with a live channel beside them: live,
+    final, to come, delayed, postponed, without a time, ranked college teams, long names and notes; tennis with one to
+    five sets, tiebreaks, seeds, long names, retired, walkover, a day and time, no time;
+  - Search from Home, Movies, My List, a service, Settings, Live TV, each part of Sports and the Menu button's window,
+    and Back from it;
+  - Settings with its Sports group: every row of its window, Back at each step, Simple and Advanced Mode, a profile made
+    a kids one and back.
 
 ## 7. What it costs
 
