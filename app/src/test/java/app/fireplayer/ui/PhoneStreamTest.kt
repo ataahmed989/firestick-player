@@ -126,6 +126,8 @@ class PhoneStreamTest {
         var bad = true
         val s = stream(received = { if (bad) throw Refused("That zip isn't a logo pack.") })
         assertEquals("Too large.", ask("POST /ready?size=20000000", s.key).body)
+        // The TV says so too, before anything was sent.
+        assertEquals("Too large.", until<Event.Failed>().words)
         val a = ask("POST /upload?name=a.zip", s.key, ByteArray(1000))
         assertEquals(400, a.code)
         assertEquals("That zip isn't a logo pack.", a.body)

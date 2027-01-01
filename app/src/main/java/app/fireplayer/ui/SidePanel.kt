@@ -1,6 +1,7 @@
 package app.fireplayer.ui
 
 import android.app.Activity
+import android.os.Build
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -81,6 +82,8 @@ class SidePanel(private val activity: Activity) {
 
     init {
         root.layoutParams = root.layoutParams.apply { this.width = normalWidth }
+        // A window with nothing to press holds the selection itself: that isn't shown on it.
+        if (Build.VERSION.SDK_INT >= 26) root.defaultFocusHighlightEnabled = false
         root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             if (now == null || !isOpen) return@addOnGlobalFocusChangeListener
             val rows = focusables()

@@ -194,7 +194,12 @@ class PhoneStream(
         used = now()
         when (at) {
             // Asked before a file is sent: an answer while it's on its way would never be read.
-            "/ready" -> param(head.path, "size").toLongOrNull()?.let(refuses)?.let { answer(400, it) } ?: answer(200, "ok")
+            "/ready" -> {
+                val no = param(head.path, "size").toLongOrNull()?.let(refuses) ?: return answer(200, "ok")
+                // Said on the TV too: it's there that room is made.
+                if (!closed && !taking.get()) on(Event.Failed(no))
+                answer(400, no)
+            }
             "/upload" ->
                 if (taking.compareAndSet(false, true)) take(input, param(head.path, "name"), size, ::answer) else answer(409, TAKEN)
             else -> answer(404, "")

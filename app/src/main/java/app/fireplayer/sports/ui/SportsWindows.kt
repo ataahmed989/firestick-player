@@ -318,10 +318,10 @@ class SportsWindows(
         val pack = logos.pack.size
         val own = logos.own.size
         if (pack > 0) row("Remove imported pack", many(pack)) {
-            remove("Remove the imported pack?", if (own > 0) "Remove, and keep the $own sent one at a time" else "Remove") { LogoStore.Index(own = it.own) }
+            remove("Remove the imported pack?" + if (own > 0) " Logos you sent one at a time stay." else "") { LogoStore.Index(own = it.own) }
         }
         if (own > 0) row("Remove logos sent one at a time", many(own)) {
-            remove("Remove the logos sent one at a time?", if (pack > 0) "Remove, and keep the pack's" else "Remove") { LogoStore.Index(pack = it.pack) }
+            remove("Remove the logos you sent one at a time?" + if (pack > 0) " The pack's stay." else "") { LogoStore.Index(pack = it.pack) }
         }
         message(if (logos.size == 0) "Teams are shown by their letters until you send their logos. Files stay on this TV. ${LogoPage.RIGHTS}" else LogoPage.RIGHTS)
     }
@@ -398,8 +398,8 @@ class SportsWindows(
         FireDialog.ask(activity, e.team?.name ?: e.name, listOf("Replace from phone" to send, "Remove logo" to { change { it.without(whose) } }), fromPanel = true)
     }
 
-    private fun remove(title: String, yes: String, change: (LogoStore.Index) -> LogoStore.Index) {
-        FireDialog.ask(activity, title, listOf(yes to { change(change) }, "Cancel" to {}), focus = 1, fromPanel = true)
+    private fun remove(question: String, change: (LogoStore.Index) -> LogoStore.Index) {
+        FireDialog.ask(activity, question, listOf("Remove" to { change(change) }, "Keep" to {}), focus = 1, fromPanel = true)
     }
 
     private fun change(change: (LogoStore.Index) -> LogoStore.Index) = LogoImport.change(activity, change) { index, why ->
