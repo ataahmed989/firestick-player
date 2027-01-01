@@ -1,6 +1,6 @@
-# The viewer's own team and league logos, and Sports' shortcut on the rail, 1 January 2027
+# Sports: the viewer's own logos, new game cards, its shortcut and its settings; Search's side. 1 January 2027
 
-Branch `claude/sports-logos-179875907630135`, from main after the 1.0.505 release. Not released.
+Branch `claude/sports-logos-179875907630135`, from main after the 1.0.505 release.
 
 ## 1. Sports' shortcut on the rail
 
@@ -13,7 +13,7 @@ Branch `claude/sports-logos-179875907630135`, from main after the 1.0.505 releas
 
 ## 2. Logos sent from a phone
 
-Sports › Settings › Team & League Logos › Import from phone; the same step ends the first visit's choosing, with Skip.
+Settings › Sports › Team & League Logos › Import from phone; the same step ends the first visit's choosing, with Skip.
 
 - **Which logo shows** (`LogoStore.Index.mark`): one the viewer sent for just that team or competition, else the
   imported pack's, else its letters. The feed's own pictures aren't shown any more: whether an app may show and keep
@@ -47,14 +47,42 @@ Sports › Settings › Team & League Logos › Import from phone; the same step
   priority. Nothing of it runs when the app starts: the list is read when the first team shows, in Sports or in Home's
   row of games.
 
-## 3. Put right on the way
+## 3. Game cards
+
+Two layouts (`GameFace`), worked out when a card is filled and only drawn then. Home's row, search and the Sports pages
+show the same ones, in two sizes.
+
+- **Two teams** (`TeamFace`): each on its own color. A dark line leans between them, with a darker fold of each color
+  along it. How the game stands hangs from the top in a tab; each score is beside its team's logo and the name under
+  both; a game to come has its start on a plate in the middle. A strip at the foot says what the game is part of and
+  where it's on. So no words cross the line between two colors any more, except on a dark ground of their own.
+- **A tennis match** (`MatchFace`): a scoreboard. The tournament and the round on top; the two players on the halves of
+  a court, the net between them; past its leaning end a column for each set, the one being played on a lighter ground,
+  the ball by whoever serves. At the foot how it stands and where it's on, or the court it's played on.
+- A name that's too long is written smaller, down to three quarters of its size, before it's cut. With four or five sets
+  the columns are narrower and leave out a tiebreak's points: the banner has them.
+- The two colors are one gradient in eight steps, as many as Android draws without making a picture for it. The shapes
+  are made when a card gets another game, never while drawing.
+
+## 4. Search and Settings
+
+- **Search opens on the side that fits the page it's chosen from,** on the rail and in a settings window alike
+  (`SearchRules.opensOn`): Live TV's from Live TV and from Sports, whose games it finds with their channels; films and
+  shows from any other page; from Search itself the side it's on. Back from Live TV's side goes to Live TV, or to Sports
+  as it was left.
+- **Settings › Sports** is a group of its own, on the Settings page and in the Menu button's list: what was a row under
+  Rows, and the window Sports' own button opens. Home's Live & Upcoming has its switch and choices there too (they stay
+  in Rows › Home). A kids profile has no Sports, so no group; the page is made again when that changes.
+- The window opens at once. It waited for the channel groups before, as long as a playlist's update was being written.
+
+## 5. Put right on the way
 
 - In a long list, such as a league's teams, the selection could be lost when a small window over it closed just as the
   list was redrawn (`LongList`).
 - A settings window with nothing to press was tinted by Android, with square corners.
 - Sports said "No games in the next days" behind the window where the first sports are being chosen.
 
-## 4. Tested
+## 6. Tested
 
 - **Unit tests:** 3,381 run, none failed, 22 skipped (3,326 in 1.0.505). New ones, all with made-up packs: whose logo
   is whose (names that several competitions share, ids that aren't ones), one picture for many, teams without one, a
@@ -81,7 +109,7 @@ Sports › Settings › Team & League Logos › Import from phone; the same step
     the key held down, a live channel beside it;
   - fonts and profile pictures from a phone, as before.
 
-## 5. What it costs
+## 7. What it costs
 
 On the simulated TV, this branch and 1.0.505 in turns, both shrunk as a release is and compiled the same way, with the
 same sports and the same made-up data. Its drawing is done by the processor and its speed swings by a quarter and more
@@ -103,7 +131,7 @@ from one minute to the next, so the times only say something side by side.
   much as before the pictures were made smaller, and the logos take 26 MB on the TV, not 60.
 - **The app** grows by 29 KB. No logo is in it.
 
-## 6. What stays open
+## 8. What stays open
 
 - **Not tried on a Fire TV.** How long it takes to check a full pack, and whether a live channel in the corner stays as
   smooth meanwhile, is to be measured there.

@@ -1,6 +1,6 @@
 # A logo pack for Sports
 
-Sports shows a team's or a competition's initials until the viewer sends logos from a phone: Sports › Settings ›
+Sports shows a team's or a competition's initials until the viewer sends logos from a phone: Settings › Sports ›
 Team & League Logos › Import from phone. This folder is a small example pack. Its four pictures are placeholders drawn
 for it, and its teams don't exist. No real logo belongs in this project, in the app or in its releases: **only upload
 logos you have permission to use.**
