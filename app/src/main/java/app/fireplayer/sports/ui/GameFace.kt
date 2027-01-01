@@ -9,7 +9,7 @@ import app.fireplayer.sports.Game
 import app.fireplayer.sports.GameWords
 import app.fireplayer.sports.Side
 import app.fireplayer.sports.TeamColors
-import kotlin.math.hypot
+import app.fireplayer.sports.ui.Rounded.rounded
 import kotlin.math.roundToInt
 
 /**
@@ -78,13 +78,6 @@ abstract class GameFace(protected val look: SportsLook) {
         private const val PILL_PAD = 6f
         private const val LIVE_GAP = 7f
 
-        /** From ([ax], [ay]) on to the corner ([bx], [by]) and round it, [r] from it each way, towards ([cx], [cy]). */
-        fun Path.round(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float, r: Float) {
-            val a = r / hypot(bx - ax, by - ay)
-            val c = r / hypot(cx - bx, cy - by)
-            lineTo(bx + (ax - bx) * a, by + (ay - by) * a)
-            quadTo(bx, by, bx + (cx - bx) * c, by + (cy - by) * c)
-        }
     }
 }
 
@@ -150,13 +143,7 @@ class TeamFace(look: SportsLook) : GameFace(look) {
         val x = w / 2f
         val h = p.at(TAB_H)
         val lean = h * SportsPaints.SLANT / 2f
-        val r = p.at(TAB_ROUND)
-        tab.rewind()
-        tab.moveTo(x - half - lean, 0f)
-        tab.lineTo(x + half + lean, 0f)
-        tab.round(x + half + lean, 0f, x + half - lean, h, x - half + lean, h, r)
-        tab.round(x + half - lean, h, x - half + lean, h, x - half - lean, 0f, r)
-        tab.close()
+        tab.rounded(p.at(TAB_ROUND), 2, x - half - lean, 0f, x + half + lean, 0f, x + half - lean, h, x - half + lean, h)
     }
 
     /** The plate in the middle, [half] its width each way, leaning as the line under it does. */
@@ -165,14 +152,7 @@ class TeamFace(look: SportsLook) : GameFace(look) {
         val y = p.at(CREST_Y)
         val h = p.at(PLATE_H) / 2f
         val lean = h * SportsPaints.SLANT
-        val r = p.at(PLATE_ROUND)
-        plate.rewind()
-        plate.moveTo(x, y - h)
-        plate.round(x, y - h, x + half + lean, y - h, x + half - lean, y + h, r)
-        plate.round(x + half + lean, y - h, x + half - lean, y + h, x - half - lean, y + h, r)
-        plate.round(x + half - lean, y + h, x - half - lean, y + h, x - half + lean, y - h, r)
-        plate.round(x - half - lean, y + h, x - half + lean, y - h, x, y - h, r)
-        plate.close()
+        plate.rounded(p.at(PLATE_ROUND), 0, x - half + lean, y - h, x + half + lean, y - h, x + half - lean, y + h, x - half - lean, y + h)
     }
 
     override fun draw(canvas: Canvas, g: Game, h: Float, one: Crest, two: Crest) {

@@ -62,7 +62,9 @@ show the same ones, in two sizes.
 - A name that's too long is written smaller, down to three quarters of its size, before it's cut. With four or five sets
   the columns are narrower and leave out a tiebreak's points: the banner has them.
 - The two colors are one gradient in eight steps, as many as Android draws without making a picture for it. The shapes
-  are made when a card gets another game, never while drawing.
+  are made when a card gets another game, never while drawing, and so that Android knows them for convex ones: it draws
+  any other by way of a picture, made again for every size while a card grows. The plate with the time was such a one on
+  a 1080p TV, for a rounding error along its leaning edges (`Rounded`).
 
 ## 4. Search and Settings
 
