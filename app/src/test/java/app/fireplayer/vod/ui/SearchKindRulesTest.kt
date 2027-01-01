@@ -81,6 +81,16 @@ class SearchKindRulesTest {
         assertNull(SearchRules.pillMove(SearchKind.VOD, KeyEvent.KEYCODE_DPAD_DOWN))
     }
 
+    // ---- Opening ----
+
+    @Test fun searchOpensOnTheSideOfThePageItsChosenFrom() {
+        assertEquals(SearchKind.LIVE, SearchRules.opensOn(live = true, sports = false))
+        // Games are found on Live TV's side.
+        assertEquals(SearchKind.LIVE, SearchRules.opensOn(live = false, sports = true))
+        // Home, Movies, TV Shows, My List, a service, Settings.
+        assertEquals(SearchKind.VOD, SearchRules.opensOn(live = false, sports = false))
+    }
+
     // ---- Back ----
 
     @Test fun backClearsResultsFirstThenLeaves() {

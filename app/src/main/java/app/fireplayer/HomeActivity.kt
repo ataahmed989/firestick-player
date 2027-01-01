@@ -78,6 +78,7 @@ import app.fireplayer.ui.SettingsCategory
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.vod.ui.SearchKind
+import app.fireplayer.vod.ui.SearchRules
 import app.fireplayer.update.Updater
 import app.fireplayer.vod.PlayHandoff
 import app.fireplayer.vod.PlayRequest
@@ -223,8 +224,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         liveSettings = LiveSettings(this, panel)
         // App settings' list opens Playlists & EPG and Live TV from here.
         settingsPanels.liveWindows = { liveSettings.openCategory(it) }
-        // The Search bubble (Search and App Settings; Live TV's settings window): Live TV search from Live TV.
-        settingsPanels.onSearch = { openSearch(if (rail.selected == NavRail.Tab.LIVE) SearchKind.LIVE else SearchKind.VOD) }
+        // The Search bubble (Search and App Settings; Live TV's settings window): as the rail's Search.
+        settingsPanels.onSearch = ::searchFromHere
         // Settings › Picture-in-picture switched off while the picture plays: it stops now; Recent channels changed:
         // Home, Movies and TV Shows are made again for it, where the viewer was (the picture plays on).
         settingsPanels.onPipChanged = {
@@ -270,10 +271,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
             when (val picked = railServices.getOrNull(NavRail.SERVICE_TABS.indexOf(tab))) {
                 is Service -> showService(picked)
                 Sports -> showSports()
-                null -> {
-                    if (tab == NavRail.Tab.SEARCH) vodPages.freshSearch()
-                    showTab(tab)
-                }
+                null -> if (tab == NavRail.Tab.SEARCH) searchFromHere() else showTab(tab)
             }
         }
         if (!ask) showRailServices()
@@ -694,11 +692,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         focusPage()
     }
 
-    /** Search opened from a settings window's Search bubble, in [kind], focus on its bar ([words] in it, if any); or from a [game]'s page. */
-    private fun openSearch(kind: SearchKind, words: String = "", game: Boolean = false) {
+    /** Search, on the side that fits the page in front ([SearchRules.opensOn]); from Sports, Back goes there again. */
+    private fun searchFromHere() = openSearch(SearchRules.opensOn(live = rail.selected == NavRail.Tab.LIVE, sports = sportsOn), sports = sportsOn)
+
+    /** Search opens anew, in [kind], focus on its bar ([words] in it, if any). [sports]: from Sports, which waits for Back ([leaveSearch]). */
+    private fun openSearch(kind: SearchKind, words: String = "", sports: Boolean = false) {
         if (panel.isOpen) panel.close()
         vodPages.freshSearch()
-        gameSearch = game
+        sportsSearch = sports
         showTab(NavRail.Tab.SEARCH)
         vodPages.current?.openSearch(kind, words)
     }
@@ -734,9 +735,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         live.openFromSearch(key, full = at == null, launch, from)
     }
 
-    /** Back from Live TV search's starting view: Live TV, or the game's page it was opened from, as it was left. */
+    /** Back from Live TV search's starting view: Live TV, or the page of Sports it was opened from, as it was left. */
     override fun leaveSearch() {
-        if (!gameSearch) return backToLive()
+        if (!sportsSearch) return backToLive()
         sportsOn = true
         showTab(tabOf(Sports))
         rail.focusSelected()
@@ -1482,10 +1483,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         focusPage()
     }
 
-    /** Live TV search was opened from a game's page ([searchChannels]): what's open on Sports waits for Back ([leaveSearch]). */
-    private var gameSearch = false
+    /** Search was opened from Sports (a game's page, with its words, or the rail): what's open there waits for Back ([leaveSearch]). */
+    private var sportsSearch = false
 
-    override fun searchChannels(words: String) = openSearch(SearchKind.LIVE, words, game = true)
+    override fun searchChannels(words: String) = openSearch(SearchKind.LIVE, words, sports = true)
 
     private fun sportsPage(): SportsPage = sports ?: SportsPage(this, this, sportsTrail).also {
         sports = it
@@ -1568,7 +1569,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (tab == NavRail.Tab.LIVE && liveHidden()) return showTab(NavRail.Tab.HOME)
         if (!tab.isService) sportsOn = false
         // A game that search found is a visit from it; anywhere else, the search is over.
-        if (tab != NavRail.Tab.SEARCH && !(sportsOn && sportsTrail.visiting)) gameSearch = false
+        if (tab != NavRail.Tab.SEARCH && !(sportsOn && sportsTrail.visiting)) sportsSearch = false
         // Live TV in front leaves no spare time (entering it is a busy edge, before its page shows).
         SpareRoom.liveTab(tab == NavRail.Tab.LIVE)
         val from = rail.selected
@@ -1593,8 +1594,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Search, Home, Movies, TV Shows or My List (the others hidden, their pictures let go), or Sports.
         if (!sportsOn) {
             sports?.hide()
-            // What was opened there closes, but for Live TV (a game's channel may be what plays there) and a game's own search.
-            if (tab != NavRail.Tab.LIVE && !gameSearch) sportsTrail.close()
+            // What was opened there closes, but for Live TV (a game's channel may be what plays there) and a search from there.
+            if (tab != NavRail.Tab.LIVE && !sportsSearch) sportsTrail.close()
         }
         vodPages.show(tab, service.takeIf { !sportsOn })
         if (sportsOn) sportsPage().show()
