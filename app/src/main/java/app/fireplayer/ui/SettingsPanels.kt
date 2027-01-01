@@ -822,6 +822,12 @@ class SettingsPanels(
         if (updateStatus == CHECKING) dim(row)
         // What the update installed brought, in a few plain lines (read from the app when opened).
         row(WHATS_NEW) { openSub(WHATS_NEW) { renderWhatsNew(this) } }
+        row(ABOUT) {
+            openSub(ABOUT) {
+                message("Version ${updater.installedName}")
+                toRead(this, RIGHTS)
+            }
+        }
         // The settings these windows leave out stay here (user: preserved, not removed).
         if (allSettings) {
             row(SettingsCategory.LIST_TITLE) { openSub(SettingsCategory.LIST_TITLE) { renderCategories(this) } }
@@ -834,18 +840,20 @@ class SettingsPanels(
         message("Version ${updater.installedName}")
         if (entry == null) return@with
         header(entry.heading, null)
-        // In the rows' words and size, one bullet line each, wrapped as long as they need: read, not chosen.
-        for (line in entry.lines) view(TextView(activity).apply {
-            text = "•  $line"
-            setTextColor(ContextCompat.getColor(activity, R.color.text))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = ResourcesCompat.getFont(activity, R.font.figtree_500)
-            setLineSpacing(2f * activity.resources.displayMetrics.density, 1f)
-            setPadding(dp(4), 0, dp(4), 0)
-        }, top = 4, bottom = 6)
+        for (line in entry.lines) toRead(this, "•  $line")
         scrollsWithArrows()
         scrollHint()
     }
+
+    /** [words] in the rows' size, wrapped as long as they need: read, not chosen. */
+    private fun toRead(panel: SidePanel, words: String) = panel.view(TextView(activity).apply {
+        text = words
+        setTextColor(ContextCompat.getColor(activity, R.color.text))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        typeface = ResourcesCompat.getFont(activity, R.font.figtree_500)
+        setLineSpacing(2f * activity.resources.displayMetrics.density, 1f)
+        setPadding(dp(4), 0, dp(4), 0)
+    }, top = 4, bottom = 6)
 
     /** Settings › Add-ons: the add-ons' links and statuses ([app.fireplayer.vod.ui.AddonsSettings]). */
     private fun addonsWindow(panel: SidePanel) {
@@ -1253,6 +1261,8 @@ class SettingsPanels(
         private const val CHECKING = "Checking…"
         /** App's row, beside Check for updates, and its window's title. */
         const val WHATS_NEW = "What's new"
+        private const val ABOUT = "About"
+        private const val RIGHTS = "Team and league names and logos belong to their respective owners. FirePlayer uses them for identification and is not affiliated with, sponsored by or endorsed by these organizations."
         private const val SAVED_HINT = "Saved · type a new one to replace it"
         private const val OPTIONAL_HINT = "Optional · more downloads a day"
         private const val TMDB_NOTICE = "This product uses the TMDB API but is not endorsed or certified by TMDB."

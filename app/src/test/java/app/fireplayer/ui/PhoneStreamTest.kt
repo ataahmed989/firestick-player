@@ -139,6 +139,20 @@ class PhoneStreamTest {
         assertEquals(1000L, into.length())
     }
 
+    /** A file nobody thought of: the phone hears that, the app goes on, and another may come. */
+    @Test fun aFileThatTripsTheReaderUpIsOnlyRefused() {
+        var bad = true
+        val s = stream(received = { if (bad) throw IndexOutOfBoundsException("41") })
+        val a = ask("POST /upload?name=a.zip", s.key, ByteArray(1000))
+        assertEquals(400, a.code)
+        assertEquals("That file couldn't be read.", a.body)
+        assertEquals(a.body, until<Event.Failed>().words)
+        assertFalse(into.exists())
+        bad = false
+        assertEquals(200, ask("POST /upload?name=b.zip", s.key, ByteArray(1000)).code)
+        until<Event.Here>()
+    }
+
     @Test fun aTransferThatBreaksOff() {
         val s = stream()
         // The phone's Wi-Fi goes, or its Cancel is pressed, halfway.

@@ -140,6 +140,8 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     val letters = text(SportsSizes.TILE).apply { textAlign = Paint.Align.CENTER; color = 0xFFC3CFDC.toInt() }
     val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1FFFFFFF }
+    /** Under a logo in a settings window's list. */
+    val listTile = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C2229.toInt() }
     /** Under a logo of dark ink. */
     val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LogoPlate.LIGHT }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = InfoPods.LIVE_RED }

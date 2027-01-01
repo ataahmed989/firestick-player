@@ -26,7 +26,7 @@ class LogoStoreTest {
     private fun files(): Int = dir.walk().count { it.isFile }
 
     private fun <T> intake(staged: File, turns: Turns = Turns({ false }), run: (LogoIntake) -> T): T =
-        LogoIntake(store, staged, turns) { _, _ -> shrunk++; png(9, 9, seed = 99) }.use(run)
+        LogoIntake(store, staged, turns) { shrunk++; png(9, 9, seed = 99) }.use(run)
 
     private fun look(pack: File, staged: File = store.staging(), turns: Turns = Turns({ false })): LogoDraft =
         LogoPack.open(pack).use { p -> intake(staged, turns) { it.take(p) { _, _ -> } } }
@@ -36,10 +36,8 @@ class LogoStoreTest {
         return look(pack, staged).also { store.commit(it.index, staged) }
     }
 
-    private fun choose(whose: String, picture: ByteArray) {
-        val staged = store.staging()
-        store.commit(intake(staged) { it.take(Packs.file(picture), key(whose)) }.first.index, staged)
-    }
+    private fun sent(picture: ByteArray): ByteArray = intake(store.staging()) { it.one(Packs.file(picture)) }
+    private fun choose(whose: String, picture: ByteArray) = store.keep(key(whose), sent(picture))
 
     private fun LogoDraft.counts() = listOf(added, replaced, same, missing, rejected)
 
@@ -120,17 +118,27 @@ class LogoStoreTest {
     }
 
     @Test fun oneLogo() {
-        val staged = store.staging()
-        val (draft, mark) = intake(staged) { it.take(Packs.file(a), key("nba/league")) }
-        assertEquals(listOf(1, 0, 0, 0, 0), draft.counts())
-        assertArrayEquals(a, File(staged, mark).readBytes())
-        store.commit(draft.index, staged)
+        // Looked into, it's nobody's yet, and nothing of it is left on the TV.
+        val data = sent(a)
+        store.drop()
+        assertEquals(0, files())
+        assertEquals(1, store.keep(key("nba/league"), data).size)
+        assertArrayEquals(a, LogoStore(dir).shown("nba/league"))
+        assertEquals(2, files())
+        // The same again, for another too: still one picture. Then another in its place.
+        choose("nba/league", a)
+        choose("nba/5", a)
+        assertEquals(2, files())
+        choose("nba/5", b)
         assertArrayEquals(a, store.shown("nba/league"))
-        // The same again changes nothing.
-        intake(store.staging()) { assertFalse(it.take(Packs.file(a), key("nba/league")).first.changes) }
+        assertArrayEquals(b, store.shown("nba/5"))
+        assertEquals(3, files())
+        // A very large one is kept smaller.
+        choose("nba/5", png(1500, 40, 1))
+        assertArrayEquals(png(9, 9, seed = 99), store.shown("nba/5"))
         for (bad in listOf("GIF89a".toByteArray(), a.copyOf(a.size - 1), ByteArray(0)))
-            intake(store.staging()) { i -> assertTrue(assertThrows(Refused::class.java) { i.take(Packs.file(bad), key("nba/1")) }.words.contains("PNG")) }
-        assertTrue(assertThrows(Refused::class.java) { intake(store.staging()) { it.take(Packs.file(ByteArray(LogoIntake.MOST_PICTURE + 1)), key("nba/1")) } }.words.contains("too large"))
+            assertTrue(assertThrows(Refused::class.java) { sent(bad) }.words.contains("PNG"))
+        assertTrue(assertThrows(Refused::class.java) { sent(ByteArray(LogoIntake.MOST_PICTURE + 1)) }.words.contains("too large"))
     }
 
     @Test fun veryLargePicturesAreKeptSmaller() {

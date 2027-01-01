@@ -128,6 +128,31 @@ class LogoStore(private val dir: File) {
         }
     }
 
+    /** [data], a sound picture ([LogoIntake.one]), is [whose] logo from here on, whatever a pack says. */
+    @Synchronized
+    fun keep(whose: LogoKey, data: ByteArray): Index {
+        val now = read()
+        val name = LogoIntake.nameOf(data)
+        val next = Index(now.pack, now.own + (whose.own to name))
+        val staged = staging()
+        if (!picture(name).exists()) put(File(staged, name), data)
+        commit(next, staged)
+        return next
+    }
+
+    /** Writes [data] to [file], which is on the storage before any index names it. */
+    fun put(file: File, data: ByteArray) {
+        if (room < data.size + RESERVE) throw Refused(NO_ROOM)
+        try {
+            FileOutputStream(file).use {
+                it.write(data)
+                it.fd.sync()
+            }
+        } catch (e: IOException) {
+            throw Refused(NO_ROOM)
+        }
+    }
+
     /** What nothing in [index] shows, and what a time that broke off left, goes. */
     private fun tidy(index: Index) {
         incoming.deleteRecursively()
@@ -137,6 +162,8 @@ class LogoStore(private val dir: File) {
 
     companion object {
         const val NO_ROOM = "There isn't enough free space on this TV."
+        /** Room that's left alone, for the TV and its other apps, bytes. */
+        const val RESERVE = 100L shl 20
 
         private const val HEAD = "logos 1"
         private const val PACK = "pack"

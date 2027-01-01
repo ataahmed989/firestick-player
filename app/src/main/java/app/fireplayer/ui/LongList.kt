@@ -49,7 +49,13 @@ class ListEntry(
      * [value] on the right up to two lines too.
      */
     val note: String? = null,
+    /** Makes what stands before its words, [LEAD_DP] square (a team's logo). */
+    val lead: ((Context) -> View)? = null,
 ) {
+    companion object {
+        const val LEAD_DP = 24
+    }
+
     enum class Kind { ROW, HEADING, NOTE }
 }
 
@@ -512,6 +518,10 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
         // The row stays (its card, its focus); only what it says is made again.
         row.removeAllViews()
         val label = if (e.note != null) fillTwoLines(row, e) else rows.fill(row, e.label, e.value, e.icon)
+        e.lead?.let { make ->
+            val side = rows.dp(ListEntry.LEAD_DP)
+            row.addView(make(activity), 0, LinearLayout.LayoutParams(side, side).apply { marginEnd = rows.dp(10) })
+        }
         if (e.faded) label.alpha = FADED
         if (e.dimmed) Rows.dim(row)
         row.isSelected = e.chosen

@@ -1,7 +1,9 @@
 package app.fireplayer.sports.ui
 
+import app.fireplayer.sports.Entry
 import app.fireplayer.sports.League
 import app.fireplayer.sports.Side
+import app.fireplayer.sports.Team
 import app.fireplayer.sports.logos.LogoKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,6 +21,10 @@ class CrestsTest {
         assertNull(Crests.of(League.NBA, Side("-1", "Winner of game 3")))
         // A player's number isn't a team's.
         assertNull(Crests.of(League.MENS_TENNIS, Side("3782", "Carlos Alcaraz")))
+        // The same from a team's or a competition's page.
+        assertEquals(LogoKey(League.PREMIER_LEAGUE, "359"), Crests.of(Entry(League.PREMIER_LEAGUE, Team("soccer:359", "Arsenal"))))
+        assertEquals(LogoKey(League.PREMIER_LEAGUE), Crests.of(Entry(League.PREMIER_LEAGUE)))
+        assertNull(Crests.of(Entry(League.MENS_TENNIS, Team("atp:3782", "Carlos Alcaraz"))))
     }
 
     @Test

@@ -4,15 +4,14 @@ import app.fireplayer.ui.Refused
 import app.fireplayer.ui.Turns
 import java.io.Closeable
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.math.BigInteger
 import java.security.MessageDigest
 
 /**
- * What taking a pack or one logo would do, for the viewer to say yes or no to: how many logos are [added], how many
- * [replaced] by another picture, how many the [same] as now, how many the pack has none for ([missing]), how many
- * can't be used ([rejected]), and the room its new pictures take, bytes. Nothing of it counts until [LogoStore.commit].
+ * What taking a pack would do, for the viewer to say yes or no to: how many logos are [added], how many [replaced] by
+ * another picture, how many the [same] as now, how many the pack has none for ([missing]), how many can't be used
+ * ([rejected]), and the room its new pictures take, bytes. Nothing of it counts until [LogoStore.commit].
  */
 class LogoDraft(
     val index: LogoStore.Index,
@@ -28,14 +27,14 @@ class LogoDraft(
 
 /**
  * What a phone sent ([LogoStore.sent]), looked into: a pack's zip or one picture. The pictures are read one at a time,
- * each checked and put aside in [staged] under the name of what's in it, so one that many share, or that the TV has
- * already, isn't kept twice. [shrink]: a very large one as a smaller PNG, which is all it's ever shown as.
+ * and checked; a pack's are put aside in [staged], each under the name of what's in it, so one that many share, or
+ * that the TV has already, isn't kept twice. [shrink]: a very large one as a smaller PNG, which is all it's ever shown as.
  */
 class LogoIntake(
     private val store: LogoStore,
     private val staged: File,
     private val turns: Turns,
-    private val shrink: (data: ByteArray, size: Int) -> ByteArray?,
+    private val shrink: (data: ByteArray) -> ByteArray?,
 ) : Closeable {
     private val picture = Bytes()
     private val png = PngCheck()
@@ -79,22 +78,8 @@ class LogoIntake(
         false
     }
 
-    /** One picture, the logo of [whose] from now on, whatever a pack says; [Refused] if it isn't one. Its [mark] too. */
-    fun take(file: File, whose: LogoKey): Pair<LogoDraft, String> {
-        turns.next()
-        val mark = mark(file)
-        val now = store.read()
-        val before = now.mark(whose)
-        val draft = LogoDraft(
-            LogoStore.Index(now.pack, now.own + (whose.own to mark)),
-            added = if (before == null) 1 else 0, replaced = if (before != null && before != mark) 1 else 0,
-            same = if (before == mark) 1 else 0, missing = 0, rejected = 0, bytes = bytes,
-        )
-        return draft to mark
-    }
-
-    /** The picture in [file], put aside. */
-    fun mark(file: File): String {
+    /** The picture in [file] as it's to be kept ([LogoStore.keep]); [Refused] if it isn't one. */
+    fun one(file: File): ByteArray {
         val n = file.length()
         if (n > MOST_PICTURE) throw Refused("That picture is too large. A logo can be ${MOST_PICTURE shr 20} MB at most.")
         val into = picture.room(n.toInt())
@@ -106,30 +91,25 @@ class LogoIntake(
                 at += got
             }
         }
-        return keep() ?: throw Refused("That file isn't a picture FirePlayer can use as a logo. Choose a PNG.")
+        val size = png.size(picture.data, picture.size) ?: throw Refused("That file isn't a picture FirePlayer can use as a logo. Choose a PNG.")
+        return ready(size)
     }
 
     /** The name of the picture just read, which is there from now on; null when it isn't a sound one. */
     private fun keep(): String? {
         val size = png.size(picture.data, picture.size) ?: return null
         val name = nameOf(picture.data, picture.size)
-        val file = File(staged, name)
-        if (store.picture(name).exists() || file.exists()) return name
-        val small = if (maxOf(size.w, size.h) > LARGE) shrink(picture.data, picture.size) else null
-        val data = small ?: picture.data
-        val n = small?.size ?: picture.size
-        if (store.room < n + RESERVE) throw Refused(LogoStore.NO_ROOM)
-        try {
-            FileOutputStream(file).use {
-                it.write(data, 0, n)
-                // On the storage before the index that will name it.
-                it.fd.sync()
-            }
-        } catch (e: IOException) {
-            throw Refused(LogoStore.NO_ROOM)
-        }
-        bytes += n
+        if (store.picture(name).exists() || File(staged, name).exists()) return name
+        val data = ready(size)
+        store.put(File(staged, name), data)
+        bytes += data.size
         return name
+    }
+
+    /** The picture just read, no larger than it's of use. */
+    private fun ready(size: PngSize): ByteArray {
+        val data = picture.data.copyOf(picture.size)
+        return if (maxOf(size.w, size.h) > LARGE) shrink(data) ?: data else data
     }
 
     override fun close() = png.close()
@@ -137,13 +117,11 @@ class LogoIntake(
     companion object {
         /** A picture's most, bytes. */
         const val MOST_PICTURE = 4 shl 20
-        /** Room that's left alone, for the TV and its other apps. */
-        const val RESERVE = 100L shl 20
         /** Pictures larger than this either way, px, are kept smaller: read each time they're shown, they'd take long. */
         const val LARGE = 1024
 
         /** A picture's name: the start of the SHA-256 of its bytes. */
-        fun nameOf(data: ByteArray, n: Int): String =
+        fun nameOf(data: ByteArray, n: Int = data.size): String =
             BigInteger(1, MessageDigest.getInstance("SHA-256").apply { update(data, 0, n) }.digest().copyOf(16)).toString(16).padStart(32, '0')
     }
 }

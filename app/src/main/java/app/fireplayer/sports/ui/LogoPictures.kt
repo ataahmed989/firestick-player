@@ -101,12 +101,15 @@ object LogoPictures {
         }
     }
 
-    private fun read(file: File, px: Int): LogoPicture? {
-        val b = try {
-            ImageLoader.decodeInside(file.readBytes(), px, px, Bitmap.Config.ARGB_8888)
-        } catch (e: IOException) {
-            null
-        } ?: return null
+    private fun read(file: File, px: Int): LogoPicture? = try {
+        read(file.readBytes(), px)
+    } catch (e: IOException) {
+        null
+    }
+
+    /** The picture in [data], no larger than [px] either way; null when Android can't read it. Any thread. */
+    fun read(data: ByteArray, px: Int): LogoPicture? {
+        val b = ImageLoader.decodeInside(data, px, px, Bitmap.Config.ARGB_8888) ?: return null
         val ink = IntArray(b.width * b.height)
         b.getPixels(ink, 0, b.width, 0, 0, b.width, b.height)
         // Small copies stay smooth.

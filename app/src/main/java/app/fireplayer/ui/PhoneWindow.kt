@@ -2,6 +2,8 @@ package app.fireplayer.ui
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -12,6 +14,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
+import app.fireplayer.live.ui.LogoPlate
 
 /**
  * The small window for what a phone sends ([PhoneUpload], [PhoneImport]): lines centred one under another, the code
@@ -78,6 +81,46 @@ class PhoneWindow(private val activity: Activity) {
         })
     }
 
+    /** What something comes to: each of [of] a name and a number, one under another. */
+    fun facts(of: List<Pair<String, String>>) {
+        for ((name, value) in of) {
+            val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            line.addView(label(name, 13f, muted, R.font.figtree_500).apply { gravity = Gravity.START }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(label(value, 13f, text, R.font.figtree_700))
+            box.addView(line, LinearLayout.LayoutParams(rows.dp(FACTS_DP), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = rows.dp(3)
+                bottomMargin = rows.dp(3)
+            })
+        }
+        (box.getChildAt(box.childCount - 1).layoutParams as LinearLayout.LayoutParams).bottomMargin = rows.dp(14)
+    }
+
+    /** A place [side] dp square for a picture that's on its way. */
+    fun picture(side: Int) = Picture().also {
+        box.addView(it.view, LinearLayout.LayoutParams(rows.dp(side), rows.dp(side)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = rows.dp(8)
+            bottomMargin = rows.dp(18)
+        })
+    }
+
+    inner class Picture {
+        internal val view = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+
+        /** [light]: its ink is too dark for this window's ground. */
+        fun show(picture: Bitmap, light: Boolean) {
+            if (light) {
+                view.background = GradientDrawable().apply {
+                    cornerRadius = rows.dp(PLATE_DP).toFloat()
+                    setColor(LogoPlate.LIGHT)
+                }
+                view.setPadding(rows.dp(PLATE_DP), rows.dp(PLATE_DP), rows.dp(PLATE_DP), rows.dp(PLATE_DP))
+            }
+            view.setImageBitmap(picture)
+        }
+    }
+
     /** [of] side by side at the window's foot, the first selected. */
     fun buttons(vararg of: Pair<String, () -> Unit>) {
         val line = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
@@ -119,5 +162,7 @@ class PhoneWindow(private val activity: Activity) {
         const val CODE_DP = 150
         /** A [bar]'s whole length. */
         const val BAR = 1000
+        private const val FACTS_DP = 220
+        private const val PLATE_DP = 10
     }
 }

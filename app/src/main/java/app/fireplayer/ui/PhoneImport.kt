@@ -14,14 +14,16 @@ import kotlin.concurrent.thread
 
 /**
  * [PhoneUpload]'s window for a file too large for it ([PhoneStream]): the code carries this window's key, and beside
- * it are the address to type and the number that goes with that. When the file is here the address is closed and
- * [came] goes on in the same window. However the window closes, the address closes with it, and [closed] follows.
+ * it are the address to type and the number that goes with that. [before] makes ready for a file, behind the screen.
+ * When one is here the address is closed and [came] goes on in the same window. However the window closes, the address
+ * closes with it, and [closed] follows.
  */
 class PhoneImport(
     private val activity: Activity,
     private val title: String,
     private val intro: String,
     private val note: String,
+    private val before: () -> Unit,
     private val stream: (on: (Event) -> Unit) -> PhoneStream,
     private val came: (PhoneWindow) -> Unit,
     private val closed: () -> Unit,
@@ -67,7 +69,14 @@ class PhoneImport(
         mine = s
         running = s
         PhoneUpload.follow(s)
-        thread(name = "phones") { s.run() }
+        thread(name = "phones") {
+            try {
+                before()
+                s.run()
+            } catch (e: Refused) {
+                main.post { if (running === s) trouble(e.words) }
+            }
+        }
     }
 
     private fun on(e: Event, at: String) {
@@ -104,6 +113,8 @@ class PhoneImport(
         window.words(words, below = 18)
         window.buttons("Try again" to ::start, "Done" to window::close)
     }
+
+    fun close() = window.close()
 
     private fun stop() {
         val s = running ?: return

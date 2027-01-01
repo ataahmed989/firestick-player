@@ -95,6 +95,8 @@ class SettingsCategoryTest {
             "Start with", "Manage profiles",
             // App: what the update installed brought.
             "What's new",
+            // App: whose the team and league names and logos are.
+            "About",
             // App: each profile's Simple / Advanced Mode.
             "Simple / Advanced Mode",
         )
@@ -153,7 +155,7 @@ class SettingsCategoryTest {
         val all = SettingsCategory.entries
         assertEquals(all.indexOf(SettingsCategory.APP) - 1, all.indexOf(SettingsCategory.PROFILES))
         assertEquals(listOf("Start with", "Manage profiles"), SettingsCategory.PROFILES.settings)
-        assertEquals(listOf(ModeRules.LABEL, "Check for updates", "What's new"), SettingsCategory.APP.settings)
+        assertEquals(listOf(ModeRules.LABEL, "Check for updates", "What's new", "About"), SettingsCategory.APP.settings)
         assertEquals(1, all.count { it.icon == SettingsCategory.PROFILES.icon })
         assertEquals(all.size, all.map { it.title }.toSet().size)
     }

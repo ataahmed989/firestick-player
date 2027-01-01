@@ -1,5 +1,7 @@
 package app.fireplayer.sports.ui
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.view.View
@@ -19,6 +21,13 @@ object Crests {
 
     /** [s]'s, playing in [league]; null when it isn't known yet who it will be. A player has none. */
     fun of(league: League, s: Side): LogoKey? = if (s.known && !league.tennis) LogoKey.of(league, s.id) else null
+
+    /** A team's or a competition's; null for a player. */
+    fun of(e: Entry): LogoKey? = when {
+        e.team == null -> LogoKey(e.league)
+        e.league.tennis -> null
+        else -> LogoKey.of(e.league, e.team.id)
+    }
 
     /** As a scoreboard writes [name], if the feed says how ([abbr]: "LAC"), else its [initials]. */
     fun letters(abbr: String, name: String): String = abbr.takeIf { it.length in 1..MOST_LETTERS } ?: initials(name)
@@ -65,10 +74,7 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
     fun show(g: Game, s: Side, colored: Boolean) = bind(Crests.of(g.league, s), Crests.letters(s.abbr, s.short), colored)
 
     /** A team, a player or a competition. */
-    fun show(e: Entry) {
-        val team = e.team
-        bind(if (team == null) LogoKey(e.league) else if (e.league.tennis) null else LogoKey.of(e.league, team.id), Crests.letters(team?.abbr.orEmpty(), team?.short ?: e.name))
-    }
+    fun show(e: Entry) = bind(Crests.of(e), Crests.letters(e.team?.abbr.orEmpty(), e.name))
 
     /** Shows [whose] logo, or [letters]. The logo is asked for by [load]. [colored]: on its side's colour. */
     fun bind(whose: LogoKey?, letters: String, colored: Boolean = false) {
@@ -127,5 +133,37 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
         /** A dark logo's plate reaches the square's corners by this share of its side, and the logo stays this far inside it. */
         const val ROUND = 0.24f
         const val INSET = 0.12f
+    }
+}
+
+/**
+ * A crest before a name in the settings windows' lists: on a dark tile of its own, for the row under it turns white as
+ * it's selected. Read while it's on screen.
+ */
+@SuppressLint("ViewConstructor")
+class CrestView(context: Context, of: Entry, private val paints: SportsPaints) : View(context) {
+    private val crest = Crest(this).apply { show(of) }
+    private val at = RectF()
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        crest.load()
+    }
+
+    override fun onDetachedFromWindow() {
+        crest.release()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val side = width.toFloat()
+        at.set(0f, 0f, side, side)
+        canvas.drawRoundRect(at, side * ROUND, side * ROUND, paints.listTile)
+        crest.draw(canvas, side * INSET, side * INSET, side * (1f - 2 * INSET), paints)
+    }
+
+    private companion object {
+        const val ROUND = 0.25f
+        const val INSET = 0.1f
     }
 }

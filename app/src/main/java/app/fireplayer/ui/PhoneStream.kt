@@ -219,10 +219,15 @@ class PhoneStream(
             // Closed on the TV.
         } catch (e: IOException) {
             if (!closed && !here) on(Event.Failed(LOST))
+        } catch (e: RuntimeException) {
+            // A file made in a way nobody thought of.
+            if (!closed) on(Event.Failed(UNREADABLE))
+            answer(400, UNREADABLE)
         } finally {
             if (!here || closed) into.delete()
             used = now()
-            taking.set(false)
+            // Once the file is here nobody may begin another: it'd be written over this one.
+            if (!here) taking.set(false)
         }
         if (here && !closed) {
             close()
@@ -281,6 +286,7 @@ class PhoneStream(
         private const val NO_PORT = "Couldn't open the address. Close other apps and try again."
         private const val EXPIRED = "The link has run out. Try again for a new one."
         private const val LOST = "The phone stopped sending. Choose the file again on the phone."
+        private const val UNREADABLE = "That file couldn't be read."
         private const val OLD_LINK = "This link is no longer good. Scan the code on your TV again, or type the number under it."
         private const val WRONG_CODE = "That isn't the number on your TV."
         private const val TOO_MANY = "Too many wrong numbers. Close the window on your TV and open it again."

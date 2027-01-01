@@ -87,7 +87,7 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     // Everyone's own profile: the one to start with (or ask every time), and the profiles themselves.
     PROFILES("Profiles", R.drawable.ic_head_profiles, listOf("Start with", "Manage profiles")),
     // Simple / Advanced Mode first, under App's header (each profile's own; ModeRules).
-    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new")),
+    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new", "About")),
     ;
 
     /** Drawn by Live TV's own windows (LiveSettings), which only a screen with them can open. */

@@ -52,6 +52,7 @@ import app.fireplayer.shell.Tokens
 import app.fireplayer.shell.WallpaperView
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.SportsHub
+import app.fireplayer.sports.ui.LogoImport
 import app.fireplayer.sports.ui.LogoPictures
 import app.fireplayer.sports.ui.SportsPage
 import app.fireplayer.sports.ui.SportsTrail
@@ -439,6 +440,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun onStop() {
         // Out of sight: anything kept only while nothing plays goes now, before a film's buffer is sized.
         SpareRoom.shellShown(false)
+        LogoImport.stop()
         armLiveRoom(false, full = false)
         // The live picture's channel stops with the screen (remembered): it comes back with it (onStart).
         pipBackHeld = false
@@ -1491,7 +1493,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (shellStarted) it.start()
     }
 
-    private fun sportsWindows() = SportsWindows(this, panel, placed = { showRailServices() }, grouped = { liveSettings.groupsChanged() })
+    private fun sportsWindows() = SportsWindows(this, panel, placed = { showRailServices() }, grouped = { liveSettings.groupsChanged() }, busy = ::liveBusy)
 
     /** One of Sports' windows over its page; focus returns where it was, or to the games that came with the choice. */
     override fun openSports(ask: SportsWindows.Ask) {
@@ -1520,6 +1522,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Another profile's (or none, for a kids one): Sports opens anew. */
     private fun dropSports() {
+        LogoImport.stop()
         sportsOn = false
         sportsTrail = SportsTrail()
         releaseSports()
@@ -2268,7 +2271,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         override fun onLiveCues(cues: List<Cue>) = showCues(cues)
     }
 
-    private var liveWaiting = false
+    @Volatile private var liveWaiting = false
 
     override fun liveBusy(): Boolean = liveWaiting
 
