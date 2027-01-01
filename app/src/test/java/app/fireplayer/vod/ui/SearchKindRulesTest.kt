@@ -89,6 +89,8 @@ class SearchKindRulesTest {
         assertEquals(SearchKind.LIVE, SearchRules.opensOn(live = false, sports = true))
         // Home, Movies, TV Shows, My List, a service, Settings.
         assertEquals(SearchKind.VOD, SearchRules.opensOn(live = false, sports = false))
+        // Search itself (its Menu window): as it is.
+        for (kind in SearchKind.entries) assertEquals(kind, SearchRules.opensOn(live = false, sports = false, on = kind))
     }
 
     // ---- Back ----

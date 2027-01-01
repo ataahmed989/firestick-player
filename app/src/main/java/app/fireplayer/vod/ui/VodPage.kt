@@ -267,6 +267,8 @@ class VodPage(
     private val historyList: SearchHistoryList? = if (search) SearchHistoryList(ctx, t) else null
     /** Search: the kind searched now (the pills above the bar), and each kind's own history and last words. */
     private var kind = SearchKind.VOD
+    /** The kind Search is on; null on every other page. */
+    val searchKind: SearchKind? get() = kind.takeIf { search }
     private val pills: SearchKindPills? = if (search) SearchKindPills(ctx, t) else null
     private val histories: Map<SearchKind, SearchHistory> =
         if (search) SearchKind.entries.associateWith { SearchHistory.of(ctx, it.historyKey) } else emptyMap()

@@ -693,7 +693,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     /** Search, on the side that fits the page in front ([SearchRules.opensOn]); from Sports, Back goes there again. */
-    private fun searchFromHere() = openSearch(SearchRules.opensOn(live = rail.selected == NavRail.Tab.LIVE, sports = sportsOn), sports = sportsOn)
+    private fun searchFromHere() {
+        val on = vodPages.current?.searchKind.takeIf { rail.selected == NavRail.Tab.SEARCH }
+        openSearch(SearchRules.opensOn(live = rail.selected == NavRail.Tab.LIVE, sports = sportsOn, on = on), sports = sportsOn || on != null && sportsSearch)
+    }
 
     /** Search opens anew, in [kind], focus on its bar ([words] in it, if any). [sports]: from Sports, which waits for Back ([leaveSearch]). */
     private fun openSearch(kind: SearchKind, words: String = "", sports: Boolean = false) {

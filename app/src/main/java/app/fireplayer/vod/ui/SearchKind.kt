@@ -28,9 +28,11 @@ object SearchRules {
 
     /**
      * The kind Search opens on, by the page it's chosen from (on the rail, or in a settings window): Live TV's from Live TV
-     * ([live]) and from Sports ([sports]), whose games it finds with their channels; films and shows from any other.
+     * ([live]) and from Sports ([sports]), whose games it finds with their channels; films and shows from any other. From
+     * Search itself the kind it's [on].
      */
-    fun opensOn(live: Boolean, sports: Boolean): SearchKind = if (live || sports) SearchKind.LIVE else SearchKind.VOD
+    fun opensOn(live: Boolean, sports: Boolean, on: SearchKind? = null): SearchKind =
+        on ?: if (live || sports) SearchKind.LIVE else SearchKind.VOD
 
     /** [asked]: the words in the bar are still those a game's page opened the search with. */
     fun back(kind: SearchKind, showsSomething: Boolean, asked: Boolean = false): Back = when {

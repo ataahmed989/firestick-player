@@ -360,7 +360,7 @@ class SportsWindows(
     private fun first(p: SidePanel): Unit = with(p) {
         row(LogoImport.IMPORT) { import(this) { if (logos.size > 0) close() } }
         row("Skip") { close() }
-        message("Sports can show your own team and league logos. Without them, teams are shown by their letters. You can do this any time in Sports settings.")
+        message("Sports can show your own team and league logos. Without them, teams are shown by their letters. You can do this any time in Settings › Sports.")
         message(LogoPage.RIGHTS)
     }
 
