@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.Process
 import android.util.LruCache
 import app.fireplayer.live.ui.LogoPlate
+import app.fireplayer.sports.logos.LogoIntake
 import app.fireplayer.sports.logos.LogoStore
 import app.fireplayer.ui.ImageFit
 import app.fireplayer.ui.NewestFirstQueue
@@ -43,11 +44,18 @@ object LogoPictures {
     }.apply { allowCoreThreadTimeOut(true) }
     private val cache = object : LruCache<String, LogoPicture>(MOST) {
         override fun sizeOf(key: String, value: LogoPicture) = value.bitmap.allocationByteCount
+
+        /** What nothing shows gives its memory back at once: left to Android, that waits until it next tidies up. */
+        override fun entryRemoved(evicted: Boolean, key: String, old: LogoPicture, new: LogoPicture?) {
+            if (crests.none { it.picture?.bitmap === old.bitmap }) old.bitmap.recycle()
+        }
     }
 
     /** Those that show their logos now. */
     private val crests: MutableSet<Crest> = Collections.newSetFromMap(WeakHashMap())
     private val asked = HashMap<String, Read>()
+    /** What [reader] unpacks each picture into, used again for the next one: a new one each time is all work for the memory. */
+    @Volatile private var desk: Bitmap? = null
     private var kept: LogoStore? = null
     private var index: LogoStore.Index? = null
     private var looking = false
@@ -107,31 +115,37 @@ object LogoPictures {
         override fun run() {
             val read = if (off) null else read(file, px, ink)
             main.post {
-                if (asked[name] !== this) return@post
+                if (asked[name] !== this) {
+                    read?.bitmap?.recycle()
+                    return@post
+                }
                 asked.remove(name)
                 val shown = crests.filter { it.name == name }
                 // What's known of its ink holds for every size of it.
                 val light = read?.light ?: cache.get(name)?.light ?: shown.firstNotNullOfOrNull { it.picture?.light }
                 val got = read?.let { LogoPicture(it.bitmap, px, light) }
+                for (c in shown) c.set(got ?: c.picture, known = true)
                 if (got != null) {
                     // Those on screen count as used just now: what has to go is something nobody sees.
                     for (c in crests) c.name?.let(cache::get)
                     cache.put(name, got)
                 }
-                for (c in shown) c.set(got ?: c.picture, known = true)
             }
         }
     }
 
     private fun read(file: File, px: Int, ink: Boolean): LogoPicture? = try {
-        read(file.readBytes(), px, ink)
+        val on = desk ?: Bitmap.createBitmap(LogoIntake.KEPT_PX, LogoIntake.KEPT_PX, Bitmap.Config.ARGB_8888).also { desk = it }
+        read(file.readBytes(), px, ink, on)
     } catch (e: IOException) {
+        null
+    } catch (e: OutOfMemoryError) {
         null
     }
 
     /** The picture in [data], no larger than [px] either way, its [ink] looked at; null when Android can't read it. Any thread. */
-    fun read(data: ByteArray, px: Int, ink: Boolean = true): LogoPicture? {
-        val b = smaller(data, px) ?: return null
+    fun read(data: ByteArray, px: Int, ink: Boolean = true, on: Bitmap? = null): LogoPicture? {
+        val b = smaller(data, px, on) ?: return null
         val light = if (!ink) null else IntArray(b.width * b.height).let { dots ->
             b.getPixels(dots, 0, b.width, 0, 0, b.width, b.height)
             LogoPlate.light(dots, dots.size)
@@ -144,21 +158,28 @@ object LogoPictures {
     /**
      * The picture in [data] fitted inside [px] x [px], never enlarged, with all its dots counted: halved until it's
      * nearly so. Left to Android, a PNG is read smaller by leaving most of them out, and a logo's small letters and
-     * fine lines break up. Null when Android can't read it. Any thread.
+     * fine lines break up. Unpacked into [on], if it's large enough, which then isn't what comes back. Null when Android
+     * can't read it. Any thread.
      */
-    fun smaller(data: ByteArray, px: Int): Bitmap? {
+    fun smaller(data: ByteArray, px: Int, on: Bitmap? = null): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, o)
         if (o.outWidth <= 0 || o.outHeight <= 0) return null
         val (w, h) = ImageFit.inside(o.outWidth, o.outHeight, px, px)
         var sample = 1
         while (maxOf(o.outWidth, o.outHeight) / sample > UNPACKED_PX) sample *= 2
-        var b = BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        while (b.width >= 2 * w && b.height >= 2 * h) b = resized(b, b.width / 2, b.height / 2)
-        return resized(b, w, h)
+        val into = on?.takeIf { sample == 1 && o.outWidth * o.outHeight * 4 <= it.allocationByteCount }
+        val how = BitmapFactory.Options().apply { inSampleSize = sample; inMutable = into != null; inBitmap = into }
+        // With a bitmap to unpack into Android throws where it returns nothing without.
+        var b = try { BitmapFactory.decodeByteArray(data, 0, data.size, how) } catch (e: IllegalArgumentException) { null } ?: return null
+        while (b.width >= 2 * w && b.height >= 2 * h) b = resized(b, b.width / 2, b.height / 2, into)
+        return resized(b, w, h, into)
     }
 
-    private fun resized(b: Bitmap, w: Int, h: Int): Bitmap = Bitmap.createScaledBitmap(b, w, h, true).also { if (it !== b) b.recycle() }
+    private fun resized(b: Bitmap, w: Int, h: Int, into: Bitmap?): Bitmap {
+        if (b === into && b.width == w && b.height == h) return b.copy(Bitmap.Config.ARGB_8888, false)
+        return Bitmap.createScaledBitmap(b, w, h, true).also { if (it !== b && b !== into) b.recycle() }
+    }
 
     /** Whose is which is [now] so: what's on screen follows at once. */
     fun changed(now: LogoStore.Index) {
@@ -171,6 +192,9 @@ object LogoPictures {
     fun trim() {
         val shown = crests.mapNotNullTo(HashSet()) { it.name }
         for (name in cache.snapshot().keys) if (name !in shown) cache.remove(name)
-        if (crests.isEmpty()) index = null
+        if (crests.isEmpty()) {
+            index = null
+            desk = null
+        }
     }
 }
