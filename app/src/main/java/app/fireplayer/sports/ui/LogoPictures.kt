@@ -169,9 +169,11 @@ object LogoPictures {
         var sample = 1
         while (maxOf(o.outWidth, o.outHeight) / sample > UNPACKED_PX) sample *= 2
         val into = on?.takeIf { sample == 1 && o.outWidth * o.outHeight * 4 <= it.allocationByteCount }
-        val how = BitmapFactory.Options().apply { inSampleSize = sample; inMutable = into != null; inBitmap = into }
-        // With a bitmap to unpack into Android throws where it returns nothing without.
-        var b = try { BitmapFactory.decodeByteArray(data, 0, data.size, how) } catch (e: IllegalArgumentException) { null } ?: return null
+        fun unpacked(into: Bitmap?): Bitmap? = BitmapFactory.decodeByteArray(
+            data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample; inMutable = into != null; inBitmap = into },
+        )
+        // One of 16 bits a colour takes twice the room: Android throws then, and it's unpacked by itself.
+        var b = into?.let { try { unpacked(it) } catch (e: IllegalArgumentException) { null } } ?: unpacked(null) ?: return null
         while (b.width >= 2 * w && b.height >= 2 * h) b = resized(b, b.width / 2, b.height / 2, into)
         return resized(b, w, h, into)
     }
