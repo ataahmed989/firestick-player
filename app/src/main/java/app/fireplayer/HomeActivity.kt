@@ -1516,8 +1516,6 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         sports = null
         SportsHub.letGo()
-        // Too small for Live TV's own clearing up ([LiveRoom]): they'd stay in memory beside whatever plays.
-        LogoPictures.trim()
     }
 
     /** Another profile's (or none, for a kids one): Sports opens anew. */

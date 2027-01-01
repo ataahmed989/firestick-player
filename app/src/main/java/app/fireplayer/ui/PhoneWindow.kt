@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.text.Layout
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -48,8 +50,11 @@ class PhoneWindow(private val activity: Activity) {
     /** The window's name. */
     fun title(value: String) = label(value, 16f, text, R.font.figtree_700).also { box.addView(it, rows.listParams(0, 6)) }
 
-    /** A line of small words, [below] dp over the next. */
-    fun words(value: String, below: Int = 12) = label(value, 12f, muted, R.font.figtree_500).also { box.addView(it, rows.listParams(0, below)) }
+    /** Small words, [below] dp over what's next; where they take two lines, lines about as long as each other. */
+    fun words(value: String, below: Int = 12) = label(value, 12f, muted, R.font.figtree_500).also {
+        if (Build.VERSION.SDK_INT >= 23) it.breakStrategy = Layout.BREAK_STRATEGY_BALANCED
+        box.addView(it, rows.listParams(0, below))
+    }
 
     /** A code's picture beside [other], so the window gets wider instead of taller than a TV screen; [draw] fills it. */
     fun code(other: View): ImageView {

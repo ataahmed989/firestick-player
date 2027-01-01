@@ -383,9 +383,10 @@ class SportsWindows(
     private fun marked(key: String, label: String, e: Entry): ListEntry {
         val whose = Crests.of(e)
         val said = when {
-            whose == null || logos.mark(whose) == null -> null
+            whose == null || logos.size == 0 -> null
             whose.own in logos.own -> "Sent on its own"
-            else -> "From the pack"
+            logos.mark(whose) == null -> "No logo"
+            else -> null
         }
         return ListEntry(key, label, said, lead = crest(e))
     }

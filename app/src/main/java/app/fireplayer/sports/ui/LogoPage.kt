@@ -25,7 +25,7 @@ label+label,#x{background:#ffffff1f}
 input{display:none}#n{display:block;box-sizing:border-box;width:100%;margin:0 0 12px;padding:12px;border:1px solid #ffffff3d;border-radius:12px;background:#0b0e12;color:#f4f2ee;font:600 24px -apple-system,system-ui,sans-serif;text-align:center;letter-spacing:4px}
 .line{height:6px;margin:0 0 18px;border-radius:3px;background:#ffffff1f;overflow:hidden}.line i{display:block;height:100%;width:0;background:${Accent.shades.css}}
 #s{margin:4px 0 16px;color:#c9cdd0;min-height:22px;line-height:1.4}small{color:#9aa1a7}[hidden]{display:none!important}
-</style></head><body><div class="card"><h1>Send logos to your TV</h1>
+</style></head><body><div class="card"><h1>${if (of != null) "Send a logo" else "Send logos"} to your TV</h1>
 <div id="ask" hidden><p>Type the number on your TV.</p><input id="n" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="The number on your TV"><button id="go">Continue</button></div>
 <div id="pick" hidden><p>$what It stays on your TV.</p>$pack<label>Choose one logo<input id="o" type="file" accept="image/png,.png"></label></div>
 <div id="send" hidden><p id="f"></p><div class="line"><i id="b"></i></div><button id="x">Cancel</button></div>

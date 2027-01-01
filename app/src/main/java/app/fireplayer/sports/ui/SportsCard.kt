@@ -312,7 +312,7 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
         val all = crest + t.dpf(TILE_GAP) + p.tile.textSize * LINE * (if (two) 2 else 1)
         var y = (height - all) / 2f
         val x = (cardW - crest) / 2f
-        if (it.entry.team != null || one.here) one.draw(canvas, x, y, crest, p)
+        if (it.entry.team != null || one.here || one.waits) one.draw(canvas, x, y, crest, p)
         else look.draw(canvas, it.entry.league.sport.icon(), x + crest * ICON_IN, y + crest * ICON_IN, crest * (1 - 2 * ICON_IN), t.accentInk)
         y += crest + t.dpf(TILE_GAP) + p.tile.textSize * LINE / 2f
         for (i in 0..1) lines[i]?.let { l ->

@@ -215,7 +215,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
             is Item.OfEntry -> {
                 val size = t.dpf(SportsSizes.HERO_TILE)
                 val y = t.dpf(TILE_TOP)
-                if (it.entry.team != null || one.here) one.draw(canvas, 0f, y, size, p)
+                if (it.entry.team != null || one.here || one.waits) one.draw(canvas, 0f, y, size, p)
                 else tile.draw(canvas, it.entry.league.sport.icon(), 0f, y, size, t.accentInk)
                 subject(canvas, t.dpf(SUBJECT_X), y + if (buttons) t.dpf(SUBJECT_UP) else size / 2f)
                 ground(canvas, it.entry.league.sport.icon())

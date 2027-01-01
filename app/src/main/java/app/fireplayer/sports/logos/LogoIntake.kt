@@ -97,9 +97,10 @@ class LogoIntake(
 
     /** The name of the picture just read, which is there from now on; null when it isn't a sound one. */
     private fun keep(): String? {
-        val size = png.size(picture.data, picture.size) ?: return null
         val name = nameOf(picture.data, picture.size)
+        // One that's here was looked at when it came.
         if (store.picture(name).exists() || File(staged, name).exists()) return name
+        val size = png.size(picture.data, picture.size) ?: return null
         val data = ready(size)
         store.put(File(staged, name), data)
         bytes += data.size

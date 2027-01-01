@@ -397,7 +397,7 @@ class SidePanel(private val activity: Activity) {
         val entries = pendingLong
         pendingLong = null
         if (entries != null) {
-            showLong(entries, entry, focusIndex, keepPlace, behind)
+            showLong(entries, entry, focusIndex, keepPlace)
             return
         }
         if (longShown) hideLong()
@@ -425,7 +425,7 @@ class SidePanel(private val activity: Activity) {
      * The window's rows as a long list ([longList]), in place of the scrolling list. Focus stays parked on the window
      * until the row it goes to is laid out (in the coming frame, before it's drawn), then lands there.
      */
-    private fun showLong(entries: LongList, entry: String?, focusIndex: Int, keepPlace: Boolean, behind: Boolean) {
+    private fun showLong(entries: LongList, entry: String?, focusIndex: Int, keepPlace: Boolean) {
         val view = long ?: LongListView(activity, rows).also { v ->
             long = v
             v.visibility = View.GONE
@@ -443,7 +443,7 @@ class SidePanel(private val activity: Activity) {
             view.visibility = View.VISIBLE
         }
         // With no row to go to, the window keeps the selection itself (see rebuildRows).
-        view.show(entries, entry, focusIndex, keepPlace, behind) { took -> if (took) root.isFocusable = false }
+        view.show(entries, entry, focusIndex, keepPlace) { took -> if (took) root.isFocusable = false }
     }
 
     private fun hideLong() {

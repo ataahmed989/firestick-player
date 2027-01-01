@@ -45,6 +45,8 @@ class LogoImport(
 ) {
     private val store = LogoPictures.store(activity)
     private val turns = Turns(busy)
+    /** [whose] name, in full. */
+    private val name = whose?.let { it.team?.name ?: it.name }.orEmpty()
     private lateinit var window: PhoneWindow
     @Volatile private var staged: File? = null
 
@@ -57,13 +59,13 @@ class LogoImport(
         stop()
         val phone = PhoneImport(
             activity,
-            title = if (whose == null) "Import logos from your phone" else "Logo for ${whose.name}",
+            title = if (whose == null) "Import logos from your phone" else "Logo for $name",
             intro = if (whose == null) "Scan with your phone on the same Wi-Fi. Choose a logo pack or a single logo. Files stay on this TV."
             else "Scan with your phone on the same Wi-Fi, then choose the picture. It stays on this TV.",
             note = LogoPage.RIGHTS,
             // After whatever the last window left to do.
             before = { inTurn { staged = store.staging() } },
-            stream = { on -> PhoneStream(LogoPage.html(whose?.name), store.sent, ::refuses, { received() }, busy, on = on) },
+            stream = { on -> PhoneStream(LogoPage.html(name.ifEmpty { null }), store.sent, ::refuses, { received() }, busy, on = on) },
             came = ::came,
             closed = ::end,
         )
@@ -171,7 +173,7 @@ class LogoImport(
                 if (draft.same > 0) "Same as now" to count(draft.same) else null,
                 "Not in the pack" to count(draft.missing),
                 "Couldn't be used" to count(draft.rejected),
-                "Space needed" to "${mb(draft.bytes)} MB",
+                "Space needed" to if (draft.bytes < 1 shl 20) "${(draft.bytes + 1023) shr 10} KB" else "${mb(draft.bytes)} MB",
             ),
         )
         if (!draft.changes) return window.buttons("Done" to window::close)
@@ -200,7 +202,7 @@ class LogoImport(
         val key = Crests.of(whose) ?: return
         window.box.keepScreenOn = false
         window.clear()
-        window.title("Use this logo for ${whose.team?.name ?: whose.name}?")
+        window.title("Use this logo for $name?")
         if (whose.team != null) window.words(whose.league.label)
         val view = window.picture(PREVIEW_DP)
         window.buttons(

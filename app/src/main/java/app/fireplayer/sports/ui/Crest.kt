@@ -63,12 +63,16 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
     internal var picture: LogoPicture? = null
         private set
     private var asked = false
+    private var known = false
     private var letters = ""
     private var colored = false
     private val at = RectF()
 
     /** Its logo has come. */
     val here: Boolean get() = picture != null
+
+    /** Its logo may still come. Its place is empty until then: letters would only flash there. */
+    val waits: Boolean get() = whose != null && !known
 
     /** One side of [g]; [colored]: on that side's own colour. */
     fun show(g: Game, s: Side, colored: Boolean) = bind(Crests.of(g.league, s), Crests.letters(s.abbr, s.short), colored)
@@ -101,16 +105,20 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
         LogoPictures.leave(this)
         name = null
         picture = null
+        known = false
     }
 
-    internal fun set(picture: LogoPicture?) {
-        if (picture === this.picture) return
+    /** What it shows from here on. [known]: that's its logo, or there's none for it. */
+    internal fun set(picture: LogoPicture?, known: Boolean) {
+        if (picture === this.picture && known == this.known) return
         this.picture = picture
+        this.known = known
         owner.invalidate()
     }
 
     /** Draws it in the middle of the square of [size] px at [left], [top], with [paints]. */
     fun draw(canvas: Canvas, left: Float, top: Float, size: Float, paints: SportsPaints) {
+        if (waits) return
         at.set(left, top, left + size, top + size)
         val p = picture
         if (p == null) {

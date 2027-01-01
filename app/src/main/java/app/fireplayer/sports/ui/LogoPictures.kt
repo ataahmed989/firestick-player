@@ -23,11 +23,13 @@ class LogoPicture(val bitmap: Bitmap, val px: Int, val light: Boolean)
 /**
  * The logos the viewer sent to this TV ([LogoStore]) as the [Crest]s on screen show them. Only what they ask for is
  * read, one at a time in the background, the newest asked for first, and no larger than it's shown; a logo is kept
- * once, by what's in it, however many show it. All that's kept takes [MOST] bytes at most. Main thread.
+ * once, by what's in it, however many show it. All that's kept takes [MOST] bytes at most, and a little while after
+ * nothing shows one any more (Sports left, say) all of it goes. Main thread.
  */
 object LogoPictures {
     /** The bitmaps' own bytes. */
     const val MOST = 4 shl 20
+    private const val IDLE_MS = 5_000L
 
     private val main = Handler(Looper.getMainLooper())
     private val reader = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, NewestFirstQueue { false }) { r ->
@@ -43,6 +45,7 @@ object LogoPictures {
     private var kept: LogoStore? = null
     private var index: LogoStore.Index? = null
     private var looking = false
+    private val idle = Runnable { if (crests.isEmpty()) trim() }
 
     fun store(context: Context): LogoStore =
         kept ?: LogoStore(File(context.applicationContext.noBackupFilesDir, "sports_logos")).also { kept = it }
@@ -53,12 +56,16 @@ object LogoPictures {
         val name = crest.whose?.let(all::mark)
         crest.name = name
         val have = name?.let(cache::get)
-        crest.set(have)
+        crest.set(have, known = name == null || have != null)
         if (name != null && (have == null || have.px < crest.px)) ask(name, crest.px)
     }
 
     internal fun leave(crest: Crest) {
         crests -= crest
+        if (crests.isEmpty()) {
+            main.removeCallbacks(idle)
+            main.postDelayed(idle, IDLE_MS)
+        }
         val name = crest.name ?: return
         if (crests.none { it.name == name }) asked.remove(name)?.off = true
     }
@@ -94,9 +101,12 @@ object LogoPictures {
             main.post {
                 if (asked[name] !== this) return@post
                 asked.remove(name)
-                if (got == null) return@post
-                cache.put(name, got)
-                for (c in crests.toList()) if (c.name == name) c.set(got)
+                if (got != null) {
+                    // Those on screen count as used just now: what has to go is something nobody sees.
+                    for (c in crests) c.name?.let(cache::get)
+                    cache.put(name, got)
+                }
+                for (c in crests.toList()) if (c.name == name) c.set(got ?: c.picture, known = true)
             }
         }
     }
