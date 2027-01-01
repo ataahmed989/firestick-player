@@ -104,6 +104,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
             }
             is Item.OfEntry -> {
                 one.show(item.entry)
+                bigOne.show(item.entry)
                 two.release()
             }
             else -> {
@@ -112,7 +113,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
             }
         }
         if (!pair) {
-            bigOne.release()
+            if (item !is Item.OfEntry) bigOne.release()
             bigTwo.release()
         }
         fit()
@@ -122,11 +123,10 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
         invalidate()
     }
 
-    /** The viewer has stayed on what it shows: its two crests come sharp. */
+    /** The viewer has stayed on what it shows: its large crests come sharp. */
     fun settle() {
-        if (!pair) return
-        bigOne.load()
-        bigTwo.load()
+        if (pair || item is Item.OfEntry) bigOne.load()
+        if (pair) bigTwo.load()
     }
 
     fun pictures(on: Boolean) {
@@ -215,7 +215,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
             is Item.OfEntry -> {
                 val size = t.dpf(SportsSizes.HERO_TILE)
                 val y = t.dpf(TILE_TOP)
-                if (it.entry.team != null || one.here || one.waits) one.draw(canvas, 0f, y, size, p)
+                if (it.entry.team != null || one.here || one.waits) (if (bigOne.here) bigOne else one).draw(canvas, 0f, y, size, p)
                 else tile.draw(canvas, it.entry.league.sport.icon(), 0f, y, size, t.accentInk)
                 subject(canvas, t.dpf(SUBJECT_X), y + if (buttons) t.dpf(SUBJECT_UP) else size / 2f)
                 ground(canvas, it.entry.league.sport.icon())

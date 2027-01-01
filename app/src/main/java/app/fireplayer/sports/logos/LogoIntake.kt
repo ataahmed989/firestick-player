@@ -28,7 +28,8 @@ class LogoDraft(
 /**
  * What a phone sent ([LogoStore.sent]), looked into: a pack's zip or one picture. The pictures are read one at a time,
  * and checked; a pack's are put aside in [staged], each under the name of what's in it, so one that many share, or
- * that the TV has already, isn't kept twice. [shrink]: a very large one as a smaller PNG, which is all it's ever shown as.
+ * that the TV has already, isn't kept twice. [shrink]: one larger than [KEPT_PX] as a PNG of that size; null when
+ * Android can't read it.
  */
 class LogoIntake(
     private val store: LogoStore,
@@ -91,8 +92,8 @@ class LogoIntake(
                 at += got
             }
         }
-        val size = png.size(picture.data, picture.size) ?: throw Refused("That file isn't a picture FirePlayer can use as a logo. Choose a PNG.")
-        return ready(size)
+        val size = png.size(picture.data, picture.size) ?: throw Refused(NO_PICTURE)
+        return ready(size) ?: throw Refused(NO_PICTURE)
     }
 
     /** The name of the picture just read, which is there from now on; null when it isn't a sound one. */
@@ -101,16 +102,16 @@ class LogoIntake(
         // One that's here was looked at when it came.
         if (store.picture(name).exists() || File(staged, name).exists()) return name
         val size = png.size(picture.data, picture.size) ?: return null
-        val data = ready(size)
+        val data = ready(size) ?: return null
         store.put(File(staged, name), data)
         bytes += data.size
         return name
     }
 
-    /** The picture just read, no larger than it's of use. */
-    private fun ready(size: PngSize): ByteArray {
+    /** The picture just read, as it's kept. */
+    private fun ready(size: PngSize): ByteArray? {
         val data = picture.data.copyOf(picture.size)
-        return if (maxOf(size.w, size.h) > LARGE) shrink(data) ?: data else data
+        return if (maxOf(size.w, size.h) > KEPT_PX) shrink(data) else data
     }
 
     override fun close() = png.close()
@@ -118,8 +119,12 @@ class LogoIntake(
     companion object {
         /** A picture's most, bytes. */
         const val MOST_PICTURE = 4 shl 20
-        /** Pictures larger than this either way, px, are kept smaller: read each time they're shown, they'd take long. */
-        const val LARGE = 1024
+        /**
+         * No picture is kept larger than this either way, px: twice a game card's, and a little more than the banner's.
+         * Made smaller once, as it comes, it takes less work each time it's read to be shown, and less room.
+         */
+        const val KEPT_PX = 224
+        private const val NO_PICTURE = "That file isn't a picture FirePlayer can use as a logo. Choose a PNG."
 
         /** A picture's name: the start of the SHA-256 of its bytes. */
         fun nameOf(data: ByteArray, n: Int = data.size): String =

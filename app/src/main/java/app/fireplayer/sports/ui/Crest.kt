@@ -65,7 +65,9 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
     private var asked = false
     private var known = false
     private var letters = ""
-    private var colored = false
+    /** It stands on its side's own colour. */
+    internal var colored = false
+        private set
     private val at = RectF()
 
     /** Its logo has come. */
@@ -82,12 +84,17 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
 
     /** Shows [whose] logo, or [letters]. The logo is asked for by [load]. [colored]: on its side's colour. */
     fun bind(whose: LogoKey?, letters: String, colored: Boolean = false) {
-        if (letters != this.letters || colored != this.colored) {
+        val moved = colored != this.colored
+        if (letters != this.letters || moved) {
             this.letters = letters
             this.colored = colored
             owner.invalidate()
         }
-        if (whose == this.whose) return
+        if (whose == this.whose) {
+            // Off its colour it may need a plate.
+            if (moved && asked) LogoPictures.show(this)
+            return
+        }
         release()
         this.whose = whose
         owner.invalidate()
@@ -128,7 +135,7 @@ class Crest(internal val owner: View, internal val px: Int = Crests.PX) {
             canvas.drawText(letters, at.centerX(), at.centerY() - (ink.ascent() + ink.descent()) / 2f, ink)
             return
         }
-        val plate = p.light && !colored
+        val plate = p.light == true && !colored
         if (plate) canvas.drawRoundRect(at, size * ROUND, size * ROUND, paints.plate)
         val s = (if (plate) size * (1f - 2 * INSET) else size) / maxOf(p.bitmap.width, p.bitmap.height)
         val w = p.bitmap.width * s

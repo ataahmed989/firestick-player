@@ -23,7 +23,7 @@ class PacksOnHand {
             val staged = store.staging()
             var most = 0L
             val draft = LogoPack.open(file).use { p ->
-                LogoIntake(store, staged, Turns({ false })) { null }.use { it.take(p) { _, _ -> most = maxOf(most, Runtime.getRuntime().run { totalMemory() - freeMemory() }) } }
+                LogoIntake(store, staged, Turns({ false })) { it }.use { it.take(p) { _, _ -> most = maxOf(most, Runtime.getRuntime().run { totalMemory() - freeMemory() }) } }
             }
             val looked = System.nanoTime()
             store.commit(draft.index, staged)

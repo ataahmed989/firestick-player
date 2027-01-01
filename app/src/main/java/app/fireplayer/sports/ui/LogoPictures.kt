@@ -2,13 +2,14 @@ package app.fireplayer.sports.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.LruCache
 import app.fireplayer.live.ui.LogoPlate
 import app.fireplayer.sports.logos.LogoStore
-import app.fireplayer.ui.ImageLoader
+import app.fireplayer.ui.ImageFit
 import app.fireplayer.ui.NewestFirstQueue
 import java.io.File
 import java.io.IOException
@@ -17,8 +18,11 @@ import java.util.WeakHashMap
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** A logo read no larger than [px]. [light]: its ink is too dark for a dark page, which needs a light plate under it. */
-class LogoPicture(val bitmap: Bitmap, val px: Int, val light: Boolean)
+/**
+ * A logo read no larger than [px]. [light]: its ink is too dark for a dark page, which needs a light plate under it; null
+ * while nobody asked, for on a team's own colour it has none.
+ */
+class LogoPicture(val bitmap: Bitmap, val px: Int, val light: Boolean?)
 
 /**
  * The logos the viewer sent to this TV ([LogoStore]) as the [Crest]s on screen show them. Only what they ask for is
@@ -30,6 +34,8 @@ object LogoPictures {
     /** The bitmaps' own bytes. */
     const val MOST = 4 shl 20
     private const val IDLE_MS = 5_000L
+    /** A very large picture is unpacked no larger than this, px. */
+    private const val UNPACKED_PX = 1024
 
     private val main = Handler(Looper.getMainLooper())
     private val reader = ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, NewestFirstQueue { false }) { r ->
@@ -55,9 +61,11 @@ object LogoPictures {
         val all = index ?: return look(store(crest.owner.context))
         val name = crest.whose?.let(all::mark)
         crest.name = name
-        val have = name?.let(cache::get)
+        val had = name?.let(cache::get)
+        // Never without the plate it may need, not even for a moment.
+        val have = had?.takeIf { crest.colored || it.light != null }
         crest.set(have, known = name == null || have != null)
-        if (name != null && (have == null || have.px < crest.px)) ask(name, crest.px)
+        if (name != null && (have == null || have.px < crest.px)) ask(name, maxOf(crest.px, had?.px ?: 0), ink = !crest.colored)
     }
 
     internal fun leave(crest: Crest) {
@@ -83,49 +91,74 @@ object LogoPictures {
         }
     }
 
-    private fun ask(name: String, px: Int) {
+    private fun ask(name: String, px: Int, ink: Boolean) {
         val before = asked[name]
-        if (before != null && before.px >= px) return
+        if (before != null && before.px >= px && (before.ink || !ink)) return
         before?.off = true
-        val read = Read(name, px, kept!!.picture(name))
+        val read = Read(name, maxOf(px, before?.px ?: 0), ink || before?.ink == true, kept!!.picture(name))
         asked[name] = read
         reader.execute(read)
     }
 
-    private class Read(val name: String, val px: Int, private val file: File) : Runnable {
+    private class Read(val name: String, val px: Int, val ink: Boolean, private val file: File) : Runnable {
         /** Nothing shows it any more. */
         @Volatile var off = false
 
         override fun run() {
-            val got = if (off) null else read(file, px)
+            val read = if (off) null else read(file, px, ink)
             main.post {
                 if (asked[name] !== this) return@post
                 asked.remove(name)
+                val shown = crests.filter { it.name == name }
+                // What's known of its ink holds for every size of it.
+                val light = read?.light ?: cache.get(name)?.light ?: shown.firstNotNullOfOrNull { it.picture?.light }
+                val got = read?.let { LogoPicture(it.bitmap, px, light) }
                 if (got != null) {
                     // Those on screen count as used just now: what has to go is something nobody sees.
                     for (c in crests) c.name?.let(cache::get)
                     cache.put(name, got)
                 }
-                for (c in crests.toList()) if (c.name == name) c.set(got ?: c.picture, known = true)
+                for (c in shown) c.set(got ?: c.picture, known = true)
             }
         }
     }
 
-    private fun read(file: File, px: Int): LogoPicture? = try {
-        read(file.readBytes(), px)
+    private fun read(file: File, px: Int, ink: Boolean): LogoPicture? = try {
+        read(file.readBytes(), px, ink)
     } catch (e: IOException) {
         null
     }
 
-    /** The picture in [data], no larger than [px] either way; null when Android can't read it. Any thread. */
-    fun read(data: ByteArray, px: Int): LogoPicture? {
-        val b = ImageLoader.decodeInside(data, px, px, Bitmap.Config.ARGB_8888) ?: return null
-        val ink = IntArray(b.width * b.height)
-        b.getPixels(ink, 0, b.width, 0, 0, b.width, b.height)
+    /** The picture in [data], no larger than [px] either way, its [ink] looked at; null when Android can't read it. Any thread. */
+    fun read(data: ByteArray, px: Int, ink: Boolean = true): LogoPicture? {
+        val b = smaller(data, px) ?: return null
+        val light = if (!ink) null else IntArray(b.width * b.height).let { dots ->
+            b.getPixels(dots, 0, b.width, 0, 0, b.width, b.height)
+            LogoPlate.light(dots, dots.size)
+        }
         // Small copies stay smooth.
         b.setHasMipMap(true)
-        return LogoPicture(b, px, LogoPlate.light(ink, ink.size))
+        return LogoPicture(b, px, light)
     }
+
+    /**
+     * The picture in [data] fitted inside [px] x [px], never enlarged, with all its dots counted: halved until it's
+     * nearly so. Left to Android, a PNG is read smaller by leaving most of them out, and a logo's small letters and
+     * fine lines break up. Null when Android can't read it. Any thread.
+     */
+    fun smaller(data: ByteArray, px: Int): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        if (o.outWidth <= 0 || o.outHeight <= 0) return null
+        val (w, h) = ImageFit.inside(o.outWidth, o.outHeight, px, px)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / sample > UNPACKED_PX) sample *= 2
+        var b = BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        while (b.width >= 2 * w && b.height >= 2 * h) b = resized(b, b.width / 2, b.height / 2)
+        return resized(b, w, h)
+    }
+
+    private fun resized(b: Bitmap, w: Int, h: Int): Bitmap = Bitmap.createScaledBitmap(b, w, h, true).also { if (it !== b) b.recycle() }
 
     /** Whose is which is [now] so: what's on screen follows at once. */
     fun changed(now: LogoStore.Index) {

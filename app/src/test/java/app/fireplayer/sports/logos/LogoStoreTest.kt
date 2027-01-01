@@ -20,13 +20,15 @@ class LogoStoreTest {
     private val dir = File(Packs.folder(), "logos")
     private val store = LogoStore(dir)
     private var shrunk = 0
+    /** What a large picture is made into; null: it can't be read. */
+    private var smaller: (ByteArray) -> ByteArray? = { png(9, 9, seed = 99) }
 
     private fun key(words: String) = LogoKey.parse(words)!!
     private fun LogoStore.shown(words: String): ByteArray? = read().mark(key(words))?.let { picture(it).readBytes() }
     private fun files(): Int = dir.walk().count { it.isFile }
 
     private fun <T> intake(staged: File, turns: Turns = Turns({ false }), run: (LogoIntake) -> T): T =
-        LogoIntake(store, staged, turns) { shrunk++; png(9, 9, seed = 99) }.use(run)
+        LogoIntake(store, staged, turns) { shrunk++; smaller(it) }.use(run)
 
     private fun look(pack: File, staged: File = store.staging(), turns: Turns = Turns({ false })): LogoDraft =
         LogoPack.open(pack).use { p -> intake(staged, turns) { it.take(p) { _, _ -> } } }
@@ -141,14 +143,23 @@ class LogoStoreTest {
         assertTrue(assertThrows(Refused::class.java) { sent(ByteArray(LogoIntake.MOST_PICTURE + 1)) }.words.contains("too large"))
     }
 
-    @Test fun veryLargePicturesAreKeptSmaller() {
-        import(Packs.pack(mapOf("marks/a.png" to png(1500, 40, 1), "marks/b.png" to png(1024, 40, 2)), "nba/1" to "marks/a.png", "nba/2" to "marks/b.png"))
+    @Test fun largePicturesAreKeptSmaller() {
+        val large = png(225, 40, 1)
+        val small = png(40, 224, 2)
+        val pack = Packs.pack(mapOf("marks/a.png" to large, "marks/b.png" to small), "nba/1" to "marks/a.png", "nba/2" to "marks/b.png")
+        assertEquals((png(9, 9, seed = 99).size + small.size).toLong(), import(pack).bytes)
         assertEquals(1, shrunk)
         assertArrayEquals(png(9, 9, seed = 99), store.shown("nba/1"))
-        assertArrayEquals(png(1024, 40, 2), store.shown("nba/2"))
+        assertArrayEquals(small, store.shown("nba/2"))
         // Named by what was sent, so the same picture again is known as the one that's there.
-        assertEquals(2, look(Packs.pack(mapOf("marks/a.png" to png(1500, 40, 1), "marks/b.png" to png(1024, 40, 2)), "nba/1" to "marks/a.png", "nba/2" to "marks/b.png")).same)
+        assertEquals(listOf(0, 0, 2, 0, 0), look(pack).counts())
         assertEquals(1, shrunk)
+    }
+
+    @Test fun aPictureAndroidCantReadIsntUsed() {
+        smaller = { null }
+        assertEquals(listOf(1, 0, 0, 0, 1), look(Packs.pack(mapOf("marks/a.png" to png(300, 40, 1), "marks/b.png" to b), "nba/1" to "marks/a.png", "nba/2" to "marks/b.png")).counts())
+        assertTrue(assertThrows(Refused::class.java) { sent(png(300, 40, 1)) }.words.contains("PNG"))
     }
 
     @Test fun nothingChangesWhenItEndsEarly() {
@@ -210,6 +221,7 @@ class LogoStoreTest {
     @Test fun theExamplePack() {
         // As docs/logo-pack says to make one: its Logos folder, zipped.
         val folder = File("../docs/logo-pack")
+        smaller = { it }
         val items = File(folder, "Logos").walk().filter { it.isFile }.map { Packs.Item(it.relativeTo(folder).invariantSeparatorsPath, it.readBytes()) }.toList()
         val draft = import(Packs.file(Packs.zip(items)))
         assertEquals(listOf(5, 0, 0, 1, 0), draft.counts())

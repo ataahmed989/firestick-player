@@ -46,8 +46,8 @@ path, it means another competition, and none of that key's logos are used.
 
 ### The pictures
 
-PNG, best square with a transparent background, 500 x 500 or so. At most 4096 pixels either way and 4 MB; one over
-1024 pixels is kept smaller. One that's dark all over gets a light plate behind it by itself.
+PNG, best square with a transparent background, 500 x 500 or so. At most 4096 pixels either way and 4 MB. The TV keeps
+each at 224 pixels, a little more than it ever shows. One that's dark all over gets a light plate behind it by itself.
 
 ## What's refused
 

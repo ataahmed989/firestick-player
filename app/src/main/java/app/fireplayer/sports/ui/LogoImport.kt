@@ -11,7 +11,6 @@ import app.fireplayer.sports.logos.LogoIntake
 import app.fireplayer.sports.logos.LogoPack
 import app.fireplayer.sports.logos.LogoStore
 import app.fireplayer.titles.TitleStatus.count
-import app.fireplayer.ui.ImageLoader
 import app.fireplayer.ui.PhoneImport
 import app.fireplayer.ui.PhoneImport.Companion.mb
 import app.fireplayer.ui.PhoneStream
@@ -215,7 +214,7 @@ class LogoImport(
             "Cancel" to window::close,
         )
         behind({ LogoPictures.read(picture, window.rows.dp(PREVIEW_DP)) }) { p ->
-            if (p != null) view.show(p.bitmap, p.light)
+            if (p != null) view.show(p.bitmap, p.light == true)
         }
     }
 
@@ -261,8 +260,6 @@ class LogoImport(
         private const val WIDTH_DP = 420
         private const val PREVIEW_DP = 96
         private const val TELL_MS = 100L
-        /** A very large picture is kept this large, px: more than it's ever shown. */
-        private const val SMALLER_PX = 512
 
         private val main = Handler(Looper.getMainLooper())
 
@@ -315,11 +312,12 @@ class LogoImport(
         }
 
         private fun smaller(data: ByteArray): ByteArray? = try {
-            ImageLoader.decodeInside(data, SMALLER_PX, SMALLER_PX, Bitmap.Config.ARGB_8888)?.let { b ->
+            LogoPictures.smaller(data, LogoIntake.KEPT_PX)?.let { b ->
                 ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray().also { b.recycle() }
             }
         } catch (e: OutOfMemoryError) {
-            null
+            // As it came, then: it's a sound one.
+            data
         }
     }
 }

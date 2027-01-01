@@ -682,7 +682,7 @@ object ImageLoader {
     }
 
     /** Decodes [bytes] whole, its shape kept, scaled to fit inside [w] x [h] (never enlarged): a title's logo. */
-    internal fun decodeInside(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config): Bitmap? {
+    private fun decodeInside(bytes: ByteArray, w: Int, h: Int, config: Bitmap.Config): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val sw = bounds.outWidth
