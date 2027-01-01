@@ -77,10 +77,10 @@ object ModeRules {
 
     /**
      * Whether the Settings tab and Search and App Settings list [category]: all of them but TiviMate titles in Simple
-     * Mode. Hidden, its titles keep working as they were set.
+     * Mode (hidden, its titles keep working as they were set), and Sports in a [kids] profile, which has none.
      */
-    fun showsCategory(simple: Boolean, category: SettingsCategory): Boolean =
-        !(simple && category == SettingsCategory.TITLES)
+    fun showsCategory(simple: Boolean, category: SettingsCategory, kids: Boolean = false): Boolean =
+        !(simple && category == SettingsCategory.TITLES) && !(kids && category == SettingsCategory.SPORTS)
 
     /** Whether the Settings tab ends with Open a link: not in Simple Mode. */
     fun showsOpenLink(simple: Boolean): Boolean = !simple

@@ -9,7 +9,7 @@ class SettingsCategoryTest {
     @Test fun theCategoriesAreInTheApprovedOrder() {
         assertEquals(
             listOf(
-                "Playlists & EPG", "Live TV", "Picture-in-picture", "Playback", "Remote & skipping", "Subtitles & audio", "Look",
+                "Playlists & EPG", "Live TV", "Picture-in-picture", "Sports", "Playback", "Remote & skipping", "Subtitles & audio", "Look",
                 "Accounts & services", "Rows", "Home Header", "Add-ons", "This TV", "TiviMate titles", "Profiles", "App",
             ),
             SettingsCategory.entries.map { it.title },
@@ -83,8 +83,9 @@ class SettingsCategoryTest {
             // ...and whether Home, Movies and TV Shows have Recent channels at their top right, on by default ("Live TV
             // on Home" until 2026-12-11, when the picture went to every page).
             "Recent channels on Home, Movies and TV Shows",
-            // Settings › Rows: the Sports page's own window.
-            "Sports",
+            // Sports: everything about it in a group of its own, once a window under Settings › Rows.
+            "Competitions", "Teams and players", "Rows", "Recent channels from", "Team & League Logos",
+            "Show on Home", "Games from", "Show", "Card in Streaming Services", "Shortcut on the rail",
             // Settings › Rows: the order of Home's streaming services, and the rail's service shortcuts.
             "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut",
             // Look: the app's accent colour (blue, or another), and the three glasses, each a dropdown of its Tint and
@@ -129,26 +130,33 @@ class SettingsCategoryTest {
         assertEquals(SettingsCategory.HOME_HEADER, where(SettingsCategory.HOME_HEADER_TIME))
         assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Keep live TV playing on other pages"))
         assertEquals(SettingsCategory.PICTURE_IN_PICTURE, where("Start with sound"))
+        assertEquals(SettingsCategory.SPORTS, where("Team & League Logos"))
+        assertEquals(SettingsCategory.SPORTS, where("Games from"))
     }
 
     /** The Settings tab's sizes: rows 44 dp + 8 dp, the title 34 + 16 dp, 27 dp kept clear above and below. */
-    private fun columns(rows: Int, screenDp: Int) =
-        SettingsCategory.columnsFor(rows, screenDp, rowDp = 44, gapDp = 8, titleDp = 50, edgeDp = 27)
+    private fun columns(rows: Int, screenDp: Int, titleDp: Int = 50) =
+        SettingsCategory.columnsFor(rows, screenDp, rowDp = 44, gapDp = 8, titleDp = titleDp, edgeDp = 27)
 
     @Test fun theSettingsTabStillTakesTwoColumnsWithProfiles() {
-        // Fifteen categories and Open a link: two full columns of eight, eight to a column at most on the Fire TV.
-        assertEquals(16, SettingsCategory.entries.size + 1)
-        assertEquals(2, columns(16, 540))
-        assertEquals(listOf(8, 8), SettingsCategory.inColumns((1..16).toList(), 2).map { it.size })
+        // Sixteen categories and Open a link: nine and eight, as the tab has no title; nine are the most a column takes
+        // on the Fire TV.
+        assertEquals(17, SettingsCategory.entries.size + 1)
+        assertEquals(2, columns(17, 540, titleDp = 0))
+        assertEquals(2, columns(18, 540, titleDp = 0))
+        assertEquals(3, columns(19, 540, titleDp = 0))
+        assertEquals(listOf(9, 8), SettingsCategory.inColumns((1..17).toList(), 2).map { it.size })
     }
 
-    @Test fun simpleModesSettingsTabStillTakesTwoEvenColumns() {
-        // Simple Mode leaves out TiviMate titles and Open a link: fourteen rows, two columns of seven.
-        val rows = SettingsCategory.entries.count { ModeRules.showsCategory(simple = true, category = it) } +
+    @Test fun simpleModesSettingsTabStillTakesTwoColumns() {
+        // Simple Mode leaves out TiviMate titles and Open a link: fifteen rows, eight and seven; a kids profile has no
+        // Sports: two columns of seven.
+        fun rows(kids: Boolean) = SettingsCategory.entries.count { ModeRules.showsCategory(simple = true, category = it, kids = kids) } +
             (if (ModeRules.showsOpenLink(true)) 1 else 0)
-        assertEquals(14, rows)
-        assertEquals(2, columns(rows, 540))
-        assertEquals(listOf(7, 7), SettingsCategory.inColumns((1..rows).toList(), 2).map { it.size })
+        assertEquals(15 to 14, rows(kids = false) to rows(kids = true))
+        assertEquals(2, columns(15, 540))
+        assertEquals(listOf(8, 7), SettingsCategory.inColumns((1..15).toList(), 2).map { it.size })
+        assertEquals(listOf(7, 7), SettingsCategory.inColumns((1..14).toList(), 2).map { it.size })
     }
 
     @Test fun profilesSitJustBeforeAppWithTheirOwnIcon() {

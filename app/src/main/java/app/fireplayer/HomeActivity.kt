@@ -1315,6 +1315,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         rail.setLiveShown(!hidden)
         live.profileChanged()
         showRailServices()
+        settingsFollow()
         vodPages.releaseAll()
         dropSports()
         filmMode.forgetSnapshot()
@@ -1725,17 +1726,27 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The Settings tab's rows, column by column: App settings' categories, then Open a link. */
     private val settingsRows = ArrayList<View>()
 
-    /** The Simple / Advanced Mode the Settings tab was made for (null until it's made). */
+    /** The Simple / Advanced Mode the Settings tab was made for (null until it's made), and whether for a kids profile. */
     private var appliedSimple: Boolean? = null
+    private var appliedKidsRows = false
+
+    private val kidsProfile: Boolean get() = Profiles.of(this).current().kids
 
     /**
-     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]), switched or another profile's: the Settings
-     * tab is made again for it when it lists other rows (TiviMate titles and Open a link are Advanced Mode's; their
-     * settings keep working either way), and the live controls follow. Nothing playing is touched.
+     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]), switched or another profile's: the live
+     * controls and the Settings tab follow. Nothing playing is touched.
      */
     private fun applyMode() {
         live.applyMode()
-        if (!::settingsPage.isInitialized || appliedSimple == videoPrefs.simpleMode) return
+        settingsFollow()
+    }
+
+    /**
+     * The Settings tab is made again when it lists other rows now: TiviMate titles and Open a link are Advanced Mode's
+     * (their settings keep working either way), and a kids profile has no Sports.
+     */
+    private fun settingsFollow() {
+        if (!::settingsPage.isInitialized || appliedSimple == videoPrefs.simpleMode && appliedKidsRows == kidsProfile) return
         val index = pages.indexOfChild(settingsPage)
         val params = settingsPage.layoutParams
         val visibility = settingsPage.visibility
@@ -1763,7 +1774,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Simple Mode leaves out TiviMate titles and Open a link ([ModeRules]); Advanced Mode lists them all.
         val simple = videoPrefs.simpleMode
         appliedSimple = simple
-        val rows = SettingsCategory.entries.filter { ModeRules.showsCategory(simple, it) }.map { category ->
+        val kids = kidsProfile
+        appliedKidsRows = kids
+        val rows = SettingsCategory.entries.filter { ModeRules.showsCategory(simple, it, kids) }.map { category ->
             SettingsRow(category.title, category.icon) { from -> openCategory(category, from) }
         } + listOfNotNull(SettingsRow(SettingsCategory.OPEN_A_LINK, R.drawable.ic_link) { openLink() }.takeIf { ModeRules.showsOpenLink(simple) })
         val columns = SettingsCategory.inColumns(rows, settingsColumns(rows.size))
@@ -1805,6 +1818,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         when (category) {
             SettingsCategory.PLAYLISTS_EPG -> liveSettings.openPlaylistsAndEpg(onClose = { restore(from) }).also { stepBack(settingsPage) }
             SettingsCategory.LIVE_TV -> liveSettings.openLiveOptions(onClose = { restore(from) }).also { stepBack(settingsPage) }
+            SettingsCategory.SPORTS -> sportsWindows().open(SportsWindows.Ask.SETTINGS, onClose = { restore(from) }).also { stepBack(settingsPage) }
             else -> openPanel(category.title, from) { settingsPanels.renderCategory(this, category) }
         }
     }

@@ -73,6 +73,8 @@ class ModeRulesTest {
         for (category in SettingsCategory.entries) {
             assertTrue(ModeRules.showsCategory(simple = false, category = category))
             assertEquals(category != SettingsCategory.TITLES, ModeRules.showsCategory(simple = true, category = category))
+            // A kids profile has no Sports.
+            assertEquals(category != SettingsCategory.SPORTS, ModeRules.showsCategory(simple = false, category = category, kids = true))
         }
         assertFalse(ModeRules.showsOpenLink(true))
         assertTrue(ModeRules.showsOpenLink(false))

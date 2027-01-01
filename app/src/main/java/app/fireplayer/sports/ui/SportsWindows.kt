@@ -30,17 +30,20 @@ import app.fireplayer.ui.ListEntry
 import app.fireplayer.ui.LongList
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
+import app.fireplayer.vod.Page
+import app.fireplayer.vod.data.PageRows
+import app.fireplayer.vod.data.RowSettings
 import app.fireplayer.vod.data.Services
 import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.VodRepositories
 
 /**
- * The windows where a profile chooses its Sports, in the shared settings window: the competitions shown, the teams and
- * players it follows, its rows, whose channels Recent Sports Channels has, and where Sports is opened from (a card among
- * Home's streaming services, a shortcut on the rail); and the team and league logos on this TV, which are every
- * profile's. The first visit's choosing is the first two of them, and then the logos while there are none. Every change
- * is kept at once, so Back is always safe. [placed]: its card or its shortcut changed; [grouped]: the guide's groups
- * did. [busy]: playback struggles.
+ * The windows where a profile chooses its Sports, in the shared settings window (Settings › Sports, and the page's own
+ * button): the competitions shown, the teams and players it follows, its rows, whose channels Recent Sports Channels has,
+ * the games Home shows, and where Sports is opened from (a card among Home's streaming services, a shortcut on the rail);
+ * and the team and league logos on this TV, which are every profile's. The first visit's choosing is the first two of
+ * them, and then the logos while there are none. Every change is kept at once, so Back is always safe. [placed]: its
+ * card or its shortcut changed; [grouped]: the guide's groups did. [busy]: playback struggles.
  */
 class SportsWindows(
     private val activity: Activity,
@@ -58,7 +61,8 @@ class SportsWindows(
     private val main = Handler(Looper.getMainLooper())
     /** The team list being read, for the window that's open. */
     private var reading: SportsFeed.Ask? = null
-    private var groups: List<SavedGroup> = emptyList()
+    /** The viewer's channel groups; null until they're read. */
+    private var groups: List<SavedGroup>? = null
     private var logos = LogoStore.Index()
     private val paints by lazy { SportsPaints(Tokens(activity), activity.resources.displayMetrics.scaledDensity) }
     /** Home's own rows, which its card is in; null when they couldn't be read. */
@@ -79,24 +83,34 @@ class SportsWindows(
                 if (choice.leagues.isEmpty()) panel.focusEntry(League.DEFAULT_ORDER[0].key)
             }
             Ask.TEAMS -> panel.open(FOLLOW, closed, wide = true) { sports(this) }
-            Ask.SETTINGS -> load { panel.open(TITLE, closed) { all(this) } }
+            Ask.SETTINGS -> {
+                panel.open(TITLE, closed) { all(this) }
+                readGroups()
+            }
         }
         LogoImport.read(activity, ::now)
     }
 
     /** From a settings window: Sports over it. */
     fun openOver() {
-        val from = panel.session
-        load { if (panel.isOpen && panel.session == from) panel.openSub(TITLE) { all(this) } }
+        panel.openSub(TITLE) { all(this) }
+        readGroups()
         LogoImport.read(activity, ::now)
     }
 
-    /** The viewer's channel groups first, read behind the screen: one of them is named in the window. */
-    private fun load(then: () -> Unit) = LiveDb.writes.execute {
-        val all = LiveDb.get(activity).savedGroups()
-        main.post {
-            groups = all
-            if (!activity.isDestroyed) then()
+    /**
+     * The viewer's channel groups, one of which the window in front names: read behind the screen, after what's being
+     * written. The window doesn't wait for them, for a playlist's update can take a while.
+     */
+    private fun readGroups() {
+        val window = panel.session
+        LiveDb.writes.execute {
+            val all = LiveDb.get(activity).savedGroups()
+            main.post {
+                groups = all
+                // One opened from it meanwhile stays as it is: back from there, it's drawn again with them.
+                if (!activity.isDestroyed && panel.isOpen && panel.session == window) panel.refresh()
+            }
         }
     }
 
@@ -110,9 +124,10 @@ class SportsWindows(
         row(COMPETITIONS, count(c.leagues.size, "None")) { openSub(COMPETITIONS, wide = true) { competitions(this, first = false) } }
         row(FOLLOW, count(c.follows.size + c.whole.size, "None")) { openSub(FOLLOW, wide = true) { sports(this) } }
         header("Sports page")
-        row("Rows", SportsRows.order(c).count { it !in c.hidden }.let { if (it == 1) "1 row" else "$it rows" }) { openSub("Rows", wide = true) { rows(this) } }
+        row(ROWS, SportsRows.order(c).count { it !in c.hidden }.let { if (it == 1) "1 row" else "$it rows" }) { openSub(ROWS, wide = true) { rows(this) } }
         groupRow(this)
         row(LOGOS, if (logos.size == 0) "None" else many(logos.size)) { openSub(LOGOS) { logos(this) } }
+        rowSettings?.let { home(this, it) }
         header("Open Sports from")
         rowSettings?.let { rows ->
             row(CARD, SettingsPanels.onOff(rows.sportsCard != null), twoLines = true) {
@@ -123,6 +138,19 @@ class SportsWindows(
         }
         shortcut(this)
         message(Espn.CREDIT)
+    }
+
+    /** The games Home has: its row, which is also among Home's in Settings › Rows, and which ones it shows. */
+    private fun home(p: SidePanel, rows: RowSettings): Unit = with(p) {
+        header("${HomeGames.TITLE} on Home")
+        val on = rows.entries(Page.HOME).any { it.on && it.spec.key == PageRows.GAMES }
+        row(ON_HOME, SettingsPanels.onOff(on)) {
+            rows.setOn(Page.HOME, PageRows.GAMES, !on)
+            refresh()
+        }
+        if (!on) return
+        choice(HomeGames.FROM, HomeGames.FROMS, if (choice.homeMine) 1 else 0) { i -> hub.change { it.copy(homeMine = i == 1) } }
+        choice(HomeGames.SHOW, HomeGames.SHOWS, if (choice.homeLive) 1 else 0) { i -> hub.change { it.copy(homeLive = i == 1) } }
     }
 
     /**
@@ -445,18 +473,23 @@ class SportsWindows(
      * another is chosen here, or Sports' own comes back, for its channels to be put in anew.
      */
     private fun groupRow(p: SidePanel) {
+        val groups = groups
+        if (groups == null) {
+            p.row(GROUP, "", enabled = false) {}
+            return
+        }
         val own = groups.any { it.id == SavedGroup.SPORTS }
         val at = groups.indexOfFirst { it.id == choice.group }
-        p.choice("Recent channels from", groups.map { it.name } + if (own) emptyList() else listOf("Restore the Sports group"), at, valueText = groups.getOrNull(at)?.name ?: "No group") { i ->
-            val g = groups.getOrNull(i) ?: restored()
+        p.choice(GROUP, groups.map { it.name } + if (own) emptyList() else listOf("Restore the Sports group"), at, valueText = groups.getOrNull(at)?.name ?: "No group") { i ->
+            val g = groups.getOrNull(i) ?: restored(groups)
             hub.change { it.copy(group = g.id) }
         }
     }
 
-    private fun restored(): SavedGroup {
-        val name = SavedGroups.SPORTS_NAME.takeIf { SavedGroups.refusal(groups, it) == null } ?: "Sports channels"
+    private fun restored(all: List<SavedGroup>): SavedGroup {
+        val name = SavedGroups.SPORTS_NAME.takeIf { SavedGroups.refusal(all, it) == null } ?: "Sports channels"
         val g = SavedGroup(SavedGroup.SPORTS, name)
-        groups = groups + g
+        groups = all + g
         LiveDb.writes.execute {
             LiveDb.get(activity).saveGroup(g)
             main.post { grouped() }
@@ -468,10 +501,16 @@ class SportsWindows(
         const val TITLE = "Sports"
         private const val COMPETITIONS = "Competitions"
         private const val FOLLOW = "Teams and players"
+        private const val ROWS = "Rows"
+        private const val GROUP = "Recent channels from"
+        private const val ON_HOME = "Show on Home"
         const val SHORTCUT = "Shortcut on the rail"
         private val PLACES = listOf("Most recent", "First", "Second")
         const val CARD = "Card in Streaming Services"
         private const val LOGOS = "Team & League Logos"
+
+        /** Every row of the window, as the settings' list names them ([app.fireplayer.ui.SettingsCategory.SPORTS]). */
+        val SETTINGS = listOf(COMPETITIONS, FOLLOW, ROWS, GROUP, LOGOS, ON_HOME, HomeGames.FROM, HomeGames.SHOW, CARD, SHORTCUT)
         /** The team window's rows before its teams, and the rows window's before its rows. */
         private const val FIRST = 3
         private const val ROWS_FIRST = 2

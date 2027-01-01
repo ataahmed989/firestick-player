@@ -269,6 +269,11 @@ class HomeGames(
 
     companion object {
         const val TITLE = "Live & Upcoming"
+        /** Its choices, in Settings › Sports and under Home's rows: whose games, and whether those to come too. */
+        const val FROM = "Games from"
+        const val SHOW = "Show"
+        val FROMS = listOf("All my sports", "My teams only")
+        val SHOWS = listOf("Live and upcoming", "Live only")
         private val NONE = RowModel(PageRows.GAMES, "", emptyList())
 
         /** After the page came in front, for the first time or again: its own rows and pictures come first. */

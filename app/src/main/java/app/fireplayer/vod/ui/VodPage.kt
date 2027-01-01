@@ -3060,7 +3060,7 @@ class VodPage(
         const val NO_ROWS = "Every row on this page is off. Switch some on in Settings › Rows."
 
         /** Home with no row on but its games. */
-        const val NO_GAMES = "No games to show. Choose your sports in Settings › Rows."
+        const val NO_GAMES = "No games to show. Choose your sports in Settings › Sports."
         /** A kids profile with no TMDB key: its titles are all checked on TMDB, so none can show. */
         const val KIDS_NO_KEY = "A kids profile needs a TMDB key. Add one in Settings › Accounts & services."
         /** Rows are asked again when the page comes back after this long (the repository answers from its cache). */

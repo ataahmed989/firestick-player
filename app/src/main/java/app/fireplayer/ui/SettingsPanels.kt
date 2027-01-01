@@ -114,7 +114,7 @@ class SettingsPanels(
     /** Settings › Rows › Service shortcuts was changed: the rail shows them again. */
     var onRailServicesChanged: () -> Unit = {}
 
-    /** Settings › Rows › Sports: its window over this one. Null (the film player): the row isn't there. */
+    /** Settings › Sports: its window over the one that's open. Null (the film player): it isn't listed. */
     var onSports: (() -> Unit)? = null
 
     /** Called after a font arrives from the phone (or is removed), so the subtitles can switch to it. */
@@ -184,24 +184,26 @@ class SettingsPanels(
     fun renderCategories(panel: SidePanel): Unit = with(panel) {
         onSearch?.let { searchBubble(it) }
         val live = liveWindows
+        val kids = app.fireplayer.profiles.Profiles.of(activity).current().kids
         // With the icons the Settings tab shows beside them.
         for (category in SettingsCategory.entries) {
             // Profiles are managed from the home screen only: never while a profile's film plays.
             if (category == SettingsCategory.PROFILES && inPlayer) continue
             // Simple Mode leaves out TiviMate titles (still set as it was; Advanced Mode lists it again).
-            if (!ModeRules.showsCategory(prefs.simpleMode, category)) continue
-            if (!category.isLive) iconRow(category.title, category.icon) { openSub(category.title) { renderCategory(this, category) } }
+            if (!ModeRules.showsCategory(prefs.simpleMode, category, kids)) continue
+            if (category == SettingsCategory.SPORTS) onSports?.let { iconRow(category.title, category.icon, it) }
+            else if (!category.isLive) iconRow(category.title, category.icon) { openSub(category.title) { renderCategory(this, category) } }
             else if (live != null) iconRow(category.title, category.icon) { live(category) }
         }
     }
 
     /**
      * One category's window, built from the sections below. Playlists & EPG and Live TV are Live TV's own windows
-     * ([liveWindows]), so nothing is drawn for them here.
+     * ([liveWindows]) and Sports has its own ([onSports]), so nothing is drawn for them here.
      */
     fun renderCategory(panel: SidePanel, category: SettingsCategory): Unit = with(panel) {
         when (category) {
-            SettingsCategory.PLAYLISTS_EPG, SettingsCategory.LIVE_TV -> Unit
+            SettingsCategory.PLAYLISTS_EPG, SettingsCategory.LIVE_TV, SettingsCategory.SPORTS -> Unit
             SettingsCategory.PICTURE_IN_PICTURE -> pipSection(this)
             SettingsCategory.PLAYBACK -> {
                 header("Playback")
