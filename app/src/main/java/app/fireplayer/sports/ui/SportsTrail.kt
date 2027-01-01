@@ -38,6 +38,10 @@ class SportsTrail {
     /** A game opened from elsewhere is what's open ([visit]). */
     val visiting: Boolean get() = visit != null
 
+    /** The last visit's game was found in a search opened from the pages here, which wait for Back from that search. */
+    var searched = false
+        private set
+
     fun pick(t: Tab) {
         visit = null
         own.clear()
@@ -51,8 +55,10 @@ class SportsTrail {
         if (on.size > DEEPEST) on.removeAt(0)
     }
 
-    /** [s] opened from elsewhere in the app. */
-    fun visit(s: Screen) {
+    /** [s] opened from elsewhere in the app. [searched]: found in a search opened from Sports. */
+    fun visit(s: Screen, searched: Boolean = false) {
+        // A search opened from a visited game's page came from where that game did.
+        this.searched = searched && (visit == null || this.searched)
         visit = arrayListOf(s)
     }
 

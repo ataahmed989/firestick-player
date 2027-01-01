@@ -1474,7 +1474,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         gameFrom = rail.selected
         vodPages.current?.keepSearch()
         serviceFrom = null
-        sportsTrail.visit(SportsTrail.OfGame(game))
+        sportsTrail.visit(SportsTrail.OfGame(game), searched = sportsSearch)
         sportsOn = true
         showTab(tabOf(Sports))
         rail.focusSelected()
@@ -1482,6 +1482,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     override fun leaveSports() {
+        // As it was for the search this game was found in: another may have been opened from the game's page meanwhile.
+        sportsSearch = sportsTrail.searched
         showTab(gameFrom)
         rail.focusSelected()
         focusPage()
