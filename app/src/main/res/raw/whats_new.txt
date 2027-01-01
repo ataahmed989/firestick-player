@@ -1,3 +1,10 @@
+Your own team and league logos
+- Sports shows the team and league logos you send from your phone: Sports settings › Team & League Logos › Import from phone.
+- Scan the code, then choose a logo pack or one logo. Your TV says what's in it and asks before it keeps anything.
+- Until you send some, teams are shown by their letters.
+- Sports' shortcut on the rail works like the streaming services': the pages opened last, or pinned first or second.
+- Without its card in Streaming Services, Sports keeps the first shortcut.
+---
 Games in team colors, and on Home
 - Games show in their two teams' colors: on Sports' banner and cards, and on the pages of games and teams.
 - Home has a new row, Live & Upcoming, with the games of the sports you chose in Sports. Those on now come first.
