@@ -89,8 +89,8 @@ show the same ones, in two sizes.
 
 ## 6. Tested
 
-- **Unit tests:** 3,381 run, none failed, 22 skipped (3,326 in 1.0.505). New ones, all with made-up packs: whose logo
-  is whose (names that several competitions share, ids that aren't ones), one picture for many, teams without one, a
+- **Unit tests:** 3,387, none failed, 21 of them skipped (3,326 in 1.0.505). New ones, all with made-up packs: whose
+  logo is whose (names that several competitions share, ids that aren't ones), one picture for many, teams without one, a
   zip that is cut off, damaged, locked, full of links or of paths that lead out of it, pictures that are broken or
   unpack to far more than their size, Cancel at every point, a change that can't be written, a link that has run out,
   five wrong numbers, two phones at once, a phone that stops sending.
@@ -124,30 +124,31 @@ show the same ones, in two sizes.
 ## 7. What it costs
 
 On the simulated TV, this branch and 1.0.505 in turns, both shrunk as a release is and compiled the same way, with the
-same sports and the same made-up data. Its drawing is done by the processor and its speed swings by a quarter and more
-from one minute to the next, so the times only say something side by side.
+same sports and the same made-up data. It has one processor core for everything, and its speed swings by a quarter and
+more from one minute to the next, so the times only say something side by side.
 
-- **Starting the app,** the middle of 18 cold starts each: 7.8 s for 1.0.505 and 8.1 s for this; the main thread worked
-  6.4 s in both.
-- **Scrolling** over 23 cards on Sports for 25 s, the middle of nine runs each: as many frames in both (293 and 292),
-  half of them within 150 ms and nine in ten within 200 ms on this slow machine. The drawing thread worked 14.2 s, and
-  14.3 s in 1.0.505; the main thread 2.8 s, and 2.4 s there. The logos' own thread, in the background, worked 1.7 s,
-  where the feed's pictures took 0.3 s: those had at least three times the room in memory, so fewer were read again, and
-  came from the feed in the size they're shown in.
-- **Memory** the app holds itself (Java and native), two rounds each, 1.0.505 and then this: on Home 36 to 40 MB and 39
-  to 43; on Sports 45 to 49 and 46; after the scrolling 57 to 59 and 56 to 63; a little after leaving 57 to 60 and 57 to
-  63.
+- **Starting the app,** the middle of 19 cold starts, and of 12 of 1.0.505: 9.6 s and 9.3 s; the main thread worked
+  8.0 s and 8.2 s. A recording of one start has 2 percent of that in Sports, and no card or logo is touched in its first
+  16 seconds.
+- **Scrolling** over 23 cards on Sports for 25 s, the middle of six runs, and of nine of 1.0.505: 247 frames and 269,
+  half of them within 250 ms and 200 ms, nine in ten within 400 ms and 300 ms. The drawing thread worked 17.4 s and
+  17.1 s, the main thread 3.7 s and 3.0 s. The missing frames match what the logos' own thread takes of the one core:
+  2.3 s, where the feed's pictures took 0.5 s. Those had at least three times the room in memory, so fewer were read
+  again, and came from the feed in the size they're shown in. A Fire TV has four cores, and the thread works at
+  background priority there.
+- **Memory** the app holds itself (Java and native), 1.0.505 and then this: on Home 41 MB and 39 to 40; after the
+  scrolling 66 to 68 and 62 to 69; a little after leaving 67 to 68 and 63 to 69.
 - **In memory** with a live channel in the corner: 16 logos 0.9 MB, 75 logos 3.6 MB, 83 logos just under the 4 MiB
   that's allowed, none a few seconds after Sports is left.
 - **A full import** (64 MB, 1,250 pictures): the check takes about 70 s of processor time at background priority, as
   much as before the pictures were made smaller, and the logos take 26 MB on the TV, not 60.
-- **The app** grows by 29 KB. No logo is in it.
+- **The app** grows by 33 KB. No logo is in it.
 
 ## 8. What stays open
 
-- **Not tried on a Fire TV.** How long it takes to check a full pack, and whether a live channel in the corner stays as
-  smooth meanwhile, is to be measured there.
+- **Not tried on a Fire TV.** How long it takes to check a full pack, whether a live channel in the corner stays as
+  smooth meanwhile, and how Sports scrolls with a full pack, is to be measured there.
 - **Not tried with a real phone.** The browser was Chromium with an iPhone's and an Android phone's size; Safari may
   behave differently, above all when the phone locks in the middle of a transfer.
-- **Without imported logos** teams show their letters, and tennis players their initials instead of a flag. Until now
-  the feed's own pictures were there.
+- **Without imported logos** teams show their letters, and tennis players, where they have a tile or a page, their
+  initials instead of a flag. Until now the feed's own pictures were there.
