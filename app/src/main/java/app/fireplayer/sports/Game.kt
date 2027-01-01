@@ -81,6 +81,9 @@ data class Game(
     /** Put off, called off or stopped for good: over without a result. */
     val off: Boolean get() = mark == Mark.POSTPONED || mark == Mark.CANCELED || mark == Mark.ABANDONED
 
+    /** A tennis match's court, or where it is when no court is said. */
+    val court: String get() = venue.substringBefore(AT)
+
     /** "NBA", or the cup it's really a game of. */
     val competition: String get() = cup.ifEmpty { league.label }
 
@@ -91,6 +94,11 @@ data class Game(
         league.teamKey(away.id) -> away.takeIf { it.known }
         league.teamKey(home.id) -> home.takeIf { it.known }
         else -> null
+    }
+
+    companion object {
+        /** In a tennis match's [venue], between its court and where that is. */
+        const val AT = " \u2022 "
     }
 }
 

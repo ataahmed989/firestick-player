@@ -206,7 +206,7 @@ object Espn {
         val a = sides.optJSONObject(0)?.let { opponent(it, state) } ?: return null
         val b = sides.optJSONObject(1)?.let { opponent(it, state) } ?: return null
         if (!a.known && !b.known) return null
-        val court = c.optJSONObject("venue")?.let { v -> listOf(v.text("court"), v.text("fullName")).filter { it.isNotEmpty() }.joinToString(" • ") }.orEmpty()
+        val court = c.optJSONObject("venue")?.let { v -> listOf(v.text("court"), v.text("fullName")).filter { it.isNotEmpty() }.joinToString(Game.AT) }.orEmpty()
         return Game(
             id = c.text("id").ifEmpty { return null },
             league = league, start = start, state = state, away = a, home = b,

@@ -234,7 +234,8 @@ class TeamFace(look: SportsLook) : GameFace(look) {
 
 /**
  * A tennis match's: a scoreboard. The tournament and its round over it; the two players each on their half of the court,
- * the net between them; past its leaning end their sets, or when it starts; how it stands and where it's on at the foot.
+ * the net between them; past its leaning end their sets, or when it starts; at the foot how it stands and where it's on,
+ * or its court while no channel is known.
  */
 class MatchFace(look: SportsLook) : GameFace(look) {
 
@@ -253,9 +254,11 @@ class MatchFace(look: SportsLook) : GameFace(look) {
     private var columns = 0
     private var each = 0f
     private var day = ""
+    /** When it starts; blank once it's under way, and when that isn't set. */
     private var time = ""
-    private var state: CharSequence = ""
-    private var on: CharSequence = ""
+    /** At the foot's two ends: how it stands, or something of one to come. */
+    private var left: CharSequence = ""
+    private var right: CharSequence = ""
 
     private fun top(i: Int): Float = courtTop + i * (halfH + netH)
 
@@ -293,10 +296,12 @@ class MatchFace(look: SportsLook) : GameFace(look) {
             name(i, s.short, p.line, lineSize, room)
         }
 
-        val whole = if (time.isEmpty()) look.state(g) else ""
-        state = cut(whole, p.state, all - before)
-        val left = all - before - width(state, p.state) - if (live || state.isNotEmpty()) p.at(GAP) else 0f
-        on = if (g.over || g.networks.isEmpty() || left < p.at(ON_LEAST)) "" else cut(g.networks[0], p.about, left)
+        val facts = if (g.over) emptyList() else listOf(g.networks.firstOrNull().orEmpty(), g.court).filter { it.isNotEmpty() }
+        val soon = time.isNotEmpty()
+        val more = if (soon && facts.size < 2) "" else facts.firstOrNull().orEmpty()
+        left = if (soon) cut(facts.lastOrNull().orEmpty(), p.about, if (more.isEmpty()) all else all / 2f) else cut(look.state(g), p.state, all - before)
+        val room = all - before - width(left, if (soon) p.about else p.state) - p.at(GAP)
+        right = if (room < p.at(ON_LEAST)) "" else cut(more, p.about, room)
     }
 
     private fun serves(g: Game, s: Side) = s.serving && g.live
@@ -342,8 +347,8 @@ class MatchFace(look: SportsLook) : GameFace(look) {
             text(canvas, time, w - pad - p.start.measureText(time) / 2f, net + p.at(TIME_DOWN), p.start)
         }
         val foot = (top(1) + halfH + h) / 2f
-        state(canvas, state, pad, foot)
-        text(canvas, on, w - pad - width(on, p.about), foot, p.about)
+        if (time.isNotEmpty()) text(canvas, left, pad, foot, p.about) else state(canvas, left, pad, foot)
+        text(canvas, right, w - pad - width(right, p.about), foot, p.about)
     }
 
     companion object {

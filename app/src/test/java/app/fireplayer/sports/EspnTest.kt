@@ -183,6 +183,8 @@ class EspnTest {
         assertEquals("Summer Open", g.note)
         assertEquals("Round 1", g.round)
         assertEquals("Court 6 • Some City", g.venue)
+        assertEquals("Court 6", g.court)
+        assertEquals("Some City", g.copy(venue = "Some City").court)
         assertEquals("Björn Test", g.first.name)
         assertEquals("B. Test", g.first.short)
         assertEquals(3, g.first.rank)
