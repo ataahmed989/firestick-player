@@ -12,6 +12,7 @@ import app.fireplayer.sports.logos.LogoIntake
 import app.fireplayer.sports.logos.LogoStore
 import app.fireplayer.ui.ImageFit
 import app.fireplayer.ui.NewestFirstQueue
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.util.Collections
@@ -54,12 +55,17 @@ object LogoPictures {
     /** Those that show their logos now. */
     private val crests: MutableSet<Crest> = Collections.newSetFromMap(WeakHashMap())
     private val asked = HashMap<String, Read>()
-    /** What [reader] unpacks each picture into, used again for the next one: a new one each time is all work for the memory. */
-    @Volatile private var desk: Bitmap? = null
+    @Volatile private var desk: Desk? = null
     private var kept: LogoStore? = null
     private var index: LogoStore.Index? = null
     private var looking = false
     private val idle = Runnable { if (crests.isEmpty()) trim() }
+
+    /** What [reader] reads each file and unpacks each picture into, for the next one too: new ones each time keep Android tidying up. */
+    private class Desk {
+        var file = ByteArray(96 shl 10)
+        val picture: Bitmap = Bitmap.createBitmap(LogoIntake.KEPT_PX, LogoIntake.KEPT_PX, Bitmap.Config.ARGB_8888)
+    }
 
     fun store(context: Context): LogoStore =
         kept ?: LogoStore(File(context.applicationContext.noBackupFilesDir, "sports_logos")).also { kept = it }
@@ -135,17 +141,20 @@ object LogoPictures {
     }
 
     private fun read(file: File, px: Int, ink: Boolean): LogoPicture? = try {
-        val on = desk ?: Bitmap.createBitmap(LogoIntake.KEPT_PX, LogoIntake.KEPT_PX, Bitmap.Config.ARGB_8888).also { desk = it }
-        read(file.readBytes(), px, ink, on)
+        val on = desk ?: Desk().also { desk = it }
+        val size = file.length().toInt()
+        if (on.file.size < size) on.file = ByteArray(size)
+        DataInputStream(file.inputStream()).use { it.readFully(on.file, 0, size) }
+        read(on.file, px, ink, size, on.picture)
     } catch (e: IOException) {
         null
     } catch (e: OutOfMemoryError) {
         null
     }
 
-    /** The picture in [data], no larger than [px] either way, its [ink] looked at; null when Android can't read it. Any thread. */
-    fun read(data: ByteArray, px: Int, ink: Boolean = true, on: Bitmap? = null): LogoPicture? {
-        val b = smaller(data, px, on) ?: return null
+    /** The picture in [data]'s first [size] bytes, no larger than [px] either way, its [ink] looked at, as [smaller] reads it. */
+    fun read(data: ByteArray, px: Int, ink: Boolean = true, size: Int = data.size, on: Bitmap? = null): LogoPicture? {
+        val b = smaller(data, px, size, on) ?: return null
         val light = if (!ink) null else IntArray(b.width * b.height).let { dots ->
             b.getPixels(dots, 0, b.width, 0, 0, b.width, b.height)
             LogoPlate.light(dots, dots.size)
@@ -156,21 +165,21 @@ object LogoPictures {
     }
 
     /**
-     * The picture in [data] fitted inside [px] x [px], never enlarged, with all its dots counted: halved until it's
-     * nearly so. Left to Android, a PNG is read smaller by leaving most of them out, and a logo's small letters and
-     * fine lines break up. Unpacked into [on], if it's large enough, which then isn't what comes back. Null when Android
-     * can't read it. Any thread.
+     * The picture in [data]'s first [size] bytes fitted inside [px] x [px], never enlarged, with all its dots counted:
+     * halved until it's nearly so. Left to Android, a PNG is read smaller by leaving most of them out, and a logo's small
+     * letters and fine lines break up. Unpacked into [on], if it's large enough, which then isn't what comes back. Null
+     * when Android can't read it. Any thread.
      */
-    fun smaller(data: ByteArray, px: Int, on: Bitmap? = null): Bitmap? {
+    fun smaller(data: ByteArray, px: Int, size: Int = data.size, on: Bitmap? = null): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, o)
+        BitmapFactory.decodeByteArray(data, 0, size, o)
         if (o.outWidth <= 0 || o.outHeight <= 0) return null
         val (w, h) = ImageFit.inside(o.outWidth, o.outHeight, px, px)
         var sample = 1
         while (maxOf(o.outWidth, o.outHeight) / sample > UNPACKED_PX) sample *= 2
         val into = on?.takeIf { sample == 1 && o.outWidth * o.outHeight * 4 <= it.allocationByteCount }
         fun unpacked(into: Bitmap?): Bitmap? = BitmapFactory.decodeByteArray(
-            data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample; inMutable = into != null; inBitmap = into },
+            data, 0, size, BitmapFactory.Options().apply { inSampleSize = sample; inMutable = into != null; inBitmap = into },
         )
         // One of 16 bits a colour takes twice the room: Android throws then, and it's unpacked by itself.
         var b = into?.let { try { unpacked(it) } catch (e: IllegalArgumentException) { null } } ?: unpacked(null) ?: return null
