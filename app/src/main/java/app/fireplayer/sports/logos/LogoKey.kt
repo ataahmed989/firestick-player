@@ -19,10 +19,11 @@ data class LogoKey(val league: League, val id: String = SELF) {
     companion object {
         const val SELF = "league"
 
-        /** An id as the feed writes one, and no other way to write the same one ("007"). */
-        private val ID = Regex("0|[1-9][0-9]{0,11}")
+        fun of(league: League, id: String): LogoKey? = if (id == SELF || isId(id)) LogoKey(league, id) else null
 
-        fun of(league: League, id: String): LogoKey? = if (id == SELF || ID.matches(id)) LogoKey(league, id) else null
+        /** An id as the feed writes one, and no other way to write the same one ("007"). Asked for every card shown: no Regex. */
+        private fun isId(id: String): Boolean =
+            id.length in 1..12 && id.all { it in '0'..'9' } && (id[0] != '0' || id.length == 1)
 
         /** [LogoKey.inPack] read back. */
         fun parse(words: String): LogoKey? = League.of(words.substringBefore('/'))?.let { of(it, words.substringAfter('/', "")) }

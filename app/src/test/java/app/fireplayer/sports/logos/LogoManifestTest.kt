@@ -16,6 +16,7 @@ class LogoManifestTest {
 
     @Test fun keysAreAnIdInACompetition() {
         assertEquals(LogoKey(League.PREMIER_LEAGUE, "359"), LogoKey.parse("epl/359"))
+        for (good in listOf("epl/0", "epl/7", "epl/123456789012")) assertEquals(good, LogoKey.parse(good)!!.inPack)
         assertTrue(LogoKey.parse("epl/league")!!.self)
         for (bad in listOf("epl", "epl/", "epl/007", "epl/+7", "epl/7a", "epl/Arsenal", "epl/3/5", "cricket/3", "/3", "", "epl/League", "epl/ 3", "epl/٣", "epl/1234567890123")) assertNull(bad, LogoKey.parse(bad))
         // A soccer team is itself in every competition; a college's two teams aren't one.
