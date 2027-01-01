@@ -17,7 +17,6 @@ import app.fireplayer.sports.Boards
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.GameWords
 import app.fireplayer.sports.League
-import app.fireplayer.sports.Side
 import app.fireplayer.sports.Sport
 import app.fireplayer.sports.TeamColors
 import app.fireplayer.ui.Perf
@@ -90,6 +89,9 @@ class SportsLook(val context: Context, val paints: SportsPaints, val logos: Logo
 
     fun state(g: Game): String = words.state(g, now, old[g.league])
 
+    /** The same in its card's places. */
+    fun said(g: Game): GameWords.Said = words.card(g, now, old[g.league])
+
     /** How wide [item]'s card is, dp. */
     fun width(item: Item): Float = when (item) {
         is Item.OfGame -> paints.game.w
@@ -109,9 +111,9 @@ class SportsLook(val context: Context, val paints: SportsPaints, val logos: Logo
 
 /**
  * One card of the Sports pages: a game, a team or competition, a channel, or something to do ([Item]). A game's is in
- * its two sides' colours ([TeamColors]), a crest on each and the score between them; a tennis match's has its players
- * and their sets on two lines. One view that draws itself, filled again in place as its row moves ([bind]); its words
- * are fitted and its ground is made when they change, never while drawing. As wide and high as its row makes it.
+ * its two sides' colours ([TeamColors], [TeamFace]); a tennis match's is a scoreboard ([MatchFace]). One view that draws
+ * itself, filled again in place as its row moves ([bind]); its words are fitted and its shapes are made when they
+ * change, never while drawing. As wide and high as its row makes it.
  */
 @SuppressLint("ViewConstructor")
 class SportsCard(context: Context, private val look: SportsLook) : View(context) {
@@ -140,8 +142,11 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
     private val pad = t.dpf(SportsSizes.PAD)
     private val one = Crest(this)
     private val two = Crest(this)
-    /** A game's: its sides, how it stands, what it's part of, where it's on. */
-    private val lines = arrayOfNulls<CharSequence>(5)
+    private val lines = arrayOfNulls<CharSequence>(4)
+    private val teams by lazy(LazyThreadSafetyMode.NONE) { TeamFace(look) }
+    private val match by lazy(LazyThreadSafetyMode.NONE) { MatchFace(look) }
+    /** Its game's, null for anything else. */
+    private var face: GameFace? = null
     private val ground = Paint(Paint.ANTI_ALIAS_FLAG)
     private var colors: TeamColors.Pair? = null
     /** Whether its game is shown as on now, worked out as it's filled. */
@@ -171,8 +176,13 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
         stamp = look.stamp
         cardW = t.dpf(look.width(item))
         live = item is Item.OfGame && look.live(item.game)
+        face = if (item !is Item.OfGame) null else if (item.game.league.tennis) match else teams
         when (item) {
-            is Item.OfGame -> {
+            is Item.OfGame -> if (item.game.league.tennis) {
+                // Players have no crests, and their names say it all.
+                one.release()
+                two.release()
+            } else {
                 one.show(item.game, item.game.first, colored = true)
                 two.show(item.game, item.game.second, colored = true)
                 val c = TeamColors.of(item.game)
@@ -204,8 +214,8 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
             two.release()
             return
         }
-        when (item) {
-            is Item.OfGame -> { one.load(); two.load() }
+        when (val it = item) {
+            is Item.OfGame -> if (!it.game.league.tennis) { one.load(); two.load() }
             is Item.OfEntry -> one.load()
             else -> Unit
         }
@@ -223,20 +233,7 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
         val w = cardW
         lines.fill(null)
         when (val it = item) {
-            is Item.OfGame -> {
-                val g = it.game
-                val sides = listOf(g.first, g.second)
-                for ((i, s) in sides.withIndex()) lines[i] =
-                    if (g.league.tennis) cut(GameWords.side(s), p.line, w - 2 * p.at(GAME_PAD) - p.at(FLAG + GAP) - setsRoom(s))
-                    else cut(GameWords.side(s), p.side, 2 * p.at(CREST_X - NAME_IN))
-                val room = w - 2 * p.at(GAME_PAD) - if (live) p.liveW(p.at(PILL_PAD)) + p.at(LIVE_GAP) else 0f
-                val state = look.state(g)
-                // The state is said whole; where it's on has what's left.
-                lines[2] = cut(state, p.state, room)
-                lines[3] = cut(GameWords.join(if (it.mixed) g.competition else "", g.note, g.round), p.about, w - 2 * p.at(GAME_PAD))
-                val left = room - p.state.measureText(state) - t.dpf(TAG_GAP)
-                lines[4] = if (g.over || g.networks.isEmpty() || left < t.dpf(TAG_LEAST)) null else cut(g.networks[0], p.about, left)
-            }
+            is Item.OfGame -> face?.fit(it, live)
             is Item.OfEntry -> inTwo(if (it.all) SEE_ALL else it.entry.name, p.tile, w - 2 * t.dpf(TILE_PAD), TextUtils.TruncateAt.END, lines)
             is Item.OfChannel -> {
                 val room = w - 2 * pad
@@ -252,59 +249,24 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
         }
     }
 
-    private fun setsRoom(s: Side): Float = if (s.sets.isEmpty()) 0f else p.at(SET_W * s.sets.size + SCORE_GAP + BALL_ROOM)
-
     override fun onDraw(canvas: Canvas) {
         if (!offWindow || !canvas.isHardwareAccelerated) Perf.trace("sports card") { drawCard(canvas) }
     }
 
     private fun drawCard(canvas: Canvas) {
-        p.card(canvas, cardW, height.toFloat(), focus, if (scaleX > 0f) scaleX else 1f, ground.takeIf { item is Item.OfGame })
+        val h = height.toFloat()
+        p.surface(canvas, cardW, h, ground.takeIf { face is TeamFace })
         when (val it = item) {
-            is Item.OfGame -> drawGame(canvas, it.game)
+            is Item.OfGame -> face?.draw(canvas, it.game, h, one, two)
             is Item.OfEntry -> drawTile(canvas, it)
             is Item.OfChannel -> drawChannel(canvas, it)
             is Item.Act -> drawAct(canvas, it.what)
             null -> Unit
         }
+        p.edge(canvas, cardW, h, focus, if (scaleX > 0f) scaleX else 1f)
     }
 
     private fun middle(paint: TextPaint, y: Float) = y - (paint.ascent() + paint.descent()) / 2f
-
-    private fun drawGame(canvas: Canvas, g: Game) {
-        val pad = p.at(GAME_PAD)
-        if (g.league.tennis) {
-            player(canvas, g, g.first, one, lines[0], p.at(PLAYER_ONE))
-            player(canvas, g, g.second, two, lines[1], p.at(PLAYER_TWO))
-        } else {
-            val y = p.at(CREST_Y)
-            side(canvas, g, g.first, one, lines[0], p.at(CREST_X), y)
-            side(canvas, g, g.second, two, lines[1], cardW - p.at(CREST_X), y)
-            p.middle(canvas, g, GameWords.between(g), cardW / 2f, y, p.at(SCORE_GAP))
-        }
-        lines[3]?.let { canvas.drawText(it, 0, it.length, pad, middle(p.about, p.at(LINE_ABOUT)), p.about) }
-        val y = p.at(LINE_STATE)
-        val x = if (live) p.live(canvas, pad, y, p.at(PILL_H), p.at(PILL_PAD)) + p.at(LIVE_GAP) else pad
-        lines[2]?.let { canvas.drawText(it, 0, it.length, x, middle(p.state, y), p.state) }
-        lines[4]?.let { canvas.drawText(it, 0, it.length, cardW - pad - p.about.measureText(it, 0, it.length), middle(p.about, y), p.about) }
-    }
-
-    /** One side about [x]: its crest, and its name under it, quieter for the side that lost. */
-    private fun side(canvas: Canvas, g: Game, s: Side, crest: Crest, name: CharSequence?, x: Float, y: Float) {
-        p.crest(canvas, crest, x, y, p.at(CREST))
-        p.side.alpha = if (SportsPaints.lost(g, s)) SportsPaints.LOST else 255
-        name?.let { canvas.drawText(it, 0, it.length, x, middle(p.side, p.at(LINE_NAME)), p.side) }
-    }
-
-    /** One player's line on a tennis match's card: flag, name and sets. */
-    private fun player(canvas: Canvas, g: Game, s: Side, flag: Crest, name: CharSequence?, y: Float) {
-        val pad = p.at(GAME_PAD)
-        val size = p.at(FLAG)
-        flag.draw(canvas, pad, y - size / 2f, size, p)
-        p.line.alpha = if (SportsPaints.lost(g, s)) SportsPaints.LOST else 255
-        name?.let { canvas.drawText(it, 0, it.length, pad + size + p.at(GAP), middle(p.line, y), p.line) }
-        if (s.sets.isNotEmpty()) p.sets(canvas, s, cardW - pad, y, p.at(SET_W), g.live)
-    }
 
     private fun drawTile(canvas: Canvas, it: Item.OfEntry) {
         val crest = t.dpf(SportsSizes.TILE_CREST)
@@ -383,32 +345,7 @@ class SportsCard(context: Context, private val look: SportsLook) : View(context)
 
         const val LIVE = "LIVE"
         private const val SEE_ALL = app.fireplayer.vod.ui.VodSizes.SEE_ALL
-        private const val GAP = 9f
         private const val TAG_GAP = 10f
-        private const val TAG_LEAST = 26f
-
-        // A game's card, as the large one has it ([SportsPaints.at]).
-        private const val GAME_PAD = 13f
-        private const val CREST = 52f
-        private const val CREST_X = 55f
-        private const val CREST_Y = 55f
-        /** A name under its crest stays this far from the card's edge. */
-        private const val NAME_IN = 6f
-        private const val LINE_ABOUT = 14f
-        private const val LINE_NAME = 95f
-        private const val LINE_STATE = 124f
-        private const val SCORE_GAP = 8f
-        private const val PILL_H = 16f
-        private const val PILL_PAD = 6f
-        private const val LIVE_GAP = 7f
-        private const val PLAYER_ONE = 44f
-        private const val PLAYER_TWO = 77f
-        private const val FLAG = 22f
-        /** One set's column: its games, and a tiebreak's points. */
-        private const val SET_W = 18f
-        /** Room for the ball by the name of who serves. */
-        private const val BALL_ROOM = 10f
-
         private const val TILE_PAD = 8f
         private const val TILE_GAP = 9f
         private const val LINE = 1.2f

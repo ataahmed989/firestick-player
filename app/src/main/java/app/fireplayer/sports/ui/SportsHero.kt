@@ -255,7 +255,31 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
         lines[4]?.let { canvas.drawText(it, 0, it.length, 0f, middle(facts, t.dpf(PAIR_FACTS)), facts) }
         crest(canvas, g, g.first, if (bigOne.here) bigOne else one, lines[0], t.dpf(SportsSizes.PAIR_ONE))
         crest(canvas, g, g.second, if (bigTwo.here) bigTwo else two, lines[1], t.dpf(SportsSizes.PAIR_TWO))
-        p.middle(canvas, g, GameWords.between(g), t.dpf((SportsSizes.PAIR_ONE + SportsSizes.PAIR_TWO) / 2f), t.dpf(SportsSizes.PAIR_Y), t.dpf(PAIR_GAP), result, between)
+        scores(canvas, g, t.dpf((SportsSizes.PAIR_ONE + SportsSizes.PAIR_TWO) / 2f), t.dpf(SportsSizes.PAIR_Y))
+    }
+
+    /**
+     * What stands between the two crests, about [x], [y]: both scores, the loser's quieter, or "@" while there are none.
+     * The scores together are in the middle, not the dash: each crest has the same room beside it.
+     */
+    private fun scores(canvas: Canvas, g: Game, x: Float, y: Float) {
+        val one = g.first.score
+        val two = g.second.score
+        if (one == null || two == null) {
+            canvas.drawText(GameWords.between(g), x, middle(between, y), between)
+            return
+        }
+        val base = middle(result, y)
+        val dash = x + (result.measureText(one) - result.measureText(two)) / 2f
+        result.textAlign = Paint.Align.CENTER
+        result.alpha = SportsPaints.LOST
+        canvas.drawText(DASH, dash, base, result)
+        result.textAlign = Paint.Align.RIGHT
+        result.alpha = if (SportsPaints.lost(g, g.first)) SportsPaints.LOST else 255
+        canvas.drawText(one, dash - t.dpf(PAIR_GAP), base, result)
+        result.textAlign = Paint.Align.LEFT
+        result.alpha = if (SportsPaints.lost(g, g.second)) SportsPaints.LOST else 255
+        canvas.drawText(two, dash + t.dpf(PAIR_GAP), base, result)
     }
 
     private fun crest(canvas: Canvas, g: Game, s: Side, crest: Crest, words: CharSequence?, x: Float) {
@@ -287,8 +311,11 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
         name.alpha = a
         score.alpha = a
         words?.let { canvas.drawText(it, 0, it.length, size + t.dpf(GAP), middle(name, y), name) }
-        if (g.league.tennis && s.sets.isNotEmpty()) p.sets(canvas, s, scoreX, y, t.dpf(SET_W), g.live, SportsSizes.HERO_NAME.sp)
-        else s.score?.let { canvas.drawText(it, scoreX, middle(score, y), score) }
+        if (g.league.tennis && s.sets.isNotEmpty()) {
+            val from = scoreX - t.dpf(SET_W) * s.sets.size
+            p.sets(canvas, s, from, y, t.dpf(SET_W), g.live, SportsSizes.HERO_NAME.sp)
+            if (s.serving && g.live) p.ball(canvas, from - t.dpf(BALL / 2f), y, SportsSizes.HERO_NAME.sp)
+        } else s.score?.let { canvas.drawText(it, scoreX, middle(score, y), score) }
         name.alpha = 255
         score.alpha = 255
     }
@@ -321,6 +348,7 @@ class SportsHero(context: Context, private val look: SportsLook) : FrameLayout(c
         private const val PAIR_NAME_GAP = 20f
         /** From the middle to a score. */
         private const val PAIR_GAP = 14f
+        private const val DASH = "\u2013"
         private const val TILE_TOP = 14f
         private const val SUBJECT_UP = 20f
         private const val NAME_UP = 13f
