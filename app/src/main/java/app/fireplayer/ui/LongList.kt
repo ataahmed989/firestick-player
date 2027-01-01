@@ -49,7 +49,13 @@ class ListEntry(
      * [value] on the right up to two lines too.
      */
     val note: String? = null,
+    /** Makes what stands before its words, [LEAD_DP] square (a team's logo). */
+    val lead: ((Context) -> View)? = null,
 ) {
+    companion object {
+        const val LEAD_DP = 24
+    }
+
     enum class Kind { ROW, HEADING, NOTE }
 }
 
@@ -199,7 +205,6 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
 
     /** An entry to put focus on once its row is laid out (a window opening, a jump far down the list), else -1. */
     private var pending = -1
-    private var pendingBehind = false
     private var tries = 0
     private var landed: ((Boolean) -> Unit)? = null
     /** The next row to take focus jumps to the middle instead of gliding there. */
@@ -239,10 +244,10 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
     /**
      * Shows [list]. A window opened or come back to starts on [focusKey]'s entry (else the row nearest [focusIndex])
      * in the middle; one redrawn in place ([keepPlace]) keeps its rows where they were. Focus lands there once the
-     * rows are laid out, then [onLanded] runs (true when a row took it, false when there's none). [behind]: a small
-     * window over this one has the selection; the row is only noted for it to come back to.
+     * rows are laid out, then [onLanded] runs (true when a row took it, false when there's none). While a small window
+     * is open over this one it has the selection, and the row is only noted for it to come back to.
      */
-    fun show(list: LongList, focusKey: String?, focusIndex: Int, keepPlace: Boolean, behind: Boolean, onLanded: (Boolean) -> Unit) {
+    fun show(list: LongList, focusKey: String?, focusIndex: Int, keepPlace: Boolean, onLanded: (Boolean) -> Unit) {
         this.list = list
         focused = -1
         stopGlide()
@@ -259,7 +264,7 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
         val target = if (byKey >= 0) byKey else ListMath.rowNear(focusIndex, list.size) { isRow(it) }
         if (target >= 0 && !keepPlace) manager.scrollToPositionWithOffset(target, middleOffset())
         landed = onLanded
-        land(target, behind)
+        land(target)
     }
 
     /** Leaves nothing shown (the window closed); the rows wait in the pool for the next long window. */
@@ -304,7 +309,7 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
         }
         // Off screen (or not laid out yet): no glide past hundreds of rows; the list jumps there.
         manager.scrollToPositionWithOffset(index, middleOffset())
-        land(index, behind = false)
+        land(index)
     }
 
     /** Focus back into the list after it slipped out: the row it was on, else the first one on screen. */
@@ -326,9 +331,8 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
 
     // ---- Focus landing after a layout ------------------------------------------------------------------------------
 
-    private fun land(index: Int, behind: Boolean) {
+    private fun land(index: Int) {
         pending = index
-        pendingBehind = behind
         tries = 0
         if (!listening) {
             listening = true
@@ -352,8 +356,8 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
         viewTreeObserver.removeOnPreDrawListener(landing)
         pending = -1
         if (row != null) {
-            // A small window opened over this one meanwhile keeps the selection too.
-            if (pendingBehind || FireDialog.isShowing(activity)) {
+            // As it is by now: a small window over this one may have opened or closed since the rows were asked for.
+            if (FireDialog.isShowing(activity)) {
                 FireDialog.returnFocusTo(activity, row)
             } else {
                 snapNext = true
@@ -512,6 +516,10 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
         // The row stays (its card, its focus); only what it says is made again.
         row.removeAllViews()
         val label = if (e.note != null) fillTwoLines(row, e) else rows.fill(row, e.label, e.value, e.icon)
+        e.lead?.let { make ->
+            val side = rows.dp(ListEntry.LEAD_DP)
+            row.addView(make(activity), 0, LinearLayout.LayoutParams(side, side).apply { marginEnd = rows.dp(10) })
+        }
         if (e.faded) label.alpha = FADED
         if (e.dimmed) Rows.dim(row)
         row.isSelected = e.chosen

@@ -8,6 +8,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.text.TextPaint
+import app.fireplayer.live.ui.LogoPlate
 import app.fireplayer.live.ui.PlateDrawer
 import app.fireplayer.shell.TextStyle
 import app.fireplayer.shell.TextStyle.Ink
@@ -95,20 +96,35 @@ object SportsSizes {
  * its rows and in search). Where things are on it is said for the large one ([SportsPaints.at]); the words' sizes are
  * its own, for the small one's would be too small to read.
  */
-class GameCard private constructor(val w: Float, val h: Float, name: Float, score: Float, between: Float, state: Float, tag: Float, live: Float, line: Float, sets: Float) {
+class GameCard private constructor(
+    val w: Float, val h: Float,
+    name: Float, score: Float, start: Float, between: Float, state: Float, tag: Float, live: Float,
+    line: Float, sets: Float, setsSmall: Float,
+) {
     val name = TextStyle(name, Weight.SEMIBOLD)
     val score = TextStyle(score, Weight.BOLD)
+    /** When one to come starts, where the scores will be. */
+    val start = TextStyle(start, Weight.BOLD)
     val between = TextStyle(between, Weight.SEMIBOLD, Ink.OWN, 0xD8FFFFFF.toInt())
-    val state = TextStyle(state, Weight.SEMIBOLD, Ink.OWN, 0xF0FFFFFF.toInt())
-    val tag = TextStyle(tag, Weight.REGULAR, Ink.OWN, 0xD0FFFFFF.toInt())
+    val state = TextStyle(state, Weight.SEMIBOLD)
+    val tag = TextStyle(tag, Weight.REGULAR, Ink.OWN, 0xD2FFFFFF.toInt())
     val live = TextStyle(live, Weight.BOLD)
-    /** A tennis match's: the players' names, and their sets. */
+    /** A tennis match's: the players' names, and their sets, smaller when there are more than three. */
     val line = TextStyle(line, Weight.SEMIBOLD)
     val sets = TextStyle(sets, Weight.BOLD)
+    val setsSmall = TextStyle(setsSmall, Weight.BOLD)
 
     companion object {
-        val LARGE = GameCard(VodSizes.BROWSE_WIDE_W, VodSizes.BROWSE_WIDE_H, name = 13f, score = 19f, between = 15f, state = 12f, tag = 11.5f, live = 10.5f, line = 15f, sets = 16f)
-        val SMALL = GameCard(VodSizes.WIDE_W, VodSizes.WIDE_H, name = 11f, score = 14.5f, between = 12f, state = 10.5f, tag = 10f, live = 9.5f, line = 12f, sets = 13f)
+        val LARGE = GameCard(
+            VodSizes.BROWSE_WIDE_W, VodSizes.BROWSE_WIDE_H,
+            name = 14f, score = 26f, start = 16.5f, between = 16f, state = 12f, tag = 11.5f, live = 10.5f,
+            line = 16f, sets = 18f, setsSmall = 16f,
+        )
+        val SMALL = GameCard(
+            VodSizes.WIDE_W, VodSizes.WIDE_H,
+            name = 12f, score = 20f, start = 12.5f, between = 13f, state = 10.5f, tag = 10f, live = 9.5f,
+            line = 13f, sets = 14.5f, setsSmall = 12f,
+        )
     }
 }
 
@@ -118,8 +134,11 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     fun text(style: TextStyle) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = t.faceOf(style.weight)
         color = t.colorOf(style)
-        textSize = style.sp * scaledDensity
+        textSize = px(style)
     }
+
+    /** [style]'s own size, px: the paints are shared, and a name or a score may have been written smaller with one. */
+    fun px(style: TextStyle): Float = style.sp * scaledDensity
 
     val name = text(SportsSizes.NAME)
     val tag = text(SportsSizes.TAG)
@@ -127,18 +146,23 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     /** On a game's card. */
     val side = text(game.name).apply { textAlign = Paint.Align.CENTER }
     val line = text(game.line)
-    private val score = text(game.score)
-    private val between = text(game.between).apply { textAlign = Paint.Align.CENTER }
+    val score = text(game.score).apply { textAlign = Paint.Align.CENTER }
+    val start = text(game.start).apply { textAlign = Paint.Align.CENTER }
+    val between = text(game.between).apply { textAlign = Paint.Align.CENTER }
     val state = text(game.state)
     val about = text(game.tag)
     val live = text(game.live)
     private val set = text(game.sets).apply { textAlign = Paint.Align.CENTER }
-    private val tiebreak = TextPaint(set).apply { typeface = t.semibold }
+    private val tiebreak = text(game.sets).apply { typeface = t.semibold }
     /** Why a channel is there: its colour is the accent, set as it's drawn. */
     val reason = text(SportsSizes.REASON)
     val letters = text(SportsSizes.TILE).apply { textAlign = Paint.Align.CENTER; color = 0xFFC3CFDC.toInt() }
     val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1FFFFFFF }
+    /** Under a logo in a settings window's list. */
+    val listTile = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C2229.toInt() }
+    /** Under a logo of dark ink. */
+    val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LogoPlate.LIGHT }
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = InfoPods.LIVE_RED }
     private val ball = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SportsSizes.BALL }
     val plates = PlateDrawer(t.density)
@@ -156,19 +180,29 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     /** [dp] of the large card, px on this one. */
     fun at(dp: Float): Float = t.dpf(dp * k)
 
-    /** A game's ground: the colours of its two sides, met in a slant through the card's middle and a little darker there. */
+    /**
+     * The ground of two teams' game: a colour each, parted by a dark line that leans through the card's middle, and a
+     * darker fold of each colour along it. All of it one gradient square to the line, in eight steps: a TV draws no more
+     * than that without a picture made for it.
+     */
     fun ground(c: TeamColors.Pair): Shader {
         val w = t.dpf(game.w)
         val h = t.dpf(game.h)
-        // From side to side, square to the slant.
+        // From side to side, square to the line.
         val x = w / 2f / (1f + SLANT * SLANT)
         val y = x * SLANT
-        // The edge a pixel and a half wide, so it's smooth.
+        // Across the card, of its width: half an edge (so it's smooth), to where the fold ends, and the line.
         val edge = 0.8f / w
+        val fold = at(FOLD_W) / w
+        val line = at(LINE_W) / w
         return LinearGradient(
             w / 2f - x, h / 2f - y, w / 2f + x, h / 2f + y,
-            intArrayOf(lit(c.first, SIDE), lit(c.first, FOLD), lit(c.second, FOLD), lit(c.second, SIDE)),
-            floatArrayOf(0f, 0.5f - edge, 0.5f + edge, 1f), Shader.TileMode.CLAMP,
+            intArrayOf(
+                lit(c.first, SIDE), lit(c.first, BY_FOLD), lit(c.first, FOLD), lit(c.first, BY_LINE), INK,
+                lit(c.second, BY_LINE), lit(c.second, FOLD), lit(c.second, BY_FOLD), lit(c.second, SIDE),
+            ),
+            floatArrayOf(0f, 0.5f - fold - edge, 0.5f - fold + edge, 0.5f - line, 0.5f, 0.5f + line, 0.5f + fold - edge, 0.5f + fold + edge, 1f),
+            Shader.TileMode.CLAMP,
         )
     }
 
@@ -177,9 +211,24 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
         return Color.rgb(of(Color.red(c)), of(Color.green(c)), of(Color.blue(c)))
     }
 
-    /** Down to the line of how it stands: dark enough for its words on any colour. */
-    private val foot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, 0f, 0f, t.dpf(game.h), intArrayOf(0, 0, 0x45000000, 0x9E000000.toInt()), floatArrayOf(0f, 0.42f, 0.71f, 1f), Shader.TileMode.CLAMP)
+    private fun ink(alpha: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; this.alpha = alpha }
+
+    /** What a game's words stand on over its colours: the tab at the top, the plate in the middle, the strip at the foot. */
+    val tabInk = ink(0xDB)
+    val plateInk = ink(0xBD)
+    private val stripInk = ink(0x80)
+    /** One half of a tennis court, in the colour it's given as it's drawn; the net; the set being played. */
+    val court = Paint(Paint.ANTI_ALIAS_FLAG)
+    val net = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt() }
+    val playing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1CFFFFFF }
+
+    /** The strip at the foot of a card of [w] x [h] px, from [top] down: its corners are the card's. */
+    fun strip(canvas: Canvas, top: Float, w: Float, h: Float) {
+        box.set(0f, 0f, w, h)
+        canvas.save()
+        canvas.clipRect(0f, top, w, h)
+        canvas.drawRoundRect(box, radius, radius, stripInk)
+        canvas.restore()
     }
 
     /** Behind a crest: one in its ground's own colour stands out from it. */
@@ -196,32 +245,6 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
         crest.draw(canvas, x - size / 2f, y - size / 2f, size, this)
     }
 
-    /**
-     * What stands between two crests, about [x], [y]: both scores, the loser's quieter, or [none] while there are none.
-     * [score], [between]: the words' paints; [gap]: from the dash to a score. The scores together are in the middle, not
-     * the dash: each crest has the same room beside it.
-     */
-    fun middle(canvas: Canvas, g: Game, none: String, x: Float, y: Float, gap: Float, score: TextPaint = this.score, between: TextPaint = this.between) {
-        val one = g.first.score
-        val two = g.second.score
-        if (one == null || two == null) {
-            canvas.drawText(none, x, y - (between.ascent() + between.descent()) / 2f, between)
-            return
-        }
-        val base = y - (score.ascent() + score.descent()) / 2f
-        val dash = x + (score.measureText(one) - score.measureText(two)) / 2f
-        score.textAlign = Paint.Align.CENTER
-        score.alpha = LOST
-        canvas.drawText(DASH, dash, base, score)
-        score.textAlign = Paint.Align.RIGHT
-        score.alpha = if (lost(g, g.first)) LOST else 255
-        canvas.drawText(one, dash - gap, base, score)
-        score.textAlign = Paint.Align.LEFT
-        score.alpha = if (lost(g, g.second)) LOST else 255
-        canvas.drawText(two, dash + gap, base, score)
-        score.alpha = 255
-    }
-
     /** "LIVE" on red from [x], its middle at [y], [h] high with [pad] beside the word: where it ends. */
     fun live(canvas: Canvas, x: Float, y: Float, h: Float, pad: Float, words: TextPaint = live): Float {
         val w = liveW(pad, words)
@@ -234,45 +257,43 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
     fun liveW(pad: Float, words: TextPaint = live): Float = words.measureText(SportsCard.LIVE) + 2 * pad
 
     /**
-     * A tennis player's sets, [each] px wide, ending at [right] on the line [y]: the games won in each, brighter in
-     * those they won, a tiebreak's points small beside them; before them the ball while they're known to serve.
+     * A tennis player's sets in columns [each] px wide from [x] on, on the line [y]: the games won in each, [sp] large,
+     * brighter in those they won; with [points], beside those of one lost in a tiebreak its points, small, as a score is
+     * written.
      */
-    fun sets(canvas: Canvas, side: Side, right: Float, y: Float, each: Float, live: Boolean, size: Float = game.sets.sp) {
-        val k = size / GameCard.LARGE.sets.sp
-        set.textSize = size * scaledDensity
+    fun sets(canvas: Canvas, side: Side, x: Float, y: Float, each: Float, live: Boolean, sp: Float, points: Boolean = true) {
+        set.textSize = sp * scaledDensity
         tiebreak.textSize = set.textSize * TIEBREAK
         val base = y - (set.ascent() + set.descent()) / 2f
-        var x = right - each * side.sets.size
-        if (side.serving && live) canvas.drawCircle(x - t.dpf(BALL_GAP) * k, y, t.dpf(BALL_R) * k, ball)
+        var middle = x + each / 2f
         for (s in side.sets) {
             // The set being played is as bright as one won.
             set.alpha = if (s.won || (live && s === side.sets.last())) 255 else LOST
             val games = number(s.games)
-            canvas.drawText(games, x + each / 2f, base, set)
-            s.tiebreak?.let {
+            canvas.drawText(games, middle, base, set)
+            if (points && !s.won) s.tiebreak?.let {
                 tiebreak.alpha = set.alpha
-                canvas.drawText(number(it), x + each / 2f + set.measureText(games) / 2f, base + set.ascent() * TIEBREAK_UP, tiebreak)
+                canvas.drawText(number(it), middle + set.measureText(games) / 2f + t.density * TIEBREAK_GAP, base + set.ascent() * TIEBREAK_UP, tiebreak)
             }
-            x += each
+            middle += each
         }
     }
 
-    /**
-     * A card's surface, [w] x [h] px: flat, or a game's [ground] ([ground]); and as it's chosen ([focus]) the pages'
-     * white ring just outside it, drawn at [scale].
-     */
-    fun card(canvas: Canvas, w: Float, h: Float, focus: Float, scale: Float, ground: Paint? = null) {
+    /** The ball by whoever serves, about [x], [y], for words [sp] large. */
+    fun ball(canvas: Canvas, x: Float, y: Float, sp: Float) = canvas.drawCircle(x, y, t.dpf(BALL_R * sp / GameCard.LARGE.line.sp), ball)
+
+    /** A card's surface, [w] x [h] px: flat, or a game's colours ([ground]). */
+    fun surface(canvas: Canvas, w: Float, h: Float, ground: Paint? = null) {
+        if (ground == null) fill.color = if (Glass.on) t.groupFillGlass else t.rowFill
         box.set(0f, 0f, w, h)
-        if (ground != null) {
-            canvas.drawRoundRect(box, radius, radius, ground)
-            canvas.drawRoundRect(box, radius, radius, foot)
-        } else {
-            fill.color = if (Glass.on) t.groupFillGlass else t.rowFill
-            canvas.drawRoundRect(box, radius, radius, fill)
-        }
+        canvas.drawRoundRect(box, radius, radius, ground ?: fill)
+    }
+
+    /** Round it, over what's on it: Glass's rim, or as it's chosen ([focus]) the pages' white ring just outside it, drawn at [scale]. */
+    fun edge(canvas: Canvas, w: Float, h: Float, focus: Float, scale: Float) {
         if (Glass.on && focus < 1f) {
             val half = rim.strokeWidth / 2f
-            box.inset(half, half)
+            box.set(half, half, w - half, h - half)
             rim.color = t.groupRimGlass
             canvas.drawRoundRect(box, radius, radius, rim)
         }
@@ -290,18 +311,23 @@ class SportsPaints(val t: Tokens, private val scaledDensity: Float, val game: Ga
 
         fun lost(g: Game, s: Side): Boolean = g.over && !s.winner && (g.first.winner || g.second.winner)
 
-        private const val DASH = "\u2013"
-        /** How far the slant leans: across for each step down. */
-        private const val SLANT = 0.49f
-        /** How light a side's colour is at the card's edge and at the slant. */
-        private const val SIDE = 1.06f
-        private const val FOLD = 0.8f
-        private const val GLOW = 46f
+        /** How far the line between two teams leans, and whatever stands along it: across for each step down. */
+        const val SLANT = 0.36f
+        /** The page's dark, over and between the colours. */
+        private const val INK = 0xFF080B0F.toInt()
+        /** How light a side's colour is: at the card's edge, before its fold, in it, and by the line. */
+        private const val SIDE = 1.05f
+        private const val BY_FOLD = 0.97f
+        private const val FOLD = 0.78f
+        private const val BY_LINE = 0.75f
+        private const val FOLD_W = 30f
+        private const val LINE_W = 1.9f
+        private const val GLOW = 42f
         private const val PILL_ROUND = 0.27f
         private const val TIEBREAK = 0.56f
         private const val TIEBREAK_UP = 0.42f
-        private const val BALL_R = 3f
-        private const val BALL_GAP = 5f
+        private const val TIEBREAK_GAP = 0.8f
+        private const val BALL_R = 3.4f
 
         /** Written out once: nothing is made while drawing. */
         private val NUMBERS = Array(40) { it.toString() }

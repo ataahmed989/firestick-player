@@ -67,6 +67,24 @@ class GameWords(hour24: Boolean, private val zone: TimeZone) {
         }
     }
 
+    /**
+     * What [g]'s card says of how it stands, each in a place of its own: [top] over it ("5:50 - 4th", "Final", or the day
+     * it's on), [time] the start of one to come, [foot] the day of one that's over or isn't played when it was to be.
+     */
+    data class Said(val top: String, val time: String = "", val foot: String = "")
+
+    /** [state] in its card's places. */
+    fun card(g: Game, now: Long, asOf: Long? = null): Said {
+        val mark = mark(g)
+        return when {
+            g.live -> Said(state(g, now, asOf))
+            g.over -> Said(mark.ifEmpty { g.detail.ifEmpty { "Final" } }, foot = day(g.start, now))
+            mark.isNotEmpty() -> Said(mark, foot = start(g, now))
+            g.timed -> Said(day(g.start, now), time = time(g.start))
+            else -> Said(start(g, now))
+        }
+    }
+
     private fun mark(g: Game): String = when (g.mark) {
         Game.Mark.NONE -> ""
         Game.Mark.POSTPONED -> "Postponed"
@@ -105,6 +123,18 @@ class GameWords(hour24: Boolean, private val zone: TimeZone) {
 
         /** The line over a game: its competition, and what of it the game is. */
         fun of(g: Game): String = join(g.competition, g.note, g.round, if (g.week > 0 && g.note.isEmpty()) "Week ${g.week}" else "")
+
+        /**
+         * What a team game's card says it's part of, the fullest first, for the first that fits whole: its competition
+         * where others' games stand beside it ([mixed]), unless what of it the game is names it already ("NHL Winter
+         * Classic"), and that.
+         */
+        fun about(g: Game, mixed: Boolean): List<String> {
+            val note = join(g.note, g.round)
+            val of = if (mixed) g.competition else ""
+            val named = " $note ".contains(" $of ", ignoreCase = true)
+            return listOf(if (named) note else join(of, note), note, of).filter { it.isNotEmpty() }.distinct()
+        }
 
         /** A side's name on a card, with its ranking or seed. */
         fun side(s: Side): String = if (s.rank > 0) "${s.rank} ${s.short}" else s.short

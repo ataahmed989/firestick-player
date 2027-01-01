@@ -73,6 +73,8 @@ import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.ServiceHold
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Shortcut
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.Studios
 import app.fireplayer.vod.data.TmdbTrending
 import app.fireplayer.vod.data.SearchHistory
@@ -149,8 +151,6 @@ class VodPage(
         fun openService(service: Service) {}
         /** OK on Sports' card among the streaming services: its page opens. */
         fun openSports() {}
-        /** Sports' card's small window: Sports has the rail's first shortcut ([on]) or leaves it. */
-        fun pinSports(on: Boolean) {}
         /** OK on a game in Home's row, or one Live TV search found: its page opens, and Back on it comes back here ([keepSearch]). */
         fun openGame(game: Game) {}
         /** The live picture waits for its stream: what can wait does. */
@@ -158,10 +158,10 @@ class VodPage(
         /** OK on one of Disney+'s studio cards that has a page of rows: that page opens. */
         fun openStudio(brand: Brand) {}
         /**
-         * A Home service card's small window pinned or unpinned one: [pins] are the services pinned to the rail's
-         * shortcuts now (top first), and [show] whether the rail shows its shortcuts.
+         * A Home service card's small window pinned or unpinned one: [pins] are the services (or Sports) pinned to the
+         * rail's shortcuts now (top first), and [show] whether the rail shows its shortcuts.
          */
-        fun pinServices(pins: List<Service>, show: Boolean) {}
+        fun pinServices(pins: List<Shortcut>, show: Boolean) {}
         /**
          * [key] plays full screen on Live TV ([at] null), or the guide shows it ([at]: a later programme's start).
          * [launch]: the channels it was chosen among, which full screen then follows (Live TV search's, a game's);
@@ -267,6 +267,8 @@ class VodPage(
     private val historyList: SearchHistoryList? = if (search) SearchHistoryList(ctx, t) else null
     /** Search: the kind searched now (the pills above the bar), and each kind's own history and last words. */
     private var kind = SearchKind.VOD
+    /** The kind Search is on; null on every other page. */
+    val searchKind: SearchKind? get() = kind.takeIf { search }
     private val pills: SearchKindPills? = if (search) SearchKindPills(ctx, t) else null
     private val histories: Map<SearchKind, SearchHistory> =
         if (search) SearchKind.entries.associateWith { SearchHistory.of(ctx, it.historyKey) } else emptyMap()
@@ -1198,8 +1200,11 @@ class VodPage(
             // A service's card opens its page; a Disney+ studio's, its page of rows (one without rows, its
             // collection in See all's grid).
             VodSizes.isLogo(row.style) -> row.cards.getOrNull(index)?.title?.id?.let { id ->
-                if (id == Services.SPORTS_ID) host.openSports()
-                Services.serviceOf(id)?.let { host.openService(it) }
+                when (val s = Services.shortcutOf(id)) {
+                    is Service -> host.openService(s)
+                    Sports -> host.openSports()
+                    null -> {}
+                }
                 Services.brandOf(id)?.let { if (Studios.hasPage(it)) host.openStudio(it) else openSeeAll(row, index, Services.collection(it)) }
             }
             // A studio page's first row ends with the studio's whole collection.
@@ -1234,27 +1239,21 @@ class VodPage(
     /**
      * Held OK on a service's card: its small window, titled with its name: Move, then the pin choice that fits the
      * rail's two shortcuts now ([ServiceHold]): Pin to rail, Pin as second shortcut, Replace first or second shortcut
-     * (each naming what it replaces), or Unpin from rail. Back closes it, focus back on the card. Sports' card: Move,
-     * and the rail's first shortcut or not.
+     * (each naming what it replaces), or Unpin from rail. Back closes it, focus back on the card. Sports' card the same.
      */
     private fun openServiceHold(row: TitleRow, index: Int) {
         val title = row.cards.getOrNull(index)?.title ?: return
-        val service = Services.serviceOf(title.id)
-        if (service == null && title.id != Services.SPORTS_ID) return
+        val service = Services.shortcutOf(title.id) ?: return
         val anchor = row.cardViewAt(index) ?: return
         val held = row.items[index]
-        val pins = Services.decode(prefs.pinnedServices)
+        val pins = Services.shortcuts(prefs.pinnedServices)
         val on = prefs.serviceShortcuts
-        val sports = prefs.sportsPinned
-        val options = if (service == null) listOf(ServiceHold.Option.MOVE, if (sports) ServiceHold.Option.UNPIN else ServiceHold.Option.PIN) else ServiceHold.options(on, pins, service, sports)
-        val buttons = options.map { option ->
-            HoldPopup.Button(option.label, detail = ServiceHold.detail(option, pins, sports)) {
+        val locked = !prefs.sportsCard
+        val buttons = ServiceHold.options(on, pins, service, locked).map { option ->
+            HoldPopup.Button(option.label, detail = ServiceHold.detail(option, pins, locked)) {
                 hold.close()
-                when {
-                    option == ServiceHold.Option.MOVE -> startCarry(row, held)
-                    service == null -> host.pinSports(!sports)
-                    else -> host.pinServices(ServiceHold.pinsAfter(option, pins, service, sports), ServiceHold.onAfter(option, on))
-                }
+                if (option == ServiceHold.Option.MOVE) startCarry(row, held)
+                else host.pinServices(ServiceHold.pinsAfter(option, pins, service, locked), ServiceHold.onAfter(option, on))
             }
         }
         hold.open(title.name, buttons, anchor, held, hold.area(VodSizes.VIEWPORT_TOP), row, this)
@@ -2477,8 +2476,19 @@ class VodPage(
     /** Search: a game found here was opened: its words and results wait as they are for Back ([takeFocus]). */
     private var searchKept = false
 
-    fun keepSearch() {
+    /** The words in the bar: what [searchAgain] asks for should this page not keep them. */
+    fun keepSearch(): String {
         searchKept = search
+        return if (search) searchBar?.text.orEmpty() else ""
+    }
+
+    /** Search: Back from a game that [words] had found here, if they're gone: another search was opened since, or the page made anew. */
+    fun searchAgain(words: String) {
+        if (!search || searchKept) return
+        switchKind(SearchKind.LIVE)
+        if (words.isBlank()) return
+        searchBar?.setText(words)
+        searchKind(words)
     }
 
     /** Search: chosen anew, nothing is kept for Back any more. */
@@ -3063,7 +3073,7 @@ class VodPage(
         const val NO_ROWS = "Every row on this page is off. Switch some on in Settings › Rows."
 
         /** Home with no row on but its games. */
-        const val NO_GAMES = "No games to show. Choose your sports in Settings › Rows."
+        const val NO_GAMES = "No games to show. Choose your sports in Settings › Sports."
         /** A kids profile with no TMDB key: its titles are all checked on TMDB, so none can show. */
         const val KIDS_NO_KEY = "A kids profile needs a TMDB key. Add one in Settings › Accounts & services."
         /** Rows are asked again when the page comes back after this long (the repository answers from its cache). */

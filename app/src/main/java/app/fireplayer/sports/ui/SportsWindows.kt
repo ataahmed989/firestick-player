@@ -1,8 +1,10 @@
 package app.fireplayer.sports.ui
 
 import android.app.Activity
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import app.fireplayer.R
 import app.fireplayer.data.Prefs
 import app.fireplayer.live.LiveDb
@@ -20,20 +22,36 @@ import app.fireplayer.sports.SportsHub
 import app.fireplayer.sports.SportsRows
 import app.fireplayer.sports.SportsText
 import app.fireplayer.sports.Team
+import app.fireplayer.sports.logos.LogoStore
+import app.fireplayer.shell.Tokens
+import app.fireplayer.titles.TitleStatus
+import app.fireplayer.ui.FireDialog
 import app.fireplayer.ui.ListEntry
 import app.fireplayer.ui.LongList
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
+import app.fireplayer.vod.Page
+import app.fireplayer.vod.data.PageRows
+import app.fireplayer.vod.data.RowSettings
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.VodRepositories
 
 /**
- * The windows where a profile chooses its Sports, in the shared settings window: the competitions shown, the teams and
- * players it follows, its rows, whose channels Recent Sports Channels has, and where Sports is opened from (the rail's
- * first shortcut, a card among Home's streaming services). The first visit's choosing is the first two of them. Every
- * change is kept at once, so Back is always safe. [placed]: Sports has the rail's first shortcut, or gave it up.
+ * The windows where a profile chooses its Sports, in the shared settings window (Settings › Sports, and the page's own
+ * button): the competitions shown, the teams and players it follows, its rows, whose channels Recent Sports Channels has,
+ * the games Home shows, and where Sports is opened from (a card among Home's streaming services, a shortcut on the rail);
+ * and the team and league logos on this TV, which are every profile's. The first visit's choosing is the first two of
+ * them, and then the logos while there are none. Every change is kept at once, so Back is always safe. [placed]: its
+ * card or its shortcut changed; [grouped]: the guide's groups did. [busy]: playback struggles.
  */
-class SportsWindows(private val activity: Activity, private val panel: SidePanel, private val placed: () -> Unit, /** The guide's groups changed. */ private val grouped: () -> Unit) {
+class SportsWindows(
+    private val activity: Activity,
+    private val panel: SidePanel,
+    private val placed: () -> Unit,
+    private val grouped: () -> Unit,
+    private val busy: () -> Boolean,
+) {
 
     /** What to open: the first visit's choosing, whom to follow, or everything. */
     enum class Ask { START, TEAMS, SETTINGS }
@@ -43,7 +61,10 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
     private val main = Handler(Looper.getMainLooper())
     /** The team list being read, for the window that's open. */
     private var reading: SportsFeed.Ask? = null
-    private var groups: List<SavedGroup> = emptyList()
+    /** The viewer's channel groups; null until they're read. */
+    private var groups: List<SavedGroup>? = null
+    private var logos = LogoStore.Index()
+    private val paints by lazy { SportsPaints(Tokens(activity), activity.resources.displayMetrics.scaledDensity) }
     /** Home's own rows, which its card is in; null when they couldn't be read. */
     private val rowSettings by lazy { runCatching { VodRepositories.repository(activity).rowSettings }.getOrNull() }
 
@@ -62,19 +83,34 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
                 if (choice.leagues.isEmpty()) panel.focusEntry(League.DEFAULT_ORDER[0].key)
             }
             Ask.TEAMS -> panel.open(FOLLOW, closed, wide = true) { sports(this) }
-            Ask.SETTINGS -> load { panel.open(TITLE, closed) { all(this) } }
+            Ask.SETTINGS -> {
+                panel.open(TITLE, closed) { all(this) }
+                readGroups()
+            }
         }
+        LogoImport.read(activity, ::now)
     }
 
     /** From a settings window: Sports over it. */
-    fun openOver() = panel.session.let { from -> load { if (panel.isOpen && panel.session == from) panel.openSub(TITLE) { all(this) } } }
+    fun openOver() {
+        panel.openSub(TITLE) { all(this) }
+        readGroups()
+        LogoImport.read(activity, ::now)
+    }
 
-    /** The viewer's channel groups first, read behind the screen: one of them is named in the window. */
-    private fun load(then: () -> Unit) = LiveDb.writes.execute {
-        val all = LiveDb.get(activity).savedGroups()
-        main.post {
-            groups = all
-            if (!activity.isDestroyed) then()
+    /**
+     * The viewer's channel groups, one of which the window in front names: read behind the screen, after what's being
+     * written. The window doesn't wait for them, for a playlist's update can take a while.
+     */
+    private fun readGroups() {
+        val window = panel.session
+        LiveDb.writes.execute {
+            val all = LiveDb.get(activity).savedGroups()
+            main.post {
+                groups = all
+                // One opened from it meanwhile stays as it is: back from there, it's drawn again with them.
+                if (!activity.isDestroyed && panel.isOpen && panel.session == window) panel.refresh()
+            }
         }
     }
 
@@ -88,29 +124,54 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         row(COMPETITIONS, count(c.leagues.size, "None")) { openSub(COMPETITIONS, wide = true) { competitions(this, first = false) } }
         row(FOLLOW, count(c.follows.size + c.whole.size, "None")) { openSub(FOLLOW, wide = true) { sports(this) } }
         header("Sports page")
-        row("Rows", SportsRows.order(c).count { it !in c.hidden }.let { if (it == 1) "1 row" else "$it rows" }) { openSub("Rows", wide = true) { rows(this) } }
+        row(ROWS, SportsRows.order(c).count { it !in c.hidden }.let { if (it == 1) "1 row" else "$it rows" }) { openSub(ROWS, wide = true) { rows(this) } }
         groupRow(this)
+        row(LOGOS, if (logos.size == 0) "None" else many(logos.size)) { openSub(LOGOS) { logos(this) } }
+        rowSettings?.let { home(this, it) }
         header("Open Sports from")
-        row(SHORTCUT, SettingsPanels.onOff(prefs.sportsPinned), twoLines = true) {
-            prefs.sportsPinned = !prefs.sportsPinned
-            placed()
-            refresh()
-        }
         rowSettings?.let { rows ->
             row(CARD, SettingsPanels.onOff(rows.sportsCard != null), twoLines = true) {
                 rows.showSportsCard(rows.sportsCard == null)
+                placed()
                 refresh()
             }
         }
-        waiting()?.let { message(it) }
+        shortcut(this)
         message(Espn.CREDIT)
     }
 
-    /** With Sports in the rail's first shortcut and a service pinned to each: which one waits. */
-    private fun waiting(): String? {
-        val pins = Services.decode(prefs.pinnedServices)
-        if (!prefs.sportsPinned || !prefs.serviceShortcuts || pins.size < Services.RECENT) return null
-        return "Sports is the first shortcut and ${pins[1].label} the second. ${pins[0].label} comes back when Sports is unpinned."
+    /** The games Home has: its row, which is also among Home's in Settings › Rows, and which ones it shows. */
+    private fun home(p: SidePanel, rows: RowSettings): Unit = with(p) {
+        header("${HomeGames.TITLE} on Home")
+        val on = rows.entries(Page.HOME).any { it.on && it.spec.key == PageRows.GAMES }
+        row(ON_HOME, SettingsPanels.onOff(on)) {
+            rows.setOn(Page.HOME, PageRows.GAMES, !on)
+            refresh()
+        }
+        if (!on) return
+        choice(HomeGames.FROM, HomeGames.FROMS, if (choice.homeMine) 1 else 0) { i -> hub.change { it.copy(homeMine = i == 1) } }
+        choice(HomeGames.SHOW, HomeGames.SHOWS, if (choice.homeLive) 1 else 0) { i -> hub.change { it.copy(homeLive = i == 1) } }
+    }
+
+    /**
+     * Its shortcut on the rail, as Settings › Rows › Service shortcuts has it: pinned to the first or (with another
+     * pinned) the second, or there when it's one of the pages opened last. Without its card it keeps the first.
+     */
+    private fun shortcut(p: SidePanel) {
+        val stored = Services.shortcuts(prefs.pinnedServices)
+        if (!prefs.sportsCard) {
+            p.row(SHORTCUT, PLACES[1], enabled = false) {}
+            p.message(Services.lockedNote(stored))
+            return
+        }
+        val on = prefs.serviceShortcuts
+        val at = stored.indexOf(Sports) + 1
+        val places = if ((stored - Sports).isEmpty()) PLACES.take(2) else PLACES
+        p.choice(SHORTCUT, places, if (on) at else -1, valueText = if (on) places[at] else "Off") { i ->
+            prefs.pinnedServices = Services.encode(if (i == 0) stored - Sports else Services.pin(stored, i - 1, Sports))
+            prefs.serviceShortcuts = true
+            placed()
+        }
     }
 
     // ---- Competitions -----------------------------------------------------------------------------------------------------
@@ -124,7 +185,7 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
 
             override fun entry(index: Int): ListEntry =
                 if (index < head) ListEntry("next", if (choice.leagues.isEmpty()) "Skip" else "Next: teams and players", count(choice.leagues.size, "None chosen"), icon = R.drawable.ic_check)
-                else leagues[index - head].let { l -> tick(l.key, l.label, l in choice.leagues) }
+                else leagues[index - head].let { l -> tick(l.key, l.label, l in choice.leagues, of = Entry(l)) }
 
             override fun onClick(index: Int) {
                 if (index < head) return next()
@@ -140,8 +201,11 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         })
     }
 
-    private fun tick(key: String, label: String, on: Boolean, value: String? = null) =
-        ListEntry(key, label, value, icon = if (on) R.drawable.ic_box_checked else R.drawable.ic_box, chosen = on)
+    private fun tick(key: String, label: String, on: Boolean, value: String? = null, of: Entry? = null) =
+        ListEntry(key, label, value, icon = if (on) R.drawable.ic_box_checked else R.drawable.ic_box, chosen = on, lead = of?.let(::crest))
+
+    /** [e]'s logo before its name, or its letters as its pages have them; nothing while there are no logos at all. */
+    private fun crest(e: Entry): ((Context) -> View)? = if (logos.size == 0) null else { c -> CrestView(c, e, paints) }
 
     // ---- Teams and players --------------------------------------------------------------------------------------------------
 
@@ -157,18 +221,18 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
             override val size: Int get() = head + own + 1 + leagues.size
 
             override fun entry(index: Int): ListEntry = when (val i = index - head) {
-                in Int.MIN_VALUE until 0 -> ListEntry("done", "Done", icon = R.drawable.ic_check)
+                in Int.MIN_VALUE until 0 -> ListEntry("done", if (logos.size == 0) "Next: team & league logos" else "Done", icon = R.drawable.ic_check)
                 in 0 until own -> if (i == 0) ListEntry("following", "Following", kind = ListEntry.Kind.HEADING) else followed[i - 1].let { e ->
-                    tick("e|" + e.key, if (e.team == null) everything(e.league) else e.team.name, choice.follows(e), if (e.team == null) null else e.league.label)
+                    tick("e|" + e.key, if (e.team == null) everything(e.league) else e.team.name, choice.follows(e), if (e.team == null) null else e.league.label, of = e)
                 }
                 own -> ListEntry("find", if (own == 0) "Choose from" else "Add from", kind = ListEntry.Kind.HEADING)
-                else -> leagues[i - own - 1].let { l -> ListEntry(l.key, l.label, choice.follows.count { it.league == l }.takeIf { it > 0 }?.toString()) }
+                else -> leagues[i - own - 1].let { l -> ListEntry(l.key, l.label, choice.follows.count { it.league == l }.takeIf { it > 0 }?.toString(), lead = crest(Entry(l))) }
             }
 
             override fun onClick(index: Int) {
                 val i = index - head
                 when {
-                    i < 0 -> p.close()
+                    i < 0 -> if (logos.size == 0) p.openSub(LOGOS) { first(this) } else p.close()
                     i in 1 until own -> {
                         follow(followed[i - 1])
                         p.changed(index)
@@ -184,13 +248,29 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
     private fun follow(e: Entry) = hub.change { it.follow(e, !it.follows(e)) }
 
     /** [league]'s teams or players, each ticked while it's followed; above them the whole competition, and a search. */
-    private fun teams(p: SidePanel, league: League) {
-        val list = Teams(p, league)
-        p.openSub(league.label, wide = true) { longList(list) }
+    private fun teams(p: SidePanel, league: League) = show(p, object : Teams(p, league) {
+        override fun whole() = tick("whole", everything(league), league in choice.whole, of = Entry(league))
+
+        override fun row(e: Entry, t: Team) = tick(t.key, t.name, t.key in choice.keys, of = e)
+
+        override fun chosen(e: Entry, index: Int) {
+            follow(e)
+            p.changed(index)
+        }
+    })
+
+    private fun show(p: SidePanel, list: Teams) {
+        p.openSub(list.league.label, wide = true) { longList(list) }
         list.read()
     }
 
-    private inner class Teams(private val p: SidePanel, private val league: League) : LongList {
+    /** [league] itself and then all in it, as the feed lists them, with a search above those. */
+    private abstract inner class Teams(private val p: SidePanel, val league: League) : LongList {
+        abstract fun whole(): ListEntry
+        abstract fun row(e: Entry, t: Team): ListEntry
+        /** OK on one of them: what its row says may have changed. */
+        abstract fun chosen(e: Entry, index: Int)
+
         private var all: List<Team>? = null
         private var failed = false
         private var words = ""
@@ -227,7 +307,7 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         override val size: Int get() = FIRST + shown.size
 
         override fun entry(index: Int): ListEntry = when (index) {
-            0 -> tick("whole", everything(league), league in choice.whole)
+            0 -> whole()
             1 -> ListEntry("search", "Search $who", words.ifEmpty { null }, icon = R.drawable.ic_search, dimmed = all == null)
             2 -> when {
                 failed -> ListEntry("again", "Couldn't load the $who. Try again")
@@ -235,15 +315,12 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
                 shown.isEmpty() -> ListEntry("note", "Nothing found for $words", kind = ListEntry.Kind.NOTE)
                 else -> ListEntry("heading", if (words.isEmpty()) who.replaceFirstChar { it.uppercase() } else "Results", kind = ListEntry.Kind.HEADING)
             }
-            else -> shown[index - FIRST].let { t -> tick(t.key, t.name, t.key in choice.keys) }
+            else -> shown[index - FIRST].let { t -> row(Entry(league, t), t) }
         }
 
         override fun onClick(index: Int) {
             when (index) {
-                0 -> {
-                    follow(Entry(league))
-                    p.changed(0)
-                }
+                0 -> chosen(Entry(league), index)
                 1 -> if (all != null) SidePanel.prompt(activity, "Search $who", words, done = "Search") { typed ->
                     words = typed.trim()
                     pick()
@@ -255,12 +332,106 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
                     p.refresh()
                     read()
                 }
-                else -> shown.getOrNull(index - FIRST)?.let { t ->
-                    follow(Entry(league, t))
-                    p.changed(index)
-                }
+                else -> shown.getOrNull(index - FIRST)?.let { chosen(Entry(league, it), index) }
             }
         }
+    }
+
+    // ---- Team and league logos -----------------------------------------------------------------------------------------------
+
+    /** What's on this TV, to send more or take some away. */
+    private fun logos(p: SidePanel): Unit = with(p) {
+        row(LogoImport.IMPORT) { import(this) {} }
+        row("One team or league") { openSub("One team or league", wide = true) { logoOf(this, null) } }
+        val pack = logos.pack.size
+        val own = logos.own.size
+        if (pack > 0) row("Remove imported pack", many(pack)) {
+            remove("Remove the imported pack?" + if (own > 0) " Logos you sent one at a time stay." else "") { LogoStore.Index(own = it.own) }
+        }
+        if (own > 0) row("Remove logos sent one at a time", many(own)) {
+            remove("Remove the logos you sent one at a time?" + if (pack > 0) " The pack's stay." else "") { LogoStore.Index(pack = it.pack) }
+        }
+        message(if (logos.size == 0) "Teams are shown by their letters until you send their logos. Files stay on this TV. ${LogoPage.RIGHTS}" else LogoPage.RIGHTS)
+    }
+
+    private fun many(n: Int): String = if (n == 1) "1 logo" else "${TitleStatus.count(n)} logos"
+
+    /** The last step of the first visit's choosing, while there are no logos. */
+    private fun first(p: SidePanel): Unit = with(p) {
+        row(LogoImport.IMPORT) { import(this) { if (logos.size > 0) close() } }
+        row("Skip") { close() }
+        message("Sports can show your own team and league logos. Without them, teams are shown by their letters. You can do this any time in Settings › Sports.")
+        message(LogoPage.RIGHTS)
+    }
+
+    /** A pack, or one logo whose owner is said as it comes. [after]: that's done, or wasn't. */
+    private fun import(p: SidePanel, after: () -> Unit) {
+        val from = p.session
+        LogoImport(activity, null, busy, ::now, one = { picture ->
+            p.openSub("Whose logo is it?", wide = true) {
+                logoOf(this) { e ->
+                    LogoImport(activity, e, busy, { index ->
+                        // Back to the window it was all opened from.
+                        while (p.hasParent && p.session != from) p.back()
+                        now(index)
+                    }, closed = { if (p.session == from) after() }).confirm(picture)
+                }
+            }
+        }, closed = after).open()
+    }
+
+    /** The logos on this TV are [index]: what's in the window follows. */
+    private fun now(index: LogoStore.Index) {
+        val none = logos.size == 0 && index.size == 0
+        logos = index
+        if (!none && panel.isOpen) panel.refresh()
+    }
+
+    /** Whose: a competition, then itself or a team in it. [sent]: takes the one chosen; null: the logos there are, to change. */
+    private fun logoOf(p: SidePanel, sent: ((Entry) -> Unit)?) {
+        val leagues = League.DEFAULT_ORDER.sortedBy { it !in choice.leagues }
+        val take = sent ?: ::logo
+        p.longList(object : LongList {
+            override val size: Int get() = leagues.size
+
+            override fun entry(index: Int): ListEntry = leagues[index].let { ListEntry(it.key, it.label, lead = crest(Entry(it))) }
+
+            override fun onClick(index: Int) {
+                val l = leagues[index]
+                // Its players have none.
+                if (l.tennis) take(Entry(l)) else show(p, object : Teams(p, l) {
+                    override fun whole() = marked("whole", "${l.label} itself", Entry(l))
+                    override fun row(e: Entry, t: Team) = marked(t.key, t.name, e)
+                    override fun chosen(e: Entry, index: Int) = take(e)
+                })
+            }
+        })
+    }
+
+    private fun marked(key: String, label: String, e: Entry): ListEntry {
+        val whose = Crests.of(e)
+        val said = when {
+            whose == null || logos.size == 0 -> null
+            whose.own in logos.own -> "Sent on its own"
+            logos.mark(whose) == null -> "No logo"
+            else -> null
+        }
+        return ListEntry(key, label, said, lead = crest(e))
+    }
+
+    private fun logo(e: Entry) {
+        val whose = Crests.of(e) ?: return
+        val send = { LogoImport(activity, e, busy, ::now).open() }
+        if (logos.mark(whose) == null) return send()
+        FireDialog.ask(activity, e.team?.name ?: e.name, listOf("Replace from phone" to send, "Remove logo" to { change { it.without(whose) } }), fromPanel = true)
+    }
+
+    private fun remove(question: String, change: (LogoStore.Index) -> LogoStore.Index) {
+        FireDialog.ask(activity, question, listOf("Remove" to { change(change) }, "Keep" to {}), focus = 1, fromPanel = true)
+    }
+
+    private fun change(change: (LogoStore.Index) -> LogoStore.Index) = LogoImport.change(activity, change) { index, why ->
+        if (index != null) now(index) else FireDialog.ask(activity, why, emptyList(), fromPanel = true)
     }
 
     // ---- The page's rows ----------------------------------------------------------------------------------------------------
@@ -302,18 +473,23 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
      * another is chosen here, or Sports' own comes back, for its channels to be put in anew.
      */
     private fun groupRow(p: SidePanel) {
+        val groups = groups
+        if (groups == null) {
+            p.row(GROUP, "", enabled = false) {}
+            return
+        }
         val own = groups.any { it.id == SavedGroup.SPORTS }
         val at = groups.indexOfFirst { it.id == choice.group }
-        p.choice("Recent channels from", groups.map { it.name } + if (own) emptyList() else listOf("Restore the Sports group"), at, valueText = groups.getOrNull(at)?.name ?: "No group") { i ->
-            val g = groups.getOrNull(i) ?: restored()
+        p.choice(GROUP, groups.map { it.name } + if (own) emptyList() else listOf("Restore the Sports group"), at, valueText = groups.getOrNull(at)?.name ?: "No group") { i ->
+            val g = groups.getOrNull(i) ?: restored(groups)
             hub.change { it.copy(group = g.id) }
         }
     }
 
-    private fun restored(): SavedGroup {
-        val name = SavedGroups.SPORTS_NAME.takeIf { SavedGroups.refusal(groups, it) == null } ?: "Sports channels"
+    private fun restored(all: List<SavedGroup>): SavedGroup {
+        val name = SavedGroups.SPORTS_NAME.takeIf { SavedGroups.refusal(all, it) == null } ?: "Sports channels"
         val g = SavedGroup(SavedGroup.SPORTS, name)
-        groups = groups + g
+        groups = all + g
         LiveDb.writes.execute {
             LiveDb.get(activity).saveGroup(g)
             main.post { grouped() }
@@ -325,8 +501,16 @@ class SportsWindows(private val activity: Activity, private val panel: SidePanel
         const val TITLE = "Sports"
         private const val COMPETITIONS = "Competitions"
         private const val FOLLOW = "Teams and players"
-        const val SHORTCUT = "First shortcut on the rail"
+        private const val ROWS = "Rows"
+        private const val GROUP = "Recent channels from"
+        private const val ON_HOME = "Show on Home"
+        const val SHORTCUT = "Shortcut on the rail"
+        private val PLACES = listOf("Most recent", "First", "Second")
         const val CARD = "Card in Streaming Services"
+        private const val LOGOS = "Team & League Logos"
+
+        /** Every row of the window, as the settings' list names them ([app.fireplayer.ui.SettingsCategory.SPORTS]). */
+        val SETTINGS = listOf(COMPETITIONS, FOLLOW, ROWS, GROUP, LOGOS, ON_HOME, HomeGames.FROM, HomeGames.SHOW, CARD, SHORTCUT)
         /** The team window's rows before its teams, and the rows window's before its rows. */
         private const val FIRST = 3
         private const val ROWS_FIRST = 2

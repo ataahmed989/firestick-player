@@ -56,6 +56,36 @@ class GameWordsTest {
         assertEquals("Walkover \u00B7 Yesterday", words.state(game("2026-12-30T18:00Z", Game.State.OVER, "Walkover", Game.Mark.WALKOVER), now))
     }
 
+    /** Its day and its hour apart, and under it the day of one that's over or put off. */
+    @Test
+    fun onItsCard() {
+        fun said(g: Game, asOf: Long? = null) = words.card(g, now, asOf).run { listOf(top, time, foot) }
+        assertEquals(listOf("Today", "7:30 PM", ""), said(game("2027-01-01T00:30Z")))
+        assertEquals(listOf("Jan 7", "7:00 PM", ""), said(game("2027-01-08T00:00Z")))
+        assertEquals(listOf("Sat, time to be set", "", ""), said(game("2027-01-02T20:00Z", timed = false)))
+        assertEquals(listOf("Time to be set", "", ""), said(game("2027-01-02T20:00Z", timed = false, league = League.MENS_TENNIS)))
+        assertEquals(listOf("Delayed", "", "Today 7:30 PM"), said(game("2027-01-01T00:30Z", mark = Game.Mark.DELAYED)))
+        assertEquals(listOf("Q3 4:12", "", ""), said(game("2026-12-31T22:00Z", Game.State.LIVE, "Q3 4:12")))
+        assertEquals(listOf("Q3 4:12 \u00B7 as of 5:41 PM", "", ""), said(game("2026-12-31T22:00Z", Game.State.LIVE, "Q3 4:12"), asOf = at("2026-12-31T22:41Z")))
+        assertEquals(listOf("Final/OT", "", "Today"), said(game("2026-12-31T18:00Z", Game.State.OVER, "Final/OT")))
+        assertEquals(listOf("Final", "", "Yesterday"), said(game("2026-12-31T00:00Z", Game.State.OVER)))
+        assertEquals(listOf("Postponed", "", "Today"), said(game("2026-12-31T18:00Z", Game.State.OVER, "Postponed", Game.Mark.POSTPONED)))
+    }
+
+    @Test
+    fun whatItsCardSaysItIsPartOf() {
+        val final = game("2027-01-01T00:30Z").copy(note = "Conference Final")
+        assertEquals(listOf("NBA \u00B7 Conference Final", "Conference Final", "NBA"), GameWords.about(final, mixed = true))
+        assertEquals(listOf("Conference Final"), GameWords.about(final, mixed = false))
+        // Its competition isn't said twice.
+        val cup = final.copy(note = "NBA Cup")
+        assertEquals(listOf("NBA Cup", "NBA"), GameWords.about(cup, mixed = true))
+        assertEquals(listOf("NBA Cup"), GameWords.about(cup, mixed = false))
+        assertEquals(listOf("NBA \u00B7 WNBA Night", "WNBA Night", "NBA"), GameWords.about(final.copy(note = "WNBA Night"), mixed = true))
+        assertEquals(listOf("NBA"), GameWords.about(cup.copy(note = ""), mixed = true))
+        assertEquals(emptyList<String>(), GameWords.about(cup.copy(note = ""), mixed = false))
+    }
+
     @Test
     fun whoPlays() {
         assertEquals("Cavaliers vs Lakers \u00B7 7:30 PM", words.list(game("2027-01-01T00:30Z")))

@@ -51,12 +51,12 @@ object Espn {
 
     private val FIELDS = PrunedJson.Fields(
         "events", "id", "date", "timeValid", "competitions", "competitors", "homeAway", "order", "score", "displayValue", "winner",
-        "team", "abbreviation", "displayName", "shortDisplayName", "location", "logo", "logos", "href", "records", "record", "summary",
+        "team", "abbreviation", "displayName", "shortDisplayName", "location", "records", "record", "summary",
         "curatedRank", "current", "status", "type", "name", "state", "shortDetail", "notes", "headline", "venue", "fullName",
         "broadcasts", "names", "media", "shortName", "week", "number", "season", "day", "groupings", "grouping", "round", "athlete",
-        "shortname", "flag", "linescores", "value", "tiebreak", "possession", "serving", "league", "slug", "sports", "leagues", "teams",
+        "shortname", "linescores", "value", "tiebreak", "possession", "serving", "league", "slug", "sports", "leagues", "teams",
         "rankings", "ranks", "court", "calendar", "calendarIsWhitelist", "entries", "startDate", "endDate", "color", "alternateColor", "neutralSite",
-        firstOnly = setOf("logos", "records", "record", "notes"),
+        firstOnly = setOf("records", "record", "notes"),
     )
 
     // ---- Answers ----
@@ -114,7 +114,7 @@ object Espn {
         o.each("sports") { s -> s.each("leagues") { l -> l.each("teams") { t -> t.optJSONObject("team")?.let { team(it, league) } } }.flatten() }.flatten()
 
     fun readPlayers(o: JSONObject, league: League): List<Team> = o.each("rankings") { r ->
-        r.each("ranks") { it.optJSONObject("athlete")?.let { a -> player(a) } }.map { Team(league.teamKey(it.id), it.name, it.short, logo = it.logo) }
+        r.each("ranks") { it.optJSONObject("athlete")?.let { a -> player(a) } }.map { Team(league.teamKey(it.id), it.name, it.short) }
     }.flatten().distinctBy { it.key }
 
     private fun team(t: JSONObject, league: League): Team? {
@@ -154,7 +154,6 @@ object Espn {
             id = t.text("id"), name = name,
             short = t.text("shortDisplayName").ifEmpty { name },
             abbr = t.text("abbreviation"), place = t.text("location"),
-            logo = crest(t),
             // The feed says "0" for a game that hasn't started, or never was played.
             score = if (state == State.SOON || mark == Mark.POSTPONED || mark == Mark.CANCELED) null else scoreOf(s),
             winner = s.optBoolean("winner"),
@@ -171,9 +170,6 @@ object Espn {
     }.trim().ifEmpty { null }
 
     private fun rankOf(s: JSONObject): Int = (s.optJSONObject("curatedRank")?.optInt("current") ?: 0).takeIf { it in 1..98 } ?: 0
-
-    /** The crest for a dark page where the feed gives one, else the ordinary one ([Crests] asks for the dark one itself). */
-    private fun crest(t: JSONObject): String? = t.text("logo").ifEmpty { t.optJSONArray("logos")?.optJSONObject(0)?.text("href").orEmpty() }.ifEmpty { null }
 
     private fun noteOf(c: JSONObject): String = c.optJSONArray("notes")?.optJSONObject(0)?.text("headline").orEmpty()
 
@@ -210,7 +206,7 @@ object Espn {
         val a = sides.optJSONObject(0)?.let { opponent(it, state) } ?: return null
         val b = sides.optJSONObject(1)?.let { opponent(it, state) } ?: return null
         if (!a.known && !b.known) return null
-        val court = c.optJSONObject("venue")?.let { v -> listOf(v.text("court"), v.text("fullName")).filter { it.isNotEmpty() }.joinToString(" • ") }.orEmpty()
+        val court = c.optJSONObject("venue")?.let { v -> listOf(v.text("court"), v.text("fullName")).filter { it.isNotEmpty() }.joinToString(Game.AT) }.orEmpty()
         return Game(
             id = c.text("id").ifEmpty { return null },
             league = league, start = start, state = state, away = a, home = b,
@@ -236,12 +232,7 @@ object Espn {
 
     private fun player(a: JSONObject): Side {
         val name = a.text("displayName")
-        val flag = when (val f = a.opt("flag")) {
-            is JSONObject -> f.text("href")
-            is String -> f
-            else -> ""
-        }
-        return Side(a.text("id"), name, a.text("shortName").ifEmpty { a.text("shortname") }.ifEmpty { name }, logo = flag.ifEmpty { null })
+        return Side(a.text("id"), name, a.text("shortName").ifEmpty { a.text("shortname") }.ifEmpty { name })
     }
 
     // ---- What the words mean ----

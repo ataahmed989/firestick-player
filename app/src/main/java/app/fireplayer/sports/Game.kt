@@ -13,8 +13,6 @@ data class Side(
     val short: String = name,
     val abbr: String = "",
     val place: String = "",
-    /** Its crest (a player's flag); null when there's none. */
-    val logo: String? = null,
     /** Null when there's none to show: not started yet, or not given. */
     val score: String? = null,
     val winner: Boolean = false,
@@ -83,6 +81,9 @@ data class Game(
     /** Put off, called off or stopped for good: over without a result. */
     val off: Boolean get() = mark == Mark.POSTPONED || mark == Mark.CANCELED || mark == Mark.ABANDONED
 
+    /** A tennis match's court, or where it is when no court is said. */
+    val court: String get() = venue.substringBefore(AT)
+
     /** "NBA", or the cup it's really a game of. */
     val competition: String get() = cup.ifEmpty { league.label }
 
@@ -94,6 +95,11 @@ data class Game(
         league.teamKey(home.id) -> home.takeIf { it.known }
         else -> null
     }
+
+    companion object {
+        /** In a tennis match's [venue], between its court and where that is. */
+        const val AT = " \u2022 "
+    }
 }
 
 /** A team, country or player to choose, follow or look at. [key] is [League.teamKey]'s. */
@@ -102,7 +108,6 @@ data class Team(
     val name: String,
     val short: String = name,
     val abbr: String = "",
-    val logo: String? = null,
     /** As [Side.color] and [Side.other]. */
     val color: Int = 0,
     val other: Int = 0,
@@ -112,6 +117,6 @@ data class Team(
 
     companion object {
         /** [s], a side of a game in [league], to follow or look at. */
-        fun of(league: League, s: Side) = Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.logo, s.color, s.other)
+        fun of(league: League, s: Side) = Team(league.teamKey(s.id), s.name, s.short, s.abbr, s.color, s.other)
     }
 }

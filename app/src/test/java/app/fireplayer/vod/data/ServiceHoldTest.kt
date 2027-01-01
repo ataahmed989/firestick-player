@@ -14,27 +14,36 @@ class ServiceHoldTest {
     private val disney = Service.DISNEY
 
     @Test
-    fun withSportsFirstOnlyTheSecondShortcutIsThereToTake() {
-        val one = listOf(netflix)
-        val two = listOf(netflix, hulu)
-        assertEquals(listOf(Option.MOVE, Option.PIN), ServiceHold.options(true, emptyList(), disney, sports = true))
-        assertEquals(listOf(Option.MOVE, Option.REPLACE_SECOND), ServiceHold.options(true, one, disney, sports = true))
-        assertEquals("Replaces Netflix", ServiceHold.detail(Option.REPLACE_SECOND, one, sports = true))
-        assertEquals(listOf(Option.MOVE, Option.UNPIN), ServiceHold.options(true, one, netflix, sports = true))
-        // The first of two waits: it can take the other's place, and is shown then.
-        assertEquals(listOf(Option.MOVE, Option.REPLACE_SECOND), ServiceHold.options(true, two, netflix, sports = true))
-        assertEquals("Replaces Hulu", ServiceHold.detail(Option.REPLACE_SECOND, two, sports = true))
-        assertEquals(listOf(Option.MOVE, Option.UNPIN), ServiceHold.options(true, two, hulu, sports = true))
-        // The services switched off the rail: Pin to rail brings them back, as without Sports.
-        assertEquals(listOf(Option.MOVE, Option.PIN), ServiceHold.options(false, one, netflix, sports = true))
-        assertTrue(ServiceHold.onAfter(Option.PIN, on = false))
+    fun withSportsLockedInTheFirstOnlyTheSecondShortcutIsThereToTake() {
+        fun options(vararg pins: Shortcut, of: Service, on: Boolean = true) = ServiceHold.options(on, pins.toList(), of, locked = true).drop(1)
+        fun after(option: Option, vararg pins: Shortcut, of: Service) = ServiceHold.pinsAfter(option, pins.toList(), of, locked = true)
+        assertEquals(listOf(Option.PIN_SECOND), options(of = disney))
+        assertEquals(listOf(Sports, disney), after(Option.PIN_SECOND, of = disney))
+        // The one pinned to the first waits: the second is free, for that one too.
+        assertEquals(listOf(Option.PIN_SECOND), options(netflix, of = netflix))
+        assertEquals(listOf(Sports, netflix), after(Option.PIN_SECOND, netflix, of = netflix))
+        assertEquals(listOf(Option.REPLACE_SECOND), options(netflix, hulu, of = disney))
+        assertEquals("Replaces Hulu", ServiceHold.detail(Option.REPLACE_SECOND, listOf(netflix, hulu), locked = true))
+        assertEquals(listOf(Sports, disney), after(Option.REPLACE_SECOND, netflix, hulu, of = disney))
+        assertEquals(listOf(Option.UNPIN), options(netflix, hulu, of = hulu))
+        assertEquals(listOf(Sports), after(Option.UNPIN, netflix, hulu, of = hulu))
+        // The services switched off the rail: Pin to rail brings them back.
+        assertEquals(listOf(Option.PIN), options(Sports, netflix, of = netflix, on = false))
+        assertEquals(listOf(Sports, netflix), after(Option.PIN, Sports, netflix, of = netflix))
+    }
 
-        assertEquals(listOf(disney), ServiceHold.pinsAfter(Option.PIN, emptyList(), disney, sports = true))
-        assertEquals(listOf(disney), ServiceHold.pinsAfter(Option.REPLACE_SECOND, one, disney, sports = true))
-        assertEquals(listOf(netflix, disney), ServiceHold.pinsAfter(Option.REPLACE_SECOND, two, disney, sports = true))
-        assertEquals(listOf(hulu, netflix), ServiceHold.pinsAfter(Option.REPLACE_SECOND, two, netflix, sports = true))
-        assertEquals(listOf(netflix), ServiceHold.pinsAfter(Option.UNPIN, two, hulu, sports = true))
-        assertEquals(two, ServiceHold.pinsAfter(Option.MOVE, two, disney, sports = true))
+    @Test
+    fun sportsOwnCardIsPinnedAsTheOthersAre() {
+        assertEquals(listOf(Option.MOVE, Option.PIN), ServiceHold.options(true, emptyList(), Sports))
+        assertEquals(listOf(Option.MOVE, Option.PIN_SECOND), ServiceHold.options(true, listOf(netflix), Sports))
+        assertEquals(listOf(netflix, Sports), ServiceHold.pinsAfter(Option.PIN_SECOND, listOf(netflix), Sports))
+        val two = listOf(netflix, hulu)
+        assertEquals(listOf(Option.MOVE, Option.REPLACE_FIRST, Option.REPLACE_SECOND), ServiceHold.options(true, two, Sports))
+        assertEquals(listOf(Sports, hulu), ServiceHold.pinsAfter(Option.REPLACE_FIRST, two, Sports))
+        assertEquals(listOf(netflix, Sports), ServiceHold.pinsAfter(Option.REPLACE_SECOND, two, Sports))
+        assertEquals("Replaces Sports", ServiceHold.detail(Option.REPLACE_SECOND, listOf(netflix, Sports)))
+        assertEquals(listOf(Option.MOVE, Option.UNPIN), ServiceHold.options(true, listOf(netflix, Sports), Sports))
+        assertEquals(listOf(netflix), ServiceHold.pinsAfter(Option.UNPIN, listOf(netflix, Sports), Sports))
     }
 
     @Test

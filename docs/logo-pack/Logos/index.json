@@ -1,0 +1,50 @@
+{
+  "epl": {
+    "league": {
+      "league": "epl",
+      "id": "league",
+      "name": "Example League",
+      "file": "marks/ring.png",
+      "fallback": "EL"
+    },
+    "9000001": {
+      "league": "epl",
+      "id": "9000001",
+      "name": "Example Hill",
+      "file": "marks/hill.png",
+      "fallback": "EH"
+    }
+  },
+  "ucl": {
+    "9000001": {
+      "league": "ucl",
+      "id": "9000001",
+      "name": "Example Hill",
+      "file": "marks/hill.png",
+      "fallback": "EH"
+    }
+  },
+  "nba": {
+    "9000001": {
+      "league": "nba",
+      "id": "9000001",
+      "name": "Example Shields",
+      "file": "marks/shield.png",
+      "fallback": "ES"
+    },
+    "9000002": {
+      "league": "nba",
+      "id": "9000002",
+      "name": "Example Stars",
+      "file": "marks/star.png",
+      "fallback": "EX"
+    },
+    "9000003": {
+      "league": "nba",
+      "id": "9000003",
+      "name": "Example With No Logo",
+      "file": "",
+      "fallback": "EN"
+    }
+  }
+}

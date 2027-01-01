@@ -34,6 +34,13 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
         R.drawable.ic_pip,
         listOf(app.fireplayer.live.ui.PipRules.HOME_LABEL, app.fireplayer.live.ui.PipRules.KEEP_LABEL, app.fireplayer.live.ui.PipRules.SOUND_LABEL),
     ),
+    // Everything about Sports, in its own window ([app.fireplayer.sports.ui.SportsWindows]), the one its page opens too;
+    // not in a kids profile, which has no Sports. Home's games are also among Home's rows, as each of those is.
+    SPORTS(
+        app.fireplayer.sports.ui.SportsWindows.TITLE,
+        R.drawable.ic_sports,
+        app.fireplayer.sports.ui.SportsWindows.SETTINGS,
+    ),
     PLAYBACK(
         "Playback",
         R.drawable.ic_head_play,
@@ -70,12 +77,12 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
             "Check the keys now",
         ),
     ),
-    // Films & Shows' pages: which rows Home, Movies and TV Shows show, in what order (Settings › Rows); the Sports
-    // page's own window; the order of Home's streaming services, and the rail's service shortcuts.
+    // Films & Shows' pages: which rows Home, Movies and TV Shows show, in what order (Settings › Rows); the order of
+    // Home's streaming services, and the rail's service shortcuts.
     ROWS(
         "Rows",
         R.drawable.ic_head_list,
-        listOf("Home", "Movies", "TV Shows", app.fireplayer.sports.ui.SportsWindows.TITLE, "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut"),
+        listOf("Home", "Movies", "TV Shows", "Reorder services", "Show streaming services on rail", "First shortcut", "Second shortcut"),
     ),
     // Home's banner: whether it shows the focused Continue Watching title or always goes through its own; and how long
     // every tab's banner shows each title while idle.
@@ -87,7 +94,7 @@ enum class SettingsCategory(val title: String, val icon: Int, val settings: List
     // Everyone's own profile: the one to start with (or ask every time), and the profiles themselves.
     PROFILES("Profiles", R.drawable.ic_head_profiles, listOf("Start with", "Manage profiles")),
     // Simple / Advanced Mode first, under App's header (each profile's own; ModeRules).
-    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new")),
+    APP("App", R.drawable.ic_head_app, listOf(ModeRules.LABEL, "Check for updates", "What's new", "About")),
     ;
 
     /** Drawn by Live TV's own windows (LiveSettings), which only a screen with them can open. */

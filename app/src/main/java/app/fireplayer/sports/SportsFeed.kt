@@ -114,7 +114,8 @@ class SportsFeed(
     fun games(league: League): List<Game> = held[league]?.games.orEmpty()
 
     fun status(league: League): Status {
-        val h = held[league] ?: return Status(loading = league in wanted, asOf = null)
+        // Chosen just now, in a window over the page: asked for as that closes.
+        val h = held[league] ?: return Status(loading = true, asOf = null)
         return Status(loading = h.reads.isEmpty() && h.failures == 0 && league in wanted, asOf = if (h.failures > 0) readAt(h.reads.values) else null)
     }
 

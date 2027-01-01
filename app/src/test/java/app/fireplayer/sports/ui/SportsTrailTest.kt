@@ -73,6 +73,25 @@ class SportsTrailTest {
     }
 
     @Test
+    fun aVisitedGameKnowsWhereItsSearchWasOpened() {
+        val t = SportsTrail()
+        // Sports, a search, a game, a search from that game's page, another game: Back leads to Sports in the end.
+        t.visit(game, searched = true)
+        t.visit(game, searched = true)
+        assertEquals(Back.LEAVE, t.back())
+        assertTrue(t.searched)
+        // Live TV, a search, a game, a search from that game's page, another game: not to Sports, which was never open.
+        t.visit(game)
+        assertFalse(t.searched)
+        t.visit(game, searched = true)
+        assertEquals(Back.LEAVE, t.back())
+        assertFalse(t.searched)
+        // That's over: the next search from Sports is its own again.
+        t.visit(game, searched = true)
+        assertTrue(t.searched)
+    }
+
+    @Test
     fun goneElsewhereItOpensOnItsTabAgain() {
         val t = SportsTrail()
         t.pick(Tab.RESULTS)

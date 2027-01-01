@@ -52,7 +52,8 @@ import app.fireplayer.shell.Tokens
 import app.fireplayer.shell.WallpaperView
 import app.fireplayer.sports.Game
 import app.fireplayer.sports.SportsHub
-import app.fireplayer.sports.ui.Crests
+import app.fireplayer.sports.ui.LogoImport
+import app.fireplayer.sports.ui.LogoPictures
 import app.fireplayer.sports.ui.SportsPage
 import app.fireplayer.sports.ui.SportsTrail
 import app.fireplayer.sports.ui.SportsWindows
@@ -77,6 +78,7 @@ import app.fireplayer.ui.SettingsCategory
 import app.fireplayer.ui.SettingsPanels
 import app.fireplayer.ui.SidePanel
 import app.fireplayer.vod.ui.SearchKind
+import app.fireplayer.vod.ui.SearchRules
 import app.fireplayer.update.Updater
 import app.fireplayer.vod.PlayHandoff
 import app.fireplayer.vod.PlayRequest
@@ -87,6 +89,8 @@ import app.fireplayer.vod.data.Brand
 import app.fireplayer.vod.data.Service
 import app.fireplayer.vod.data.VodRepositories
 import app.fireplayer.vod.data.Services
+import app.fireplayer.vod.data.Shortcut
+import app.fireplayer.vod.data.Sports
 import app.fireplayer.vod.data.TitleJson
 import app.fireplayer.vod.ui.PipHolder
 import app.fireplayer.vod.ui.SettingsPip
@@ -220,8 +224,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         liveSettings = LiveSettings(this, panel)
         // App settings' list opens Playlists & EPG and Live TV from here.
         settingsPanels.liveWindows = { liveSettings.openCategory(it) }
-        // The Search bubble (Search and App Settings; Live TV's settings window): Live TV search from Live TV.
-        settingsPanels.onSearch = { openSearch(if (rail.selected == NavRail.Tab.LIVE) SearchKind.LIVE else SearchKind.VOD) }
+        // The Search bubble (Search and App Settings; Live TV's settings window): as the rail's Search.
+        settingsPanels.onSearch = ::searchFromHere
         // Settings › Picture-in-picture switched off while the picture plays: it stops now; Recent channels changed:
         // Home, Movies and TV Shows are made again for it, where the viewer was (the picture plays on).
         settingsPanels.onPipChanged = {
@@ -264,15 +268,10 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         rail.onTab = { tab ->
             // Chosen in the rail: Back from it goes to the rail, as from any tab.
             serviceFrom = null
-            val at = NavRail.SERVICE_TABS.indexOf(tab)
-            val picked = railServices.getOrNull(at)
-            when {
-                picked != null -> showService(picked)
-                at == 0 && sportsPinned -> showSports()
-                else -> {
-                    if (tab == NavRail.Tab.SEARCH) vodPages.freshSearch()
-                    showTab(tab)
-                }
+            when (val picked = railServices.getOrNull(NavRail.SERVICE_TABS.indexOf(tab))) {
+                is Service -> showService(picked)
+                Sports -> showSports()
+                null -> if (tab == NavRail.Tab.SEARCH) searchFromHere() else showTab(tab)
             }
         }
         if (!ask) showRailServices()
@@ -439,6 +438,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     override fun onStop() {
         // Out of sight: anything kept only while nothing plays goes now, before a film's buffer is sized.
         SpareRoom.shellShown(false)
+        LogoImport.stop()
         armLiveRoom(false, full = false)
         // The live picture's channel stops with the screen (remembered): it comes back with it (onStart).
         pipBackHeld = false
@@ -532,6 +532,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::vodPages.isInitialized) {
             vodPages.trimImages()
             sports?.trimImages()
+            LogoPictures.trim()
             ImageLoader.trim()
         }
         // Fire OS asking for memory (not the screens merely hidden): the databases' page caches go (Android only asks
@@ -691,11 +692,17 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         focusPage()
     }
 
-    /** Search opened from a settings window's Search bubble, in [kind], focus on its bar ([words] in it, if any); or from a [game]'s page. */
-    private fun openSearch(kind: SearchKind, words: String = "", game: Boolean = false) {
+    /** Search, on the side that fits the page in front ([SearchRules.opensOn]); from Sports, Back goes there again. */
+    private fun searchFromHere() {
+        val on = vodPages.current?.searchKind.takeIf { rail.selected == NavRail.Tab.SEARCH }
+        openSearch(SearchRules.opensOn(live = rail.selected == NavRail.Tab.LIVE, sports = sportsOn, on = on), sports = sportsOn || on != null && sportsSearch)
+    }
+
+    /** Search opens anew, in [kind], focus on its bar ([words] in it, if any). [sports]: from Sports, which waits for Back ([leaveSearch]). */
+    private fun openSearch(kind: SearchKind, words: String = "", sports: Boolean = false) {
         if (panel.isOpen) panel.close()
         vodPages.freshSearch()
-        gameSearch = game
+        sportsSearch = sports
         showTab(NavRail.Tab.SEARCH)
         vodPages.current?.openSearch(kind, words)
     }
@@ -731,11 +738,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         live.openFromSearch(key, full = at == null, launch, from)
     }
 
-    /** Back from Live TV search's starting view: Live TV, or the game's page it was opened from, as it was left. */
+    /** Back from Live TV search's starting view: Live TV, or the page of Sports it was opened from, as it was left. */
     override fun leaveSearch() {
-        if (!gameSearch) return backToLive()
+        if (!sportsSearch) return backToLive()
         sportsOn = true
-        showTab(sportsTab())
+        showTab(tabOf(Sports))
         rail.focusSelected()
         focusPage()
     }
@@ -1311,6 +1318,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         rail.setLiveShown(!hidden)
         live.profileChanged()
         showRailServices()
+        settingsFollow()
         vodPages.releaseAll()
         dropSports()
         filmMode.forgetSnapshot()
@@ -1344,39 +1352,40 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     // ---- Streaming services ---------------------------------------------------------------------------------------
 
-    /** The service pages visited last, newest first, kept across restarts: they fill the shortcuts not pinned. */
-    private var recentServices: List<Service> = emptyList()
-    /** What the rail's two service shortcuts under Live TV show, top first (null: none there; empty: switched off). */
-    private var railServices: List<Service?> = emptyList()
+    /** The services' and Sports' pages opened last, newest first, kept across restarts: they fill the shortcuts not pinned. */
+    private var recentServices: List<Shortcut> = emptyList()
+    /** What the rail's two shortcuts under Live TV show, top first (null: none there; empty: switched off). */
+    private var railServices: List<Shortcut?> = emptyList()
     /** The service whose page shows on a service tab. */
     private var service: Service? = null
     /** The tab a service's page was opened from by a card: Back on the page goes back there. */
     private var serviceFrom: NavRail.Tab? = null
 
     /**
-     * The rail's service shortcuts as Settings › Rows › Service shortcuts has them ([Services.railSlots]): pinned
-     * services in their slots, the ones visited last in the others; Sports, pinned, in the first. The page shown just
-     * now, a service's or Sports', moves to its shortcut's tab, or to the tab of a page with none.
+     * The rail's service shortcuts as Settings › Rows › Service shortcuts has them ([Services.railSlots]): the pinned
+     * ones in their slots, the pages opened last in the others; Sports among them, in the first while it has no card on
+     * Home. The page shown just now, a service's or Sports', moves to its shortcut's tab, or to the tab of a page with
+     * none.
      */
     private fun showRailServices() {
         val prefs = Prefs(this)
-        recentServices = Services.decode(prefs.recentServices)
+        recentServices = Services.shortcuts(prefs.recentServices)
         // A kids profile has no service shortcuts (nor Home's Streaming Services row), and no Sports.
-        val kids = Profiles.of(this).current().kids
-        sportsPinned = !kids && prefs.sportsPinned
-        railServices = if (kids) emptyList()
-            else Services.railSlots(prefs.serviceShortcuts, Services.decode(prefs.pinnedServices), recentServices, sportsPinned)
-        rail.setServices(railServices.mapIndexed { i, s ->
-            if (i == 0 && sportsPinned) NavRail.ServiceTab(Services.SPORTS, R.drawable.ic_sports, null, tinted = true)
-            else s?.let { NavRail.ServiceTab(it.label, iconOf(it), focusedIconOf(it)) }
+        railServices = if (Profiles.of(this).current().kids) emptyList()
+            else Services.railSlots(prefs.serviceShortcuts, Services.shortcuts(prefs.pinnedServices), recentServices, locked = !prefs.sportsCard)
+        rail.setServices(railServices.map { s ->
+            when (s) {
+                is Service -> NavRail.ServiceTab(s.label, iconOf(s), focusedIconOf(s))
+                Sports -> NavRail.ServiceTab(Sports.label, R.drawable.ic_sports, null, tinted = true)
+                null -> null
+            }
         })
-        val s = service
-        if (rail.selected.isService) if (sportsOn) rail.setSelected(sportsTab()) else if (s != null) rail.setSelected(tabOf(s))
-        rail.standsIn = sportsOn && !sportsPinned
+        (if (sportsOn) Sports else service)?.let { if (rail.selected.isService) rail.setSelected(tabOf(it)) }
+        rail.standsIn = sportsOn && tabOf(Sports) == NavRail.Tab.SERVICE_PAGE
     }
 
     /** The tab [s]'s page shows on: its shortcut's, or the one for a page with no shortcut. */
-    private fun tabOf(s: Service): NavRail.Tab =
+    private fun tabOf(s: Shortcut): NavRail.Tab =
         NavRail.SERVICE_TABS.getOrNull(railServices.indexOf(s)) ?: NavRail.Tab.SERVICE_PAGE
 
     private fun iconOf(service: Service): Int = when (service) {
@@ -1402,10 +1411,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
      * none). It shows on its shortcut's tab, or, with no shortcut on the rail, on the tab of a page with none.
      */
     private fun showService(s: Service) {
-        recentServices = Services.visited(recentServices, s)
-        Prefs(this).recentServices = Services.encode(recentServices)
         service = s
         sportsOn = false
+        opened(s)
+    }
+
+    private fun opened(s: Shortcut) {
+        recentServices = Services.visited(recentServices, s)
+        Prefs(this).recentServices = Services.encode(recentServices)
         showRailServices()
         showTab(tabOf(s))
     }
@@ -1421,7 +1434,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     }
 
     /** A Home service card's small window pinned or unpinned one: the rail's shortcuts follow at once, shown with [show]. */
-    override fun pinServices(pins: List<Service>, show: Boolean) {
+    override fun pinServices(pins: List<Shortcut>, show: Boolean) {
         val prefs = Prefs(this)
         prefs.pinnedServices = Services.encode(pins)
         if (show != prefs.serviceShortcuts) prefs.serviceShortcuts = show
@@ -1432,19 +1445,16 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
 
     /** Sports is what the service tab shows. */
     private var sportsOn = false
-    /** Sports has the rail's first shortcut. */
-    private var sportsPinned = false
     /** Its page, made as it opens; it goes with the hidden film pages ([releaseSports]). */
     private var sports: SportsPage? = null
     /** Where the viewer is on it: kept without the page, for the profile in use. */
     private var sportsTrail = SportsTrail()
 
-    private fun sportsTab(): NavRail.Tab = if (sportsPinned) NavRail.SERVICE_TABS[0] else NavRail.Tab.SERVICE_PAGE
-
+    /** Sports' page opens: a visit, as a service's is ([showService]). A game's page opened from elsewhere is none ([openGame]). */
     private fun showSports() {
         sportsTrail.home()
         sportsOn = true
-        showTab(sportsTab())
+        opened(Sports)
     }
 
     /** OK on Sports' card (Home's Streaming Services row): its page opens, and Back on it comes back here. */
@@ -1456,36 +1466,35 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         focusPage()
     }
 
-    /** The tab a game's page was opened from: Home's row, or Live TV search. */
+    /** The tab a game's page was opened from: Home's row, or Live TV search, where [gameWords] had found it. */
     private var gameFrom = NavRail.Tab.SEARCH
+    private var gameWords = ""
 
     /** A game in Home's row, or one Live TV search found: its page, which Back leaves for that one as it was ([leaveSports]). */
     override fun openGame(game: Game) {
         gameFrom = rail.selected
-        vodPages.current?.keepSearch()
+        gameWords = vodPages.current?.keepSearch().orEmpty()
         serviceFrom = null
-        sportsTrail.visit(SportsTrail.OfGame(game))
+        sportsTrail.visit(SportsTrail.OfGame(game), searched = sportsSearch)
         sportsOn = true
-        showTab(sportsTab())
+        showTab(tabOf(Sports))
         rail.focusSelected()
         focusPage()
     }
 
     override fun leaveSports() {
+        // As it was for the search this game was found in: another may have been opened from the game's page meanwhile.
+        sportsSearch = sportsTrail.searched
         showTab(gameFrom)
+        vodPages.current?.searchAgain(gameWords)
         rail.focusSelected()
         focusPage()
     }
 
-    /** Live TV search was opened from a game's page ([searchChannels]): what's open on Sports waits for Back ([leaveSearch]). */
-    private var gameSearch = false
+    /** Search was opened from Sports (a game's page, with its words, or the rail): what's open there waits for Back ([leaveSearch]). */
+    private var sportsSearch = false
 
-    override fun searchChannels(words: String) = openSearch(SearchKind.LIVE, words, game = true)
-
-    override fun pinSports(on: Boolean) {
-        Prefs(this).sportsPinned = on
-        showRailServices()
-    }
+    override fun searchChannels(words: String) = openSearch(SearchKind.LIVE, words, sports = true)
 
     private fun sportsPage(): SportsPage = sports ?: SportsPage(this, this, sportsTrail).also {
         sports = it
@@ -1493,7 +1502,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (shellStarted) it.start()
     }
 
-    private fun sportsWindows() = SportsWindows(this, panel, placed = { showRailServices() }, grouped = { liveSettings.groupsChanged() })
+    private fun sportsWindows() = SportsWindows(this, panel, placed = { showRailServices() }, grouped = { liveSettings.groupsChanged() }, busy = ::liveBusy)
 
     /** One of Sports' windows over its page; focus returns where it was, or to the games that came with the choice. */
     override fun openSports(ask: SportsWindows.Ask) {
@@ -1516,12 +1525,11 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         }
         sports = null
         SportsHub.letGo()
-        // Too small for Live TV's own clearing up ([LiveRoom]): they'd stay in memory beside whatever plays.
-        ImageLoader.dropAll(Crests.KEY)
     }
 
     /** Another profile's (or none, for a kids one): Sports opens anew. */
     private fun dropSports() {
+        LogoImport.stop()
         sportsOn = false
         sportsTrail = SportsTrail()
         releaseSports()
@@ -1569,14 +1577,14 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         if (tab == NavRail.Tab.LIVE && liveHidden()) return showTab(NavRail.Tab.HOME)
         if (!tab.isService) sportsOn = false
         // A game that search found is a visit from it; anywhere else, the search is over.
-        if (tab != NavRail.Tab.SEARCH && !(sportsOn && sportsTrail.visiting)) gameSearch = false
+        if (tab != NavRail.Tab.SEARCH && !(sportsOn && sportsTrail.visiting)) sportsSearch = false
         // Live TV in front leaves no spare time (entering it is a busy edge, before its page shows).
         SpareRoom.liveTab(tab == NavRail.Tab.LIVE)
         val from = rail.selected
         // A tab chosen anew shows its own page, never a studio's left open.
         studio = null
         rail.setSelected(tab)
-        rail.standsIn = sportsOn && !sportsPinned
+        rail.standsIn = sportsOn && tab == NavRail.Tab.SERVICE_PAGE
         // Live TV's rail is a strip attached to the screen's edge; every other tab's a floating window. It moves from
         // one to the other as Live TV is entered or left.
         rail.setAttached(tab == NavRail.Tab.LIVE, animate = true)
@@ -1594,8 +1602,8 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Search, Home, Movies, TV Shows or My List (the others hidden, their pictures let go), or Sports.
         if (!sportsOn) {
             sports?.hide()
-            // What was opened there closes, but for Live TV (a game's channel may be what plays there) and a game's own search.
-            if (tab != NavRail.Tab.LIVE && !gameSearch) sportsTrail.close()
+            // What was opened there closes, but for Live TV (a game's channel may be what plays there) and a search from there.
+            if (tab != NavRail.Tab.LIVE && !sportsSearch) sportsTrail.close()
         }
         vodPages.show(tab, service.takeIf { !sportsOn })
         if (sportsOn) sportsPage().show()
@@ -1725,17 +1733,27 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
     /** The Settings tab's rows, column by column: App settings' categories, then Open a link. */
     private val settingsRows = ArrayList<View>()
 
-    /** The Simple / Advanced Mode the Settings tab was made for (null until it's made). */
+    /** The Simple / Advanced Mode the Settings tab was made for (null until it's made), and whether for a kids profile. */
     private var appliedSimple: Boolean? = null
+    private var appliedKidsRows = false
+
+    private val kidsProfile: Boolean get() = Profiles.of(this).current().kids
 
     /**
-     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]), switched or another profile's: the Settings
-     * tab is made again for it when it lists other rows (TiviMate titles and Open a link are Advanced Mode's; their
-     * settings keep working either way), and the live controls follow. Nothing playing is touched.
+     * Simple / Advanced Mode, the current profile's ([Prefs.simpleMode]), switched or another profile's: the live
+     * controls and the Settings tab follow. Nothing playing is touched.
      */
     private fun applyMode() {
         live.applyMode()
-        if (!::settingsPage.isInitialized || appliedSimple == videoPrefs.simpleMode) return
+        settingsFollow()
+    }
+
+    /**
+     * The Settings tab is made again when it lists other rows now: TiviMate titles and Open a link are Advanced Mode's
+     * (their settings keep working either way), and a kids profile has no Sports.
+     */
+    private fun settingsFollow() {
+        if (!::settingsPage.isInitialized || appliedSimple == videoPrefs.simpleMode && appliedKidsRows == kidsProfile) return
         val index = pages.indexOfChild(settingsPage)
         val params = settingsPage.layoutParams
         val visibility = settingsPage.visibility
@@ -1763,7 +1781,9 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         // Simple Mode leaves out TiviMate titles and Open a link ([ModeRules]); Advanced Mode lists them all.
         val simple = videoPrefs.simpleMode
         appliedSimple = simple
-        val rows = SettingsCategory.entries.filter { ModeRules.showsCategory(simple, it) }.map { category ->
+        val kids = kidsProfile
+        appliedKidsRows = kids
+        val rows = SettingsCategory.entries.filter { ModeRules.showsCategory(simple, it, kids) }.map { category ->
             SettingsRow(category.title, category.icon) { from -> openCategory(category, from) }
         } + listOfNotNull(SettingsRow(SettingsCategory.OPEN_A_LINK, R.drawable.ic_link) { openLink() }.takeIf { ModeRules.showsOpenLink(simple) })
         val columns = SettingsCategory.inColumns(rows, settingsColumns(rows.size))
@@ -1805,6 +1825,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         when (category) {
             SettingsCategory.PLAYLISTS_EPG -> liveSettings.openPlaylistsAndEpg(onClose = { restore(from) }).also { stepBack(settingsPage) }
             SettingsCategory.LIVE_TV -> liveSettings.openLiveOptions(onClose = { restore(from) }).also { stepBack(settingsPage) }
+            SettingsCategory.SPORTS -> sportsWindows().open(SportsWindows.Ask.SETTINGS, onClose = { restore(from) }).also { stepBack(settingsPage) }
             else -> openPanel(category.title, from) { settingsPanels.renderCategory(this, category) }
         }
     }
@@ -2270,7 +2291,7 @@ class HomeActivity : AppCompatActivity(), GlassSource.Host, LivePage.Host, VodPa
         override fun onLiveCues(cues: List<Cue>) = showCues(cues)
     }
 
-    private var liveWaiting = false
+    @Volatile private var liveWaiting = false
 
     override fun liveBusy(): Boolean = liveWaiting
 

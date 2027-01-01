@@ -1,0 +1,5 @@
+[
+  ["epl", "soccer/eng.1", "Premier League"],
+  ["ucl", "soccer/uefa.champions", "Champions League"],
+  ["nba", "basketball/nba", "NBA"]
+]

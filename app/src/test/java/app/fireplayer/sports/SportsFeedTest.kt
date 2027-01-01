@@ -297,9 +297,9 @@ class SportsFeedTest {
     fun keptAsItWas() {
         val sets = listOf(SetScore(6, null, true), SetScore(6, 4, false))
         val games = listOf(
-            Game("1", League.MENS_TENNIS, 5, Game.State.LIVE, Side("3", "Á Player", "Á. P", logo = "l", score = "1", rank = 2, sets = sets, serving = true), Side.UNKNOWN,
+            Game("1", League.MENS_TENNIS, 5, Game.State.LIVE, Side("3", "Á Player", "Á. P", score = "1", rank = 2, sets = sets, serving = true), Side.UNKNOWN,
                 timed = false, mark = Game.Mark.SUSPENDED, detail = "d", note = "Open", round = "Final", venue = "Court", networks = listOf("A", "B")),
-            Game("2", League.NFL, 6, Game.State.OVER, Side("1", "A", "a", "AA", "Place", null, "3", true, 0, "1-2", color = 0xFF000000.toInt(), other = 0xFF860038.toInt()), Side("2", "B"), week = 3, cup = "Cup", neutral = true),
+            Game("2", League.NFL, 6, Game.State.OVER, Side("1", "A", "a", "AA", "Place", "3", true, 0, "1-2", color = 0xFF000000.toInt(), other = 0xFF860038.toInt()), Side("2", "B"), week = 3, cup = "Cup", neutral = true),
         )
         assertEquals(games, GameJson.games(GameJson.ofGames(games)))
         val week = Espn.Week(2, 17, 1, 2)
@@ -311,7 +311,7 @@ class SportsFeedTest {
         assertEquals(read.board.days, back.board.days)
         assertEquals(read.board.weeks, back.board.weeks)
         assertEquals(week, back.board.week)
-        val teams = listOf(Team("nba:5", "Cleveland Cavaliers", "Cavaliers", "CLE", "x", 0xFF860038.toInt(), 0xFFBC945C.toInt()), Team("atp:1", "One"))
+        val teams = listOf(Team("nba:5", "Cleveland Cavaliers", "Cavaliers", "CLE", 0xFF860038.toInt(), 0xFFBC945C.toInt()), Team("atp:1", "One"))
         assertEquals(teams, GameJson.teams(GameJson.ofTeams(teams)))
     }
 

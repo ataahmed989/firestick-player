@@ -44,7 +44,7 @@ class EspnTest {
         assertEquals("91", g.away.score)
         assertEquals("24-6", g.away.record)
         assertEquals("Lakers", g.home.short)
-        assertEquals("https://a.espncdn.com/i/LAL.png", g.home.logo)
+        assertEquals("LAL", g.home.abbr)
         // The visitors first in the American leagues.
         assertEquals(g.away, g.first)
         assertTrue(g.has("nba:13"))
@@ -155,7 +155,6 @@ class EspnTest {
         assertEquals("Premier League", games[0].competition)
         assertEquals("3", games[0].away.score)
         assertEquals("3-1", games[0].home.record)
-        assertEquals("https://a.espncdn.com/i/359.png", games[0].away.logo)
         assertEquals(listOf("Peacock"), games[0].networks)
         // A cup that isn't one of ours keeps its own name.
         assertEquals("English FA Cup", games[1].competition)
@@ -184,6 +183,8 @@ class EspnTest {
         assertEquals("Summer Open", g.note)
         assertEquals("Round 1", g.round)
         assertEquals("Court 6 • Some City", g.venue)
+        assertEquals("Court 6", g.court)
+        assertEquals("Some City", g.copy(venue = "Some City").court)
         assertEquals("Björn Test", g.first.name)
         assertEquals("B. Test", g.first.short)
         assertEquals(3, g.first.rank)
@@ -249,12 +250,12 @@ class EspnTest {
             read("""{"sports":[{"leagues":[{"teams":[{"team":{"id":"13","displayName":"Los Angeles Lakers","shortDisplayName":"Lakers","abbreviation":"LAL","color":"552583","alternateColor":"fdb927","logos":[{"href":"https://a.espncdn.com/i/lal.png"}]}},{"team":{"id":"","displayName":"Nobody"}},{"x":1}]}]}]}"""),
             League.NBA,
         )
-        assertEquals(listOf(Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL", "https://a.espncdn.com/i/lal.png", 0xFF552583.toInt(), 0xFFFDB927.toInt())), teams)
+        assertEquals(listOf(Team("nba:13", "Los Angeles Lakers", "Lakers", "LAL", 0xFF552583.toInt(), 0xFFFDB927.toInt())), teams)
         val players = Espn.readPlayers(
             read("""{"rankings":[{"name":"ATP","ranks":[{"current":1,"athlete":{"id":"7","displayName":"Ánd Player","shortname":"Á. Player","flag":"https://a.espncdn.com/i/x.png"}},{"current":2,"athlete":{"id":"7","displayName":"Ánd Player"}}]}]}"""),
             League.MENS_TENNIS,
         )
-        assertEquals(listOf(Team("atp:7", "Ánd Player", "Á. Player", "", "https://a.espncdn.com/i/x.png")), players)
+        assertEquals(listOf(Team("atp:7", "Ánd Player", "Á. Player")), players)
     }
 
     @Test

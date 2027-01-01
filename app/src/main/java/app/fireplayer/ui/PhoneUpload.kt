@@ -3,19 +3,14 @@ package app.fireplayer.ui
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
-import androidx.core.content.res.ResourcesCompat
 import app.fireplayer.R
+import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
+import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -27,7 +22,7 @@ import kotlin.math.min
  * [intro] is the line over the address ([introNoLink] while the TV has no Wi-Fi address; null shows none), [note] a
  * line under it. [save] runs on the server's thread with the file's name and its bytes: it returns the words to show
  * once the file is kept, or throws with the words to show when it couldn't be ([failed] when it has none). [onSaved]
- * follows on the main thread.
+ * follows on the main thread. A file too large for that comes by way of [PhoneImport].
  */
 class PhoneUpload(
     private val activity: Activity,
@@ -48,65 +43,22 @@ class PhoneUpload(
 
     fun show() {
         if (activity.isFinishing || activity.isDestroyed) return
-        val rows = Rows(activity)
-        // Set once the window is shown; Done closes it.
-        var dialog: FireDialog.Popup? = null
-        val text = ContextCompat.getColor(activity, R.color.text)
-        val muted = ContextCompat.getColor(activity, R.color.text_muted)
-        val accent = Accent.shades.ink
-        fun label(value: String, size: Float, color: Int, font: Int) = TextView(activity).apply {
-            this.text = value
-            setTextColor(color)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-            typeface = ResourcesCompat.getFont(activity, font)
-            gravity = Gravity.CENTER_HORIZONTAL
-            setLineSpacing(3f * rows.density, 1f)
-        }
-
+        val window = PhoneWindow(activity)
         val address = localAddress()
-        val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.bg_popup)
-            setPadding(rows.dp(26), rows.dp(22), rows.dp(26), rows.dp(20))
-        }
-        val status = label("Waiting for your phone…", 12f, muted, R.font.figtree_500)
-        box.addView(label(title, 16f, text, R.font.figtree_700), rows.listParams(0, 6))
         val link = address?.let { "http://$it:$PORT" }
-        (if (link != null) intro else introNoLink)?.let { box.addView(label(it, 12f, muted, R.font.figtree_500), rows.listParams(0, 14)) }
-        // Beside the address, so the window gets wider instead of taller than a TV screen.
-        val linkRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        if (link != null) {
-            val qr = runCatching { QrCode.bitmap(link, rows.dp(150)) }.getOrNull()
-            if (qr != null) linkRow.addView(
-                ImageView(activity).apply { setImageBitmap(qr) },
-                LinearLayout.LayoutParams(qr.width, qr.height).apply { rightMargin = rows.dp(20) },
-            )
-        }
-        linkRow.addView(label(link ?: "Connect the Fire TV to Wi-Fi first", 22f, accent, R.font.figtree_700))
-        box.addView(linkRow, rows.listParams(0, 14))
-        note?.let { box.addView(label(it, 12f, muted, R.font.figtree_500), rows.listParams(0, 12)) }
-        box.addView(status, rows.listParams(0, 12))
-        val done = rows.base().apply {
-            gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_pill)
-            addView(rows.text("Done"))
-            setOnClickListener { dialog?.dismiss() }
-        }
-        box.addView(done, LinearLayout.LayoutParams(rows.dp(140), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-        })
-
-        // Opened from Settings: the menu button closes it and the settings window.
-        dialog = FireDialog.custom(activity, box, rows.dp(if (address != null) 560 else 420), menuPassesOn = true)
-            ?.also { it.onDismiss = { stop() } }
-        done.requestFocus()
+        window.title(title)
+        (if (link != null) intro else introNoLink)?.let { window.words(it, below = 14) }
+        val code = window.code(window.label(link ?: NO_WIFI, 22f, window.accent, R.font.figtree_700))
+        link?.let { window.draw(code, it) }
+        note?.let { window.words(it) }
+        val status = window.words("Waiting for your phone…")
+        window.buttons("Done" to window::close)
+        window.show(if (address != null) 560 else 420, closed = ::stop)
+        window.focus()
 
         if (address != null) start { message, ok ->
             status.text = message
-            status.setTextColor(if (ok) accent else muted)
+            status.setTextColor(if (ok) window.accent else window.muted)
             if (ok) onSaved()
         }
     }
@@ -114,10 +66,7 @@ class PhoneUpload(
     private fun start(report: (String, Boolean) -> Unit) {
         Thread {
             // Only one upload page at a time; close any left over from a window that didn't close cleanly.
-            synchronized(PhoneUpload) {
-                runCatching { running?.close() }
-                running = null
-            }
+            stopAll()
             val socket = runCatching {
                 ServerSocket().apply {
                     reuseAddress = true
@@ -159,8 +108,7 @@ class PhoneUpload(
     private fun stop() {
         synchronized(PhoneUpload) {
             stopped = true
-            runCatching { running?.close() }
-            running = null
+            stopAll()
         }
     }
 
@@ -169,16 +117,25 @@ class PhoneUpload(
 
     companion object {
         const val PORT = 8765
+        private const val MOST_FIELDS = 100
 
         /** The upload page currently listening, if any. */
-        private var running: ServerSocket? = null
+        private var running: Closeable? = null
 
         /** Closes the upload page, e.g. when the player closes while its window is still up. */
-        fun stopAll() {
+        fun stopAll() = follow(null)
+
+        /** [next] listens from here on, and nothing else does. */
+        internal fun follow(next: Closeable?) {
             synchronized(PhoneUpload) {
-                runCatching { running?.close() }
-                running = null
+                if (next !== running) runCatching { running?.close() }
+                running = next
             }
+        }
+
+        /** [done] listens no more; one that came after it stays. */
+        internal fun ended(done: Closeable) {
+            synchronized(PhoneUpload) { if (running === done) running = null }
         }
 
         /**
@@ -186,18 +143,12 @@ class PhoneUpload(
          * and answer; one larger is answered 413 (Too big); anything else gets [page]. Null when it was answered here.
          */
         fun exchange(input: InputStream, output: OutputStream, page: String, maxBytes: Int): Upload? {
-            val requestLine = readLine(input) ?: return null
-            var length = 0
-            while (true) {
-                val line = readLine(input) ?: break
-                if (line.isEmpty()) break
-                if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(':').trim().toIntOrNull() ?: 0
-            }
-            val (method, path) = requestLine.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "/") }
-            if (method != "POST" || !path.startsWith("/upload")) {
+            val head = head(input) ?: return null
+            if (head.method != "POST" || !head.path.startsWith("/upload")) {
                 respond(output, 200, page, "text/html; charset=utf-8")
                 return null
             }
+            val length = head.fields["content-length"]?.toIntOrNull() ?: 0
             if (length <= 0 || length > maxBytes) {
                 respond(output, 413, "Too big")
                 return null
@@ -209,14 +160,37 @@ class PhoneUpload(
                 if (n < 0) break
                 read += n
             }
-            val name = runCatching { java.net.URLDecoder.decode(path.substringAfter("name=", ""), "UTF-8") }.getOrDefault("")
+            val name = runCatching { java.net.URLDecoder.decode(head.path.substringAfter("name=", ""), "UTF-8") }.getOrDefault("")
             return Upload(name, if (read == length) body else body.copyOf(read))
+        }
+
+        /** What a request asks for: its first line, and its fields by their names in small letters. */
+        internal class Head(val method: String, val path: String, val fields: Map<String, String>)
+
+        /** The next request's; null when there's none, or no end to its fields. */
+        internal fun head(input: InputStream): Head? {
+            val first = (readLine(input) ?: return null).split(' ')
+            val fields = HashMap<String, String>()
+            repeat(MOST_FIELDS) {
+                val line = readLine(input).orEmpty()
+                if (line.isEmpty()) return Head(first[0], first.getOrNull(1) ?: "/", fields)
+                fields[line.substringBefore(':').trim().lowercase(Locale.ROOT)] = line.substringAfter(':').trim()
+            }
+            return null
         }
 
         fun respond(output: OutputStream, code: Int, body: String, type: String = "text/plain; charset=utf-8") {
             val bytes = body.toByteArray()
-            val status = when (code) { 200 -> "OK"; 413 -> "Payload Too Large"; else -> "Bad Request" }
-            val head = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+            val status = when (code) {
+                200 -> "OK"
+                403 -> "Forbidden"
+                404 -> "Not Found"
+                409 -> "Conflict"
+                413 -> "Payload Too Large"
+                else -> "Bad Request"
+            }
+            val head = "HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" +
+                "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
             output.write(head.toByteArray())
             output.write(bytes)
             output.flush()
@@ -233,7 +207,10 @@ class PhoneUpload(
             }
         }
 
-        private fun localAddress(): String? = runCatching {
+        /** What a window says in the address's place while the TV has none on a network a phone can be on. */
+        internal const val NO_WIFI = "Connect the Fire TV to Wi-Fi first"
+
+        internal fun localAddress(): String? = runCatching {
             NetworkInterface.getNetworkInterfaces().toList()
                 .filter { it.isUp && !it.isLoopback }
                 .flatMap { it.inetAddresses.toList() }
