@@ -17,8 +17,8 @@
   earlier version kept isn't read. What was known stays; with nothing known the window says it couldn't load them, and
   OK tries again.
 - **Without a ranking** the players of the tournaments on now are listed, the seeded ones first, then whoever was on the
-  list before. That's one more question, once a day at most. Players are kept for a day instead of a week, so the ranking is
-  back the day after the feed has it.
+  list before. That's one more question, once a day at most. Players are kept for a day instead of a week, so the
+  ranking is back the day after the feed has it.
 - What the window lists and says is `TeamPicks`, apart from the window, with its own tests.
 
 ## 3. A first search's games
