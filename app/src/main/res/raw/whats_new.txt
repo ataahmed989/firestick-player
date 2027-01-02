@@ -1,3 +1,8 @@
+Every men's tennis player can be found
+- Settings › Sports › Teams and players › Men's Tennis: Search players finds any player by name, not only the first of the world ranking.
+- The list is no longer empty while a new season has no ranking yet. Until then it shows who plays in the current tournaments.
+- The first Live TV search after opening FirePlayer shows all the games it finds, not only two of them.
+---
 New game cards, and your own team logos
 - Game cards have a new look: each team on its own color with its logo and score, and how the game stands on top.
 - Tennis matches have cards of their own: a scoreboard with every set.

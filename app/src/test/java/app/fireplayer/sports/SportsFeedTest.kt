@@ -355,4 +355,144 @@ class SportsFeedTest {
         assertEquals(listOf("old"), got!!.map { it.id })
         assertEquals(0, asked.size)
     }
+
+    // ---- Who can be followed ----
+
+    private val noRanking = """{"rankings":[],"availableRankings":[]}"""
+    private fun ranking(vararg players: Pair<String, String>) =
+        """{"rankings":[{"name":"ATP","ranks":[${players.joinToString(",") { (id, name) -> """{"athlete":{"id":"$id","displayName":"$name"}}""" }}]}]}"""
+
+    private fun entrant(id: String, name: String, seed: Int = 0) =
+        """{"id":"$id","curatedRank":{"current":${if (seed == 0) 99 else seed}},"athlete":{"displayName":"$name"}}"""
+
+    private fun tournament(vararg matches: Pair<String, String>) =
+        """{"events":[{"id":"t","name":"Open","groupings":[{"grouping":{"displayName":"Men's Singles"},"competitions":[${
+            matches.withIndex().joinToString(",") { (i, m) ->
+                """{"id":"m$i","date":"2027-01-04T02:00Z","round":{"displayName":"Round 1"},"status":{"type":{"name":"STATUS_SCHEDULED","state":"pre"}},"competitors":[${m.first},${m.second}]}"""
+            }
+        }]}]}]}"""
+
+    /** What [SportsFeed.teams] tells, in order: who, and whether they're old. */
+    private fun whoIn(feed: SportsFeed, league: League): List<Pair<List<String>?, Boolean>> {
+        val out = ArrayList<Pair<List<String>?, Boolean>>()
+        feed.teams(league) { teams, old -> out += teams?.map { it.name } to old }
+        settle()
+        return out
+    }
+
+    @Test
+    fun theWorldsFirstPlayersWhileThereIsARanking() {
+        answer = { ranking("2375" to "Alexander Zverev", "3782" to "Carlos Alcaraz") }
+        assertEquals(listOf(listOf("Alexander Zverev", "Carlos Alcaraz") to false), whoIn(feed(), League.MENS_TENNIS))
+        assertEquals(listOf("tennis/atp/rankings"), asked)
+        // Kept for a day, for it changes by the week.
+        asked.clear()
+        now += 23 * 3600_000L
+        assertEquals(1, whoIn(feed(), League.MENS_TENNIS).size)
+        assertEquals(0, asked.size)
+        now += 2 * 3600_000L
+        answer = { ranking("3782" to "Carlos Alcaraz", "2375" to "Alexander Zverev") }
+        assertEquals(
+            listOf(listOf("Alexander Zverev", "Carlos Alcaraz") to true, listOf("Carlos Alcaraz", "Alexander Zverev") to false),
+            whoIn(feed(), League.MENS_TENNIS),
+        )
+    }
+
+    @Test
+    fun withoutARankingThePlayersOfTheTournamentsOnNow() {
+        answer = { url ->
+            if ("rankings" in url) noRanking
+            else tournament(
+                entrant("1", "Un Seeded") to entrant("2", "Third Seed", 3),
+                entrant("3", "First Seed", 1) to """{"id":"-4","athlete":{"displayName":"TBD"}}""",
+                entrant("2", "Third Seed", 3) to entrant("4", "Another One"),
+            )
+        }
+        val feed = feed()
+        assertEquals(listOf(listOf("First Seed", "Third Seed", "Un Seeded", "Another One") to false), whoIn(feed, League.MENS_TENNIS))
+        assertEquals(listOf("tennis/atp/rankings", "tennis/atp/scoreboard"), asked)
+        // Followed by the same key as from a ranking.
+        var keys: List<String>? = null
+        feed.teams(League.MENS_TENNIS) { teams, _ -> keys = teams?.map { it.key } }
+        settle()
+        assertEquals(listOf("atp:3", "atp:2", "atp:1", "atp:4"), keys)
+        // A day later there is one again.
+        now += 25 * 3600_000L
+        answer = { ranking("2375" to "Alexander Zverev") }
+        assertEquals(listOf("Alexander Zverev") to false, whoIn(feed(), League.MENS_TENNIS).last())
+    }
+
+    @Test
+    fun anEmptyListIsNoAnswer() {
+        // Neither a ranking nor anyone playing, and a competition without teams: said to have failed, and asked for again next time.
+        for ((league, none) in listOf(League.MENS_TENNIS to noRanking, League.NBA to """{"sports":[{"leagues":[{"teams":[]}]}]}""", League.NHL to "{}")) {
+            answer = { none }
+            assertEquals(listOf<Pair<List<String>?, Boolean>>(null to false), whoIn(feed(), league))
+            asked.clear()
+            assertEquals(listOf<Pair<List<String>?, Boolean>>(null to false), whoIn(feed(), league))
+            assertTrue(asked.isNotEmpty())
+        }
+        // The teams that were known stay.
+        answer = { """{"sports":[{"leagues":[{"teams":[{"team":{"id":"13","displayName":"Los Angeles Lakers"}}]}]}]}""" }
+        whoIn(feed(), League.NBA)
+        now += 8 * 24 * 3600_000L
+        answer = { "{}" }
+        repeat(2) { assertEquals(listOf(listOf("Los Angeles Lakers") to true), whoIn(feed(), League.NBA)) }
+    }
+
+    @Test
+    fun theRankingBeforeStaysOnTheListUntilThereIsANewOne() {
+        answer = { ranking("2375" to "Alexander Zverev", "3782" to "Carlos Alcaraz") }
+        whoIn(feed(), League.MENS_TENNIS)
+        now += 25 * 3600_000L
+        // Nobody plays either.
+        answer = { noRanking }
+        assertEquals(listOf("Alexander Zverev", "Carlos Alcaraz") to false, whoIn(feed(), League.MENS_TENNIS).last())
+        now += 25 * 3600_000L
+        answer = { url -> if ("rankings" in url) noRanking else tournament(entrant("3782", "Carlos Alcaraz", 1) to entrant("9", "Some One")) }
+        assertEquals(listOf("Carlos Alcaraz", "Some One", "Alexander Zverev") to false, whoIn(feed(), League.MENS_TENNIS).last())
+        now += 25 * 3600_000L
+        answer = { url -> if ("rankings" in url) noRanking else throw IOException("no network") }
+        assertEquals(listOf(listOf("Carlos Alcaraz", "Some One", "Alexander Zverev") to true), whoIn(feed(), League.MENS_TENNIS))
+        answer = { ranking("3782" to "Carlos Alcaraz") }
+        assertEquals(listOf("Carlos Alcaraz") to false, whoIn(feed(), League.MENS_TENNIS).last())
+    }
+
+    @Test
+    fun anEmptyListKeptByAnEarlierVersionIsNotBelieved() {
+        val cache = JsonCache(dir) { now }
+        for (key in listOf("atp", "nba")) cache.write("2/teams/$key", org.json.JSONObject().put("list", org.json.JSONArray()), 7 * 24 * 3600_000L)
+        answer = { url -> if ("rankings" in url) ranking("3782" to "Carlos Alcaraz") else """{"sports":[{"leagues":[{"teams":[{"team":{"id":"13","displayName":"Los Angeles Lakers"}}]}]}]}""" }
+        assertEquals(listOf(listOf("Carlos Alcaraz") to false), whoIn(feed(), League.MENS_TENNIS))
+        assertEquals(listOf(listOf("Los Angeles Lakers") to false), whoIn(feed(), League.NBA))
+    }
+
+    @Test
+    fun anyPlayerIsFoundByName() {
+        answer = { """{"items":[{"id":"11685","displayName":"Jacob Fearnley","shortName":"J. Fearnley","league":"atp"}]}""" }
+        val feed = feed()
+        val got = ArrayList<List<Team>?>()
+        feed.search(League.MENS_TENNIS, "fearn") { got += it }
+        assertEquals(0, got.size)
+        settle()
+        assertEquals(listOf(listOf(Team("atp:11685", "Jacob Fearnley", "J. Fearnley"))), got)
+        // Nobody of that name is an answer too; no answer is another thing.
+        answer = { """{"count":0,"items":[]}""" }
+        feed.search(League.MENS_TENNIS, "zzzz") { got += it }
+        settle()
+        assertEquals(emptyList<Team>(), got.last())
+        answer = { throw IOException("no network") }
+        feed.search(League.MENS_TENNIS, "fearn") { got += it }
+        settle()
+        assertEquals(3, got.size)
+        assertNull(got.last())
+        // Other words were typed meanwhile, or the window closed.
+        answer = { """{"items":[]}""" }
+        feed.search(League.MENS_TENNIS, "fe") { got += it }.cancel()
+        settle()
+        val late = feed.search(League.MENS_TENNIS, "fe") { got += it }
+        background.removeFirst().let { late.cancel(); it.run() }
+        settle()
+        assertEquals(3, got.size)
+    }
 }

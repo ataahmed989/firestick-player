@@ -6,6 +6,7 @@ import app.fireplayer.vod.data.Dates
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Reader
+import java.net.URLEncoder
 
 /**
  * ESPN's public scores feed, the one Glass Home uses (no key; not a promised service, so anything in it may be missing):
@@ -15,6 +16,7 @@ import java.io.Reader
 object Espn {
 
     private const val SITE = "https://site.api.espn.com/apis/site/v2/sports/"
+    private const val SEARCH = "https://site.web.api.espn.com/apis/common/v3/search"
 
     /** What the Sports pages say where the scores come from. */
     const val CREDIT = "Scores and schedules: ESPN"
@@ -36,8 +38,12 @@ object Espn {
 
     fun teams(league: League): String = SITE + league.path + "/teams?limit=1000"
 
-    /** The world's first 150 players. */
+    /** The world's first 150 players; nobody while a new season has no ranking yet. */
     fun players(league: League): String = SITE + league.path + "/rankings"
+
+    /** The players with [words] in their names, or parts of them, whoever they are: the feed's own search. */
+    fun search(league: League, words: String): String =
+        "$SEARCH?query=${URLEncoder.encode(words, "UTF-8")}&limit=20&type=player&sport=${league.path.replace("/", "&league=")}"
 
     /** A team's season; a soccer club's or country's in every competition, played or (with [fixtures]) still to come. */
     fun schedule(league: League, teamId: String, fixtures: Boolean = false): String =
@@ -48,6 +54,11 @@ object Espn {
     fun open(input: Reader): JSONObject = PrunedJson(input, FIELDS) { into, name ->
         name == "competitions" && into.has("grouping") && !mensSingles(into)
     }.readObject()
+
+    /** As [open], of an answer to [search]. */
+    fun openFound(input: Reader): JSONObject = PrunedJson(input, FOUND).readObject()
+
+    private val FOUND = PrunedJson.Fields("items", "id", "displayName", "shortName", "league")
 
     private val FIELDS = PrunedJson.Fields(
         "events", "id", "date", "timeValid", "competitions", "competitors", "homeAway", "order", "score", "displayValue", "winner",
@@ -116,6 +127,11 @@ object Espn {
     fun readPlayers(o: JSONObject, league: League): List<Team> = o.each("rankings") { r ->
         r.each("ranks") { it.optJSONObject("athlete")?.let { a -> player(a) } }.map { Team(league.teamKey(it.id), it.name, it.short) }
     }.flatten().distinctBy { it.key }
+
+    /** The players of an answer to [search], in its order; the others it names are not of [league]. */
+    fun readFound(o: JSONObject, league: League): List<Team> = o.each("items") { a ->
+        player(a).takeIf { it.known && a.text("league") == league.path.substringAfter('/') }?.let { Team.of(league, it) }
+    }.distinctBy { it.key }
 
     private fun team(t: JSONObject, league: League): Team? {
         val s = side(JSONObject().put("team", t), State.SOON)

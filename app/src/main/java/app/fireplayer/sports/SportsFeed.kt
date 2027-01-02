@@ -185,13 +185,7 @@ class SportsFeed(
         val wide = h.wide
         work.execute {
             if (mine != turn) return@execute
-            val board = try {
-                source.get(url) { Espn.readBoard(Espn.open(it), league) }
-            } catch (e: IOException) {
-                null
-            } catch (e: RuntimeException) {
-                null
-            }
+            val board = tried { source.get(url) { Espn.readBoard(Espn.open(it), league) } }
             main.execute {
                 if (mine != turn) return@execute
                 h.asked -= page.key
@@ -240,6 +234,15 @@ class SportsFeed(
         }
     }
 
+    /** What [get] brings; null when it can't be had. */
+    private inline fun <T : Any> tried(get: () -> T): T? = try {
+        get()
+    } catch (e: IOException) {
+        null
+    } catch (e: RuntimeException) {
+        null
+    }
+
     // ---- Lists asked for once: a team's season, the teams of a competition ----------------------------------------------
 
     /** One list being fetched; [cancel]led, its answer isn't told. */
@@ -272,23 +275,45 @@ class SportsFeed(
 
     /** [league]'s teams as kept, or read and kept now; none when they can't be had. Blocks. */
     private fun teamsNow(league: League): List<Team> {
-        cache.read(teamsKey(league))?.takeIf { it.isFresh(clock()) }?.let { return GameJson.teams(it.data.optJSONArray("list")) }
-        return try {
-            readTeams(league).also { cache.write(teamsKey(league), JSONObject().put("list", GameJson.ofTeams(it)), TEAMS_GOOD) }
-        } catch (e: IOException) {
-            emptyList()
-        } catch (e: RuntimeException) {
-            emptyList()
-        }
+        cache.read(teamsKey(league))?.takeIf { it.isFresh(clock()) }?.let { someTeams(it.data.optJSONArray("list")) }?.let { return it }
+        return tried { readTeams(league).also { cache.write(teamsKey(league), JSONObject().put("list", GameJson.ofTeams(it)), TEAMS_GOOD) } }.orEmpty()
     }
 
-    private fun readTeams(league: League): List<Team> = source.get(Espn.teams(league)) { Espn.readTeams(Espn.open(it), league) }.sortedBy { it.name.lowercase() }
+    private fun readTeams(league: League): List<Team> = source.get(Espn.teams(league)) { Espn.readTeams(Espn.open(it), league) }.sortedBy { it.name.lowercase() }.some()
 
-    /** Who can be followed in [league]: its teams by name, or the world's first players in their order. */
-    fun teams(league: League, done: (teams: List<Team>?, old: Boolean) -> Unit): Ask =
-        list(teamsKey(league), TEAMS_GOOD, { TEAMS_GOOD }, GameJson::ofTeams, GameJson::teams, done) {
-            if (league.tennis) source.get(Espn.players(league)) { Espn.readPlayers(Espn.open(it), league) } else readTeams(league)
+    /**
+     * The world's first players in their order. A new season has no ranking at first: then those of the tournaments on
+     * now, the seeded ones first, and after them whoever was on the list before.
+     */
+    private fun readPlayers(league: League): List<Team> =
+        source.get(Espn.players(league)) { Espn.readPlayers(Espn.open(it), league) }.ifEmpty {
+            val playing = source.get(Espn.board(league, Page())) { Espn.readBoard(Espn.open(it), league) }.games
+                .flatMap { listOf(it.first, it.second) }.filter { it.known }.sortedBy { if (it.rank > 0) it.rank else Int.MAX_VALUE }
+            val before = cache.read(teamsKey(league))?.let { someTeams(it.data.optJSONArray("list")) }.orEmpty()
+            (playing.map { Team.of(league, it) } + before).distinctBy { it.key }.take(MOST_PLAYERS)
+        }.some()
+
+    /** Every competition has someone in it: an empty list is no answer, isn't kept, and one kept by an earlier version isn't read. */
+    private fun List<Team>.some(): List<Team> = ifEmpty { throw IOException("An empty list") }
+
+    private fun someTeams(kept: JSONArray?): List<Team>? = GameJson.teams(kept).ifEmpty { null }
+
+    /** Who can be followed in [league]: its teams by name, or the world's first players in their order ([search] finds the others). */
+    fun teams(league: League, done: (teams: List<Team>?, old: Boolean) -> Unit): Ask {
+        val good = if (league.tennis) PLAYERS_GOOD else TEAMS_GOOD
+        return list(teamsKey(league), good, { good }, GameJson::ofTeams, ::someTeams, done) { if (league.tennis) readPlayers(league) else readTeams(league) }
+    }
+
+    /** The players of [league] with [words] in their names, as the feed's own search finds them; null: it couldn't be asked. */
+    fun search(league: League, words: String, done: (players: List<Team>?) -> Unit): Ask {
+        val ask = Ask()
+        work.execute {
+            if (ask.gone) return@execute
+            val got = tried { source.get(Espn.search(league, words)) { Espn.readFound(Espn.openFound(it), league) } }
+            main.execute { if (!ask.gone) done(got) }
         }
+        return ask
+    }
 
     /** [league]'s last games before those on its pages now ([Boards.before]). Null while it isn't known where those are. */
     fun past(league: League, done: (games: List<Game>?, old: Boolean) -> Unit): Ask? {
@@ -304,7 +329,7 @@ class SportsFeed(
      * old one is shown while it's asked for again. Null: it couldn't be had.
      */
     private fun <T> list(
-        key: String, kept: Long, good: (List<T>) -> Long, write: (List<T>) -> JSONArray, read: (JSONArray?) -> List<T>,
+        key: String, kept: Long, good: (List<T>) -> Long, write: (List<T>) -> JSONArray, read: (JSONArray?) -> List<T>?,
         done: (List<T>?, Boolean) -> Unit, fetch: () -> List<T>,
     ): Ask {
         val ask = Ask()
@@ -315,13 +340,7 @@ class SportsFeed(
             val had = entry?.data?.let { read(it.optJSONArray("list")) }
             if (had != null && entry.isFresh(clock())) return@execute tell(had, false)
             if (had != null) tell(had, true)
-            val got = try {
-                fetch()
-            } catch (e: IOException) {
-                null
-            } catch (e: RuntimeException) {
-                null
-            }
+            val got = tried(fetch)
             if (got != null) cache.write(key, JSONObject().put("list", write(got)), minOf(kept, good(got)))
             // The old one stays when a new one can't be had.
             if (got != null || had == null) tell(got, false)
@@ -348,5 +367,7 @@ class SportsFeed(
         /** A schedule whose sides' colours couldn't be had. */
         private const val BARE_GOOD = 10 * 60_000L
         private const val TEAMS_GOOD = 7 * 24 * 3600_000L
+        private const val PLAYERS_GOOD = 24 * 3600_000L
+        private const val MOST_PLAYERS = 200
     }
 }
