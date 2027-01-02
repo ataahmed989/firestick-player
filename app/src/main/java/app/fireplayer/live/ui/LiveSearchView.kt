@@ -235,7 +235,8 @@ class LiveSearchView(context: Context, private val t: Tokens, private val x: Int
     }
 
     private val gamesHost = object : SearchEvents.Host {
-        override val across: Int get() = this@LiveSearchView.width - x
+        /** The first games may be there before this view was laid out: then as wide as the screen. */
+        override val across: Int get() = (this@LiveSearchView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - x
         override fun busy(): Boolean = this@LiveSearchView.busy()
         override fun changed() {
             if (released || query.isEmpty()) return

@@ -90,8 +90,8 @@ show the same ones, in two sizes.
 ## 6. Tested
 
 - **Unit tests:** 3,387, none failed, 21 of them skipped (3,326 in 1.0.505). New ones, all with made-up packs: whose
-  logo is whose (names that several competitions share, ids that aren't ones), one picture for many, teams without one, a
-  zip that is cut off, damaged, locked, full of links or of paths that lead out of it, pictures that are broken or
+  logo is whose (names that several competitions share, ids that aren't ones), one picture for many, teams without one,
+  a zip that is cut off, damaged, locked, full of links or of paths that lead out of it, pictures that are broken or
   unpack to far more than their size, Cancel at every point, a change that can't be written, a link that has run out,
   five wrong numbers, two phones at once, a phone that stops sending.
 - **The real packs,** which are in no part of this project, through the same code on a computer: the sample (45 entries)

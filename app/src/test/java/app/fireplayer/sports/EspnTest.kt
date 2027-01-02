@@ -259,6 +259,32 @@ class EspnTest {
     }
 
     @Test
+    fun aNewSeasonHasNoRankingYet() {
+        // As the feed answered on 2 January 2027.
+        val none = read("""{"sports":[{"id":"850","name":"Tennis"}],"leagues":[{"id":"851","name":"ATP"}],"rankings":[],"availableRankings":[]}""")
+        assertEquals(emptyList<Team>(), Espn.readPlayers(none, League.MENS_TENNIS))
+    }
+
+    @Test
+    fun playersTheFeedsSearchFinds() {
+        fun found(text: String) = Espn.readFound(Espn.openFound(StringReader(text)), League.MENS_TENNIS)
+        val about = """"type":"player","sport":"tennis","leagueRelationships":[{"type":"league","displayName":"Men's Tennis","core":{"id":"851","slug":"atp"}}]"""
+        assertEquals(
+            listOf(Team("atp:3209", "Felix Auger-Aliassime", "F. Auger-Aliassime"), Team("atp:3998", "Felix Gill")),
+            found(
+                """{"count":5,"items":[
+                {"id":"3209","displayName":"Felix Auger-Aliassime","shortName":"F. Auger-Aliassime",$about,"league":"atp","headshot":{"href":"x"}},
+                {"id":"3998","displayName":"Felix Gill",$about,"league":"atp"},
+                {"id":"5128","displayName":"Esther Lopez Alcaraz","shortName":"E. Lopez Alcaraz",$about,"league":"wta"},
+                {"id":"3209","displayName":"Felix Auger-Aliassime",$about,"league":"atp"},
+                {"id":"","displayName":"Nobody",$about,"league":"atp"},
+                {"displayName":"No Number",$about,"league":"atp"}]}""",
+            ),
+        )
+        assertEquals(emptyList<Team>(), found("""{"count":0,"pageIndex":0,"pageSize":5,"pageCount":0,"items":[]}"""))
+    }
+
+    @Test
     fun addresses() {
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20270102", Espn.board(League.NBA, Page("20270102")))
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard", Espn.board(League.MENS_TENNIS, Page()))
@@ -267,6 +293,10 @@ class EspnTest {
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", Espn.board(League.NBA, Page(), wide = true))
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/359/schedule?fixture=true", Espn.schedule(League.PREMIER_LEAGUE, "359", fixtures = true))
         assertEquals("https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/teams/5/schedule", Espn.schedule(League.NHL, "5"))
+        assertEquals(
+            "https://site.web.api.espn.com/apis/common/v3/search?query=F%C3%A9lix+O%27C%26x%3D1&limit=20&type=player&sport=tennis&league=atp",
+            Espn.search(League.MENS_TENNIS, "Félix O'C&x=1"),
+        )
     }
 
     @Test

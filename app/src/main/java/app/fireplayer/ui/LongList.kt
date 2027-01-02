@@ -261,7 +261,8 @@ internal class LongListView(private val activity: Activity, private val rows: Ro
             adapter?.notifyDataSetChanged()
         }
         val byKey = focusKey?.let { k -> indexOf(k).takeIf { it >= 0 } ?: list.standIn(k)?.let { indexOf(it) } } ?: -1
-        val target = if (byKey >= 0) byKey else ListMath.rowNear(focusIndex, list.size) { isRow(it) }
+        // What was a row may be a note by now ("Try again" that became "Loading…"): then the row next to it.
+        val target = ListMath.rowNear(if (byKey >= 0) byKey else focusIndex, list.size) { isRow(it) }
         if (target >= 0 && !keepPlace) manager.scrollToPositionWithOffset(target, middleOffset())
         landed = onLanded
         land(target)

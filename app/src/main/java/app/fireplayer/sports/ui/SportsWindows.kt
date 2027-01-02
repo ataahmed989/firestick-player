@@ -20,7 +20,6 @@ import app.fireplayer.sports.SportsChoice
 import app.fireplayer.sports.SportsFeed
 import app.fireplayer.sports.SportsHub
 import app.fireplayer.sports.SportsRows
-import app.fireplayer.sports.SportsText
 import app.fireplayer.sports.Team
 import app.fireplayer.sports.logos.LogoStore
 import app.fireplayer.shell.Tokens
@@ -59,8 +58,9 @@ class SportsWindows(
     private val hub = SportsHub.get(activity)
     private val prefs = Prefs(activity)
     private val main = Handler(Looper.getMainLooper())
-    /** The team list being read, for the window that's open. */
+    /** The team list being read, and the search under way, for the window that's open. */
     private var reading: SportsFeed.Ask? = null
+    private var finding: SportsFeed.Ask? = null
     /** The viewer's channel groups; null until they're read. */
     private var groups: List<SavedGroup>? = null
     private var logos = LogoStore.Index()
@@ -74,6 +74,8 @@ class SportsWindows(
         val closed = {
             reading?.cancel()
             reading = null
+            finding?.cancel()
+            finding = null
             onClose()
         }
         when (ask) {
@@ -271,68 +273,64 @@ class SportsWindows(
         /** OK on one of them: what its row says may have changed. */
         abstract fun chosen(e: Entry, index: Int)
 
-        private var all: List<Team>? = null
-        private var failed = false
-        private var words = ""
-        private var shown: List<Team> = emptyList()
+        private val picks = TeamPicks(league)
         private val who = if (league.tennis) "players" else if (league.countries) "countries" else "teams"
 
         /** The list kept from last time at once, a newer one when it comes; only into this window. */
         fun read() {
             val from = p.session
             reading?.cancel()
-            reading = hub.feed.teams(league) { teams, _ ->
-                if (!p.isOpen || p.session != from) return@teams
-                if (teams == null) {
-                    if (all != null) return@teams
-                    failed = true
-                } else {
-                    failed = false
-                    if (teams == all) return@teams
-                    all = teams
-                    pick()
-                }
+            reading = hub.feed.teams(league) { teams, _ -> if (p.isOpen && p.session == from && picks.listed(teams)) p.refresh() }
+        }
+
+        private fun find(words: String) {
+            val from = p.session
+            finding?.cancel()
+            finding = if (!picks.search(words)) null else hub.feed.search(league, picks.words) { players ->
+                if (!p.isOpen || p.session != from) return@search
+                // Nobody was there to go to, and the viewer still waits at the search.
+                val waiting = picks.shown.isEmpty() && p.focusedEntry == SEARCH
+                picks.found(players)
                 p.refresh()
+                if (waiting && picks.shown.isNotEmpty()) p.focusEntry(FIRST)
             }
+            p.refresh()
+            p.focusEntry(if (picks.shown.isEmpty()) SEARCH else FIRST)
         }
 
-        private fun pick() {
-            val wanted = SportsText.words(words)
-            shown = all.orEmpty().filter { t ->
-                val name = SportsText.words("${t.name} ${t.short} ${t.abbr}")
-                wanted.all { w -> name.any { it.startsWith(w) } }
-            }
-        }
-
-        override val size: Int get() = FIRST + shown.size
+        override val size: Int get() = FIRST + picks.shown.size
 
         override fun entry(index: Int): ListEntry = when (index) {
             0 -> whole()
-            1 -> ListEntry("search", "Search $who", words.ifEmpty { null }, icon = R.drawable.ic_search, dimmed = all == null)
-            2 -> when {
-                failed -> ListEntry("again", "Couldn't load the $who. Try again")
-                all == null -> ListEntry("note", "Loading $who…", kind = ListEntry.Kind.NOTE)
-                shown.isEmpty() -> ListEntry("note", "Nothing found for $words", kind = ListEntry.Kind.NOTE)
-                else -> ListEntry("heading", if (words.isEmpty()) who.replaceFirstChar { it.uppercase() } else "Results", kind = ListEntry.Kind.HEADING)
+            SEARCH -> ListEntry("search", "Search $who", picks.words.ifEmpty { null }, icon = R.drawable.ic_search, dimmed = !picks.canSearch)
+            2 -> when (picks.line) {
+                TeamPicks.Line.LOADING -> note("Loading $who…")
+                TeamPicks.Line.FAILED -> ListEntry("again", "Couldn't load the $who. Try again")
+                TeamPicks.Line.ALL -> ListEntry("heading", who.replaceFirstChar { it.uppercase() }, kind = ListEntry.Kind.HEADING)
+                TeamPicks.Line.SEARCHING -> note("Searching…")
+                TeamPicks.Line.SEARCH_FAILED -> ListEntry("again", "Couldn't search the $who. Try again")
+                TeamPicks.Line.RESULTS -> ListEntry("heading", "Results", kind = ListEntry.Kind.HEADING)
+                TeamPicks.Line.NOTHING -> note("Nothing found for ${picks.words}")
             }
-            else -> shown[index - FIRST].let { t -> row(Entry(league, t), t) }
+            else -> picks.shown[index - FIRST].let { t -> row(Entry(league, t), t) }
         }
+
+        private fun note(text: String) = ListEntry("note", text, kind = ListEntry.Kind.NOTE)
 
         override fun onClick(index: Int) {
             when (index) {
                 0 -> chosen(Entry(league), index)
-                1 -> if (all != null) SidePanel.prompt(activity, "Search $who", words, done = "Search") { typed ->
-                    words = typed.trim()
-                    pick()
-                    p.refresh()
-                    p.focusEntry(if (shown.isEmpty()) 1 else FIRST)
+                SEARCH -> if (picks.canSearch) SidePanel.prompt(activity, "Search $who", picks.words, done = "Search", onDone = ::find)
+                2 -> when (picks.line) {
+                    TeamPicks.Line.FAILED -> {
+                        picks.again()
+                        p.refresh()
+                        read()
+                    }
+                    TeamPicks.Line.SEARCH_FAILED -> find(picks.words)
+                    else -> {}
                 }
-                2 -> if (failed) {
-                    failed = false
-                    p.refresh()
-                    read()
-                }
-                else -> shown.getOrNull(index - FIRST)?.let { chosen(Entry(league, it), index) }
+                else -> picks.shown.getOrNull(index - FIRST)?.let { chosen(Entry(league, it), index) }
             }
         }
     }
@@ -511,7 +509,8 @@ class SportsWindows(
 
         /** Every row of the window, as the settings' list names them ([app.fireplayer.ui.SettingsCategory.SPORTS]). */
         val SETTINGS = listOf(COMPETITIONS, FOLLOW, ROWS, GROUP, LOGOS, ON_HOME, HomeGames.FROM, HomeGames.SHOW, CARD, SHORTCUT)
-        /** The team window's rows before its teams, and the rows window's before its rows. */
+        /** The team window's search and its rows before its teams, and the rows window's before its rows. */
+        private const val SEARCH = 1
         private const val FIRST = 3
         private const val ROWS_FIRST = 2
     }
